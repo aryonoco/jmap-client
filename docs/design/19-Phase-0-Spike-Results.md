@@ -1295,6 +1295,274 @@ return code, handler address, `sa_flags` and `sigismember` over 1–64 of
 
 ## S3. Generator architecture
 
+**Question.** Generator architecture: a Nim macro versus a separate
+generator program over the spec tables, judged on nimalyzer compliance,
+compile time and diagnostics.
+
+**Answer.** P, the separate program. Both prototypes build the
+four-function slice and the 900-spec scale-up under the battery, and
+both produce byte-identical headers whose prototypes match
+`nim c --header` exactly. M can write the header itself: `writeFile`
+works in the VM under `nim c` without `vmopsDanger`, so M is not a
+hybrid. But under `nim check` the same write is a silent no-op, and the
+build still succeeds. The decision rule chooses P unless M is strictly
+better on all three criteria; M loses nimalyzer coverage outright.
+nimalyzer cannot see M's expansion: an unused parameter injected into
+the generated code is reported in P's output and missed in M's. M is
+faster, 1.60 s against 2.19 s for a cold 900-spec build. With every
+expanded node given the spec entry's position (`setLineInfo`), its
+errors point at the spec entry. P's errors point at the generated line,
+which sits under a `# spec: file:line` comment. M's wins on compile
+time and error location cannot change the outcome.
+
+**Evidence.** Linux aarch64; Nim 2.2.14 under the repository
+`config.nims` battery (measured: every build log lists
+`/workspaces/jmap-client/config.nims` among the used config files);
+gcc 14.2.0 (Debian 14.2.0-19); nimalyzer 0.12.2 with a copy of the
+repository's `nimalyzer.cfg` whose `directory` lines name the target
+file; nph `prerelease-0-g2cacf6c`. `vmopsDanger` stays off. Command:
+`bash measure.sh` in the spike directory, which exits 1 unless every
+measure reports a value or PASS. Timings run with `CCACHE_DISABLE=1`,
+since `config.nims` puts ccache on `PATH` and a cached C compile is not
+cold. Every row is measured unless marked *inferred*.
+
+The spike's files: `spec_model.nim` (the vocabulary), `spec_tables.nim`
+(the slice), `gen_common.nim` (the C-to-Nim type table, naming and the
+header renderer, shared by M and P), `macro_gen.nim` (M), `gen.nim` (P),
+`abi_types.nim` and `impl.nim` (hand-written types and stubs), and
+`synth.nim` (900 specs, 225 per kind, each forwarding to the slice's
+stub of its kind).
+
+| Test | M (macro) | P (program) |
+|---|---|---|
+| `both_compile_under_battery` (`nim c --app:lib --noMain`; `nm -D --defined-only` must list exactly the four names) | PASS | PASS |
+| Battery reaches the output (an extra test: `-d:s3BatteryProbe` makes each generator emit an unused `let spare = 0`) | Build fails: `spec_tables.nim(56, 5) Error: 'spare' is declared but not used [XDeclaredButNotUsed]` | Build fails: `generated_exports.nim(39, 7) Error: 'spare' is declared but not used [XDeclaredButNotUsed]` |
+| `macro_can_write_header`: `nim c` | Written, identical to P's (slice and 900) | n/a |
+| `macro_can_write_header`: `nim check` | **Not written; exit 0** | n/a |
+| `nimalyzer_on_output` (the repo rules) | `macro_gen.nim`: 1 finding, `varUplevel` on `let \`spare\` = 0` inside a `quote` (probe-only code) | `generated_exports.nim`: 0 findings |
+| nimalyzer sees an injected defect (`-d:s3LintDefect`: the free body ignores its parameter) | **No**: findings unchanged | Yes: `params`, `procedure jmapEmailFree line: 37 doesn't use parameter 'email'` |
+| `compile_time_900`, cold (nimcache removed), median of 3 | 1.60 s (1.63, 1.60, 1.58) | 2.19 s (2.19, 2.19, 2.27): compile `gen` 1.12 + run 0.01 + compile library 1.07 |
+| `compile_time_900`, warm, median of 3 | 1.30 s (1.31, 1.28, 1.30) | 1.65 s (1.68, 1.65, 1.64): 0.96 + 0.01 + 0.69 |
+| `diagnostic_quality` (a): spec return `uint32_t`, implementation returns `string` | Points at the **spec entry** (see below) | Points at the **generated line** |
+| `diagnostic_quality` (b): unknown implementation symbol | Points at the **spec entry** | Points at the **generated line** |
+| `deterministic_output` (P twice, SHA-256 of both files) | n/a | PASS: `generated_exports.nim` `4ebcd67061c6acfa…`, `jmap_spike.h` `5d29488d72a0f1f3…` |
+| `h20_agreement` (`nim c --compileOnly --header`; prototypes reduced to `ret name(types)`, `const` and names dropped, Nim's `NU32` read as `uint32_t`; pointee types kept) | PASS, 4/4 | PASS, 4/4 |
+| `header_compiles_c` (an extra test: `-pedantic -Wall -Wextra -Werror -fsyntax-only`) | same header | PASS: C99, C11, C++17 |
+| `c_null_paths` (an extra test: a C program against each `.so`) | PASS | PASS |
+| `nph --check` on the output (ad hoc) | n/a | FAIL (`would reformat`); passes after `nph` |
+
+`h20_agreement` is stricter than the repository's H20: it keeps pointee
+types, because `exportc` type names reach Nim's emitted header unchanged
+(`typedef struct jmap_str_t jmap_str_t;`,
+`N_LIB_IMPORT N_CDECL(jmap_str_t, jmap_email_subject)(jmap_email_t* email_p0);`).
+It is not vacuous: a header with `int32_t limit`, or with
+`const jmap_request_t *email`, gives `DIFFER` and exit 1 (ad hoc
+mutants). Nim emits no `const`, so `const` cannot be checked this way.
+`c_null_paths` checks that a NULL owner gives `{NULL, 0}`, that the
+setter and free accept NULL, and that `jmap_request_add_email_query`
+with a NULL request returns `JMAP_E_NULL_ARGUMENT` and leaves
+`out_ref.call_index` at its sentinel `0xC0FFEE`. Only NULL paths are
+reachable from C, as the slice exports no constructors.
+
+The diagnostics, verbatim. Paths are shortened to the spike directory.
+Defect (a), M (nodes stamped with the spec's position):
+```
+lib_m.nim(9, 11) template/generic instantiation of `genExports` from here
+spec_tables.nim(16, 5) Error: type mismatch: got 'string' for 'emailSubject(email[])' but expected 'uint32'
+```
+Defect (a), M without the stamping (`-d:s3NoSpecSite`): the same, but
+at `macro_gen.nim(80, 5)`, the `quote` in the generator.
+Defect (a), P:
+```
+out/p-s3DefectRet/generated_exports.nim(15, 17) Error: type mismatch: got 'string' for 'emailSubject(email[])' but expected 'uint32'
+```
+Defect (b), M:
+```
+lib_m.nim(9, 11) template/generic instantiation of `genExports` from here
+spec_tables.nim(16, 5) Error: undeclared identifier: 'emailSubjectt'
+candidates (edit distance, scope distance); see '--spellSuggest':
+ (1, 7): 'emailSubject'
+```
+Defect (b), M without the stamping: at `macro_gen.nim(72, 19)`.
+Defect (b), P: the same three lines, at
+`out/p-s3DefectSym/generated_exports.nim(15, 15)`.
+
+M's spec-entry position is the `fn(` line, not the faulty field (the
+return type is five lines below it). P's generated line 15 is the
+offending call itself, six lines under
+`# spec: spec_tables.nim:16 (getter)`. The message text is identical.
+
+Notes on the measures:
+- The `nim check` result follows from the compiler's VM table:
+  `compiler/vmops.nim` registers `writeFile` through
+  `wrapDangerous2svoid`, which becomes a no-op when `vmopsDanger` is off
+  and the command is `check` or nimsuggest. So an IDE or `nim check`
+  never refreshes M's header, and nothing says so. Under M, every
+  `nim c` that expands the macro (tests and docs included) also rewrites
+  the header; that part is *inferred*.
+- Can nimalyzer see M's expansion some other way? The
+  `--expandMacro:genExports` switch prints it as a hint. Saved to a
+  file, it gives nimalyzer the injected defect, but also 2 false
+  `hasDoc` findings (plus one for the missing module doc), because the
+  rendering moves doc comments into `result = (## …; …)` expressions.
+  Nor is the rendering Nim one can compile: it shows the pragma
+  `raises: []` twice and the private `added.oResultPrivate`. Ad hoc.
+  This route would make M a hybrid, without P's clean output.
+- The battery binds the generator too. M's macro module needed
+  `try/except ValueError` around `parseExpr` under `raises: []`. P's
+  program needed no special handling.
+- For P, the 900-spec generated module is
+  7,434 lines (275,745 bytes). When only the implementation changes, P
+  recompiles the library alone (1.07 s cold, 0.69 s warm), under M's
+  1.60 s and 1.30 s, because M re-expands on every build. When a spec
+  changes, P also recompiles `gen`, about 1 s.
+- The first RED run reported `diagnostic_quality` as a value although
+  nothing existed: the "error" was `cannot open lib_m.nim`. The measure
+  now counts a defect as diagnosed only when the clean build of the
+  same side passes.
+
+**Recipe for phase 4.**
+
+The spec entry. `fn` is a template so each entry records its own source
+position; it forwards to a `func`, because a template parameter named
+`cName` would also replace the field name `cName:` in the constructor
+(measured: `Error: identifier expected, but found '"jmap_email_subject"'`).
+Name the table constant so it does not clash with its module under
+Nim's style insensitivity: a constant `synthSpecs` used beside an
+import of module `synth_specs` fails with
+`expression 'synth_specs' has no type (or is ambiguous)`.
+```nim
+type
+  FnKind* = enum
+    fkGetter = "getter", fkSetter = "setter", fkAdd = "add", fkFree = "free"
+  Nullability* = enum
+    nlNonNull = "non-null", nlNullable = "nullable"
+  Lifetime* = enum
+    ltBorrowedFromOwner = "borrowed from owner", ltOwnedByCaller = "owned by caller"
+  CType* = enum # the C spelling; gen_common.nimType maps it to Nim
+    ctVoid = "void", ctStatus = "jmap_status_t", ctStr = "jmap_str_t",
+    ctU32 = "uint32_t", ctConstEmailPtr = "const jmap_email_t *" # five more
+  Param* = object
+    name*: string
+    ctype*: CType
+    nullability*: Nullability
+  FnSpec* = object
+    cName*, impl*, rfc*, doc*: string
+    kind*: FnKind
+    owner*: Owner # owEmail = "jmap_email_t", owEmailQueryArgs, owRequest
+    params*: seq[Param]
+    ret*: CType
+    lifetime*: Lifetime
+    site*: SpecSite # file, line, column
+
+template fn*(cName: string, kind: FnKind, ..., doc: string): FnSpec =
+  const info = instantiationInfo(fullPaths = true)
+  spec(cName, kind, owner, params, ret, lifetime, impl, rfc, doc,
+    SpecSite(file: info.filename, line: info.line, column: info.column))
+```
+An entry:
+```nim
+const sliceSpecs*: seq[FnSpec] = @[
+  fn(
+    cName = "jmap_email_subject",
+    kind = fkGetter,
+    owner = owEmail,
+    params = [param("email", ctConstEmailPtr, nlNullable)],
+    ret = ctStr,
+    lifetime = ltBorrowedFromOwner,
+    impl = "emailSubject",
+    rfc = "RFC 8621 §4.1.4",
+    doc = "The Email's subject. NULL email gives the absent value.",
+  ),
+  ...
+```
+
+P's output for one entry of each shape (the getter and the add):
+```nim
+# spec: spec_tables.nim:16 (getter)
+proc jmapEmailSubject(email: ptr JmapEmail): JmapStr {.exportc: "jmap_email_subject", dynlib, cdecl, raises: [].} =
+  ## The Email's subject. NULL email gives the absent value.
+  if isNil(email):
+    absentStr()
+  else:
+    borrowStr(emailSubject(email[]))
+
+# spec: spec_tables.nim:41 (add)
+proc jmapRequestAddEmailQuery(req: ptr Request, args: ptr EmailQueryArgs, outRef: ptr EmailQueryRef): JmapStatus {.exportc: "jmap_request_add_email_query", dynlib, cdecl, raises: [].} =
+  ## Adds an Email/query call. On failure out_ref is untouched.
+  if isNil(req) or isNil(args) or isNil(outRef):
+    jsNullArgument
+  else:
+    let added = addEmailQuery(req[], args[])
+    if added.isOk:
+      outRef[] = added.get()
+      jsOk
+    else:
+      added.error
+```
+The implementations stay L3, under
+`{.push raises: [], noSideEffect.}`:
+```nim
+func emailSubject*(email: JmapEmail): lent string
+func addEmailQuery*(
+    req: var Request, args: EmailQueryArgs
+): Result[EmailQueryRef, JmapStatus]
+```
+Only the free stub is a `proc`. The opaque handle objects are
+`{.byref.}`, so a borrowed `jmap_str_t` views the owner's storage rather
+than a by-value copy.
+
+The build, as the probe ran it:
+```sh
+nim c -o:out/gen gen.nim                 # imports the spec tables
+out/gen out/p                            # writes generated_exports.nim, jmap_spike.h
+nim c --app:lib --noMain --path:. -o:out/p/libjmap_spike.so \
+  out/p/generated_exports.nim
+nim c --compileOnly --app:lib --noMain --path:. --header:emitted.h \
+  --nimcache:out/nc-h20 out/p/generated_exports.nim  # for H20
+```
+For phase 4:
+- `gen` runs `nph` over its Nim output before writing it, or emits
+  nph-shaped text, so the committed file passes `just fmt-check`.
+- The generated module needs an inline SPDX header, or a `REUSE.toml`
+  entry, like every committed file.
+- Put each `# spec: <file>:<line> (<kind>)` comment above its proc. It
+  is what leads a reader from a compile error back to the spec entry.
+- Run the export layer through the same `nimalyzer` invocation as
+  `src/`.
+
+**Consequences for doc 18.**
+- §7.3, last paragraph: replace "Spike S3 (§11) chooses between a Nim
+  macro and a separate Nim program…" with: the generator is a separate
+  Nim program that imports the spec tables (S3). It writes the Nim
+  export module as well as the header. Both are committed and
+  drift-gated, so nimalyzer, nph and review see the code that is
+  compiled.
+- §7.3, gates: H20 must learn struct-by-value types. The repository's
+  `scalarAbi` aborts on any spelling it does not know, and `jmap_str_t`
+  is returned by value (*inferred* from reading
+  `tests/lint/h20_c_header_types.nim`; the lint was not run against the
+  spike). Because `exportc` names reach the emitted header, H20 can
+  then compare pointee types too, as `h20_agreement` does.
+- D13: no change to the decision; its "how" is now settled as above.
+
+**Open items.**
+- Where `gen` runs: a `just` recipe that regenerates and a lint that
+  fails on drift (the H19 pattern), or a build step. The spike shows
+  only that the output is deterministic.
+- The type tables beyond the slice: `CType` here is a closed enum of
+  ten spellings. With 500–900 functions it needs structure (base type,
+  pointer depth, `const`) rather than one member per spelling.
+- Spec-site errors under P: a type error points at the generated line.
+  Moving it onto the spec entry needs the compiler. The `{.line.}`
+  pragma changes only the pragma node's position (`pragmaLine` in
+  `compiler/pragmas.nim`), so it is no help (*inferred* from the
+  source).
+- Validation in `gen` itself: arity per kind is checked there now.
+  Whether more of the spec (nullability against pointer types, the
+  lifetime against the return type) should be rejected before the Nim
+  compile is phase 4's call.
+
 ## S4. RFC 8291 on BearSSL
 
 **Question.** RFC 8291 decryption with nim-bearssl against the RFC's test
