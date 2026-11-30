@@ -24,7 +24,9 @@ echo "  Done"
 
 echo ""
 echo "Installing Python tools via uv..."
-uv tool install reuse==6.2.0
+# --force: the launcher in ~/.local/bin is on a volume and outlives the
+# tool environment, which is rebuilt with the container.
+uv tool install --force reuse==6.2.0
 echo "  Done"
 
 # Pinned rather than floating: src/ carries {.ruleOff.} pragmas placed to
