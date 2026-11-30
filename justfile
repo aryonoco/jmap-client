@@ -18,21 +18,11 @@ default:
 
 # Show version information for all tools
 versions:
-    @echo "jmap-client Development Environment:"
-    @echo "======================================"
-    @echo "  Nim:           $(nim --version 2>/dev/null | head -1 | cut -d' ' -f4 || echo 'not installed')"
-    @echo "  Nimble:        $(nimble --version 2>/dev/null | head -1 | cut -d' ' -f2 || echo 'not installed')"
-    @echo "  nph:           $(nph --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  nimlangserver: $(nimlangserver --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  nimalyzer:     $(nimble dump nimalyzer 2>/dev/null | grep '^version:' | sed 's/version: *//;s/"//g' || echo 'not installed')"
-    @echo "  just:          $(just --version)"
-    @echo "  reuse:         $(reuse --version 2>/dev/null || echo 'not installed')"
-    @echo ""
-    @echo "CLI utilities:"
-    @echo "  ripgrep:       $(rg --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  shellcheck:    $(shellcheck --version 2>/dev/null | sed -n '2p' || echo 'not installed')"
-    @echo "  Python:        $(python3 --version 2>/dev/null || echo 'not installed')"
-    @echo "  delta:         $(delta --version 2>/dev/null || echo 'not installed')"
+    @bash .devcontainer/scripts/doctor.sh --versions-only
+
+# Check the dev environment: required tools fail, optional agents warn
+doctor:
+    @bash .devcontainer/scripts/doctor.sh
 
 # =============================================================================
 # SETUP
@@ -51,6 +41,7 @@ setup:
     @# mise's environment into a clear error instead of an unpinned install.
     nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
     nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    bash .devcontainer/scripts/setup-agents.sh
     @echo "Dependencies installed"
 
 # Update all dependencies
