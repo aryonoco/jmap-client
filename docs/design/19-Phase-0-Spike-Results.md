@@ -1994,20 +1994,25 @@ from the server containers, and which servers implement §7.2 and RFC 8291
 encryption.
 
 **Answer.** Only James can be tested end to end, and only after two
-changes to its running container. With its SSRF guard off and the
-throwaway CA in the JVM `cacerts`, James passes every RFC 8620 §7.2 check:
-create, PushVerification, verification, StateChange, `types` filtering
-and `expires`. It also encrypts with RFC 8291 aes128gcm, which S4's
+changes to its running container. One of them, turning off its SSRF
+guard, was outside the brief's listed fallbacks and needs the owner's
+ratification (Open items). With that guard off and the throwaway CA in
+the JVM `cacerts`, James passes every RFC 8620 §7.2 check: create,
+PushVerification, verification, StateChange, `types` filtering and
+`expires`. It also encrypts with RFC 8291 aes128gcm, which S4's
 `decrypt_cli` opens. It deviates three ways. It wants `p256dh` as an
-X.509 SubjectPublicKeyInfo, not RFC 8291's raw point. Its encrypted
-PushVerification carries no `Content-Encoding` header. It sends
-`Content-Type: application/json charset=utf-8`, with no semicolon.
-Stalwart v0.15.5 accepts subscriptions and clamps `expires`, but it
-cannot deliver here. It refuses `http://` URLs, and its push client
-ignores the system trust store and `SSL_CERT_FILE`, so it rejects any
-private CA. It also wants padded base64url keys. Cyrus 3.12.2 has no
-PushSubscription methods. A permanent receiver therefore buys live push
-conformance for James only; Stalwart stays at create/get/expires.
+X.509 SubjectPublicKeyInfo, not the raw point RFC 8291 describes. Its
+encrypted PushVerification carries no `Content-Encoding` header. It
+sends `Content-Type: application/json charset=utf-8`, with no
+semicolon. Stalwart v0.15.5 accepts subscriptions and clamps
+`expires`, but it cannot deliver here. It refuses `http://` URLs, and
+its push client ignores the system trust store and `SSL_CERT_FILE`, so
+it rejects any private CA. Its keys must be padded base64url, which is
+the RFC form, not a deviation: RFC 8620 §7.2 cites RFC 4648, whose §3.2
+makes padding mandatory unless the citing document says otherwise.
+Cyrus 3.12.2 has no PushSubscription methods. A permanent receiver
+therefore buys live push conformance for James only; Stalwart stays at
+create/get/expires.
 
 **Evidence.** Linux aarch64 devcontainer (hostname `jmap-client` on
 `jmap-net`). Stalwart v0.15.5 (`stalwart --version`), James 3.9.0 memory
@@ -2027,7 +2032,7 @@ Final matrix (James: run `20261130T162834Z-https`; Stalwart: run
 | `verification_accepted` | not reachable | PASS: `updated {id: {}}` | n/a |
 | `statechange_delivered` | not reachable | PASS: 41 ms after `Mailbox/set` | n/a |
 | `encrypted_delivery` | not reachable; keys accepted padded only | PASS: `Content-Encoding: aes128gcm`, 256-octet body, `decrypt_cli` → StateChange | n/a |
-| `keys_rfc_form_accepted` (raw point, unpadded) | FAIL: `invalidProperties` "Failed to decode keys." | FAIL: `invalidArguments` "…InvalidKeySpecException…Unable to decode key" | n/a |
+| `keys_rfc_form_accepted` (sends the raw point unpadded, the web-push convention; the name predates the padding reading in the wire-form table, so Stalwart's FAIL here is conformant) | FAIL: `invalidProperties` "Failed to decode keys." | FAIL: `invalidArguments` "…InvalidKeySpecException…Unable to decode key" | n/a |
 | `types_filter_honoured` | not reachable | PASS via VacationResponse (Identity never pushed) | n/a |
 | `expires_handling` (now + 10 d) | PASS (records): clamped to now + 7 d; `/set` says `updated {id: null}` | PASS (records): clamped to now + 7 d; `/set` says `updated {id: {expires}}` | n/a |
 | plain `http://` URL | refused: `invalidProperties` on `url` | accepted and delivered (20 ms) | n/a |
@@ -2061,14 +2066,14 @@ Per-server requirements, each with its raw evidence:
 | Stalwart | private addresses allowed (v0.15.5) | `https://192.168.97.2:8443/…` and `https://jmap-client:8443/…` are both dialled (receiver logs `connect` from 192.168.97.3) |
 | Stalwart | publicly trusted certificate | receiver: `TLSV1_ALERT_UNKNOWN_CA` from 192.168.97.3; log: `Push subscription error … details = "HTTP POST failed" … reason = "error sending request for url (https://jmap-client:8443/stalwart/probe)"` |
 | Stalwart | (tried) CA in system store | `docker cp ca.crt /usr/local/share/ca-certificates/`, `update-ca-certificates`, `docker restart stalwart` → still `UNKNOWN_CA` |
-| Stalwart | (tried) `SSL_CERT_FILE` | a throwaway container on the same volume with `-e SSL_CERT_FILE=/s5/ca.crt` and network alias `stalwart` → still `UNKNOWN_CA` |
+| Stalwart | (tried) `SSL_CERT_FILE` | `docker stop stalwart`, then a throwaway container `stalwart-s5` on the live data volume with `-e SSL_CERT_FILE=/s5/ca.crt` and network alias `stalwart` → still `UNKNOWN_CA`; the original was stopped throughout, `stalwart-s5` was removed and the original restarted, and `just stalwart-reset` later removed the volume |
 | Stalwart | no push setting for invalid certificates | the binary's only `allow-invalid-certs` keys belong to stores, MTA queue TLS and AI models; push keys are `jmap.push.{attempts.interval, attempts.max, retry.interval, timeout.request, timeout.verify, throttle}` |
 | Stalwart | verification throttled | second create 33 s after a failed verification: `details = "Failed to verify push subscription" … reason = "Too many requests"`; no request sent |
 | James | SSRF guard off | default: `invalidArguments` "JMAP Push subscription PushSubscriptionServerURL(https://jmap-client:8443/james/probe) is targeting a site local address jmap-client/192.168.97.2. This could be an attempt for server-side request forgery." (same for `http://`) |
 | James | `webpush.prevent.server.side.request.forgery=false` in `jmap.properties` | property name from the 3.9.0 jar (`grep -a` over `james-server-jmap-rfc-8621-3.9.0.jar`); after it and a restart, creates succeed |
 | James | CA in JVM `cacerts` for `https://` | without it: create fails with `serverFail` "PKIX path building failed: … unable to find valid certification path to requested target"; receiver logs `SSLV3_ALERT_CERTIFICATE_UNKNOWN` |
 | James | `p256dh` as SubjectPublicKeyInfo DER | raw point unpadded and padded: "Unable to decode key"; SPKI (26-octet prefix + point), unpadded base64url: `created` |
-| Stalwart | keys as padded base64url | of four encodings of the same raw point, only URL-safe padded is created; unpadded URL-safe and both standard alphabets: "Failed to decode keys." |
+| Stalwart | keys as padded base64url (the RFC form; conformant, strict) | of four encodings of the same raw point, only URL-safe padded is created; unpadded URL-safe and both standard alphabets: "Failed to decode keys." |
 
 Observed wire behaviour (measured, James unless stated):
 - PushVerification is sent synchronously inside `/set`: a delivery
@@ -2094,11 +2099,16 @@ Observed wire behaviour (measured, James unless stated):
   (RFC 8620 §7.2.1 says it does not); James omits `notFound`.
 - No POST arrives with no change made (45 s idle, types null).
 
-Unexplained (measured, cause unknown): the Stalwart container had run
-for about nine hours when the spike began. Its log had stopped at 06:51
-UTC, and it made no TCP connection for a `jmap-client` URL during the
-first run. After `docker restart stalwart` it logged again and dialled
-at once. Phase 5's live tests should start from a fresh container.
+A Stalwart "stall" is not established. The container had run for
+about nine hours, its log file ended at 06:51 UTC, and the first two
+runs (16:03, 16:05) saw no request from it. Two confounders make that
+evidence void. First, those runs used the first receiver, which
+swallowed failed TLS handshakes silently; the first `connect` event
+was logged at 16:09:19, after the fix, so a refused handshake then
+would have left no trace. Second, the log level was raised to debug
+and the container restarted together, so "silent log, then logging"
+cannot be pinned on either. A fresh container for phase 5's live tests
+is a precaution only, not a finding.
 
 **Recipe for phases 5 and 7.**
 
@@ -2157,13 +2167,15 @@ docker exec james keytool -importcert -noprompt -cacerts -storepass changeit \
 docker restart james && .devcontainer/scripts/seed-james.sh   # memory image
 ```
 
-Wire forms the client must send (measured), from one key pair:
+Wire forms, from one key pair. The first two rows are what the
+specifications say (read, not measured); the server rows are measured:
 
 | Server | `p256dh` | `auth` |
 |---|---|---|
-| RFC 8291 §3.1 / RFC 8620 §7.2 | 65-octet point, URL-safe base64 | 16 octets, URL-safe base64 |
-| Stalwart | point, URL-safe, **padded** (`…Po8=`) | URL-safe, padded (`…vg==`) |
-| James | SPKI DER = hex `3059301306072a8648ce3d020106082a8648ce3d030107034200` ‖ point, URL-safe (padding optional) | URL-safe |
+| RFC form (RFC 8620 §7.2 → RFC 4648 §3.2) | 65-octet point, URL-safe base64, **padded** | 16 octets, URL-safe, padded |
+| web-push convention (W3C Push API, browsers) | point, URL-safe, unpadded | URL-safe, unpadded |
+| Stalwart (accepts the RFC form only) | point, URL-safe, padded (`…Po8=`) | URL-safe, padded (`…vg==`) |
+| James | SPKI DER = hex `3059301306072a8648ce3d020106082a8648ce3d030107034200` ‖ point, URL-safe, unpadded (the only form sent; padded SPKI untested) | URL-safe, unpadded (sent alongside) |
 
 How the checks avoid passing on silence (pseudocode condensed from
 `run.sh`, not runnable as shown):
@@ -2203,7 +2215,8 @@ stopped; ports 8443/8088 are closed.
 - James: extend `.devcontainer/james-conf/` (the image is already
   derived) with the `webpush.prevent.server.side.request.forgery=false`
   line in its `jmap.properties` overlay and a `RUN keytool -importcert
-  -cacerts …` of the CA. Then `james-reset` keeps the trust.
+  -cacerts …` of the CA. Then `james-reset` keeps the trust. The
+  SSRF line depends on the owner ratifying it (Open items).
 - Stalwart v0.15.5: no route to trust a private CA was found, so the
   live suite tests create, `/get`, `expires` and key acceptance there,
   and records delivery as unsupported in this environment. *Inferred*,
@@ -2219,11 +2232,13 @@ stopped; ports 8443/8088 are closed.
   delivers in this environment, and that it needs its SSRF guard
   disabled and the receiver's CA in its JVM trust store. Stalwart v0.15
   cannot trust a private CA; Cyrus has no PushSubscription.
-- §6.9 Encryption ("exports the `p256dh` and `auth` values"): the wire
-  form is not portable. Stalwart accepts only padded base64url; James
-  accepts only SPKI DER for `p256dh`. The library should export the
-  raw octets (65 and 16) and offer the encodings; the RFC form is the
-  default. A per-server choice is the application's (open item).
+- §6.9 Encryption ("exports the `p256dh` and `auth` values"): state the
+  wire form. RFC 8620 §7.2 cites RFC 4648, and RFC 4648 §3.2 requires
+  padding unless the citing document says otherwise, so the default is
+  the raw 65-octet point and the 16-octet secret, URL-safe base64,
+  padded. Stalwart accepts exactly that. Unpadded is the web-push
+  convention, not the RFC form. The remaining interop gap is James,
+  which accepts `p256dh` only as SPKI DER (open item).
 - §6.9 PushSubscription ("a decoder for StateChange and
   PushVerification bodies"): decryption must be chosen by whether the
   subscription has keys, not by `Content-Encoding`, because James's
@@ -2237,9 +2252,10 @@ stopped; ports 8443/8088 are closed.
   decryption gate; James's live bodies are a second, real-world source.
 
 **Open items.**
-- Key encodings: emit the RFC form only (and accept that neither test
-  server takes it), or add an encoding option to the subscription
-  builder? This is an API decision for the owner.
+- Key encodings: the default emit is the RFC form (padded raw point),
+  which Stalwart accepts. The open question is James's SPKI DER only:
+  whether the builder also offers SPKI (and, separately, the unpadded
+  web-push form) as an option is the owner's call.
 - Whether Task 11 adopts the receiver service and the James image
   changes above, and whether CI runs the push suite at all (James under
   QEMU delivered in 20–207 ms here).
@@ -2250,7 +2266,14 @@ stopped; ports 8443/8088 are closed.
 - RFC 8620 §7.2 says the push URL "MUST begin with https://". James
   delivers to `http://`; whether the library refuses `http://` URLs
   client-side is open.
-- The Stalwart stall above was not reproduced or explained.
+- The Stalwart "stall" above is not established (two confounders);
+  nothing was reproduced.
+- Disabling James's SSRF guard
+  (`webpush.prevent.server.side.request.forgery=false`) was outside the
+  brief's listed fallbacks (plain `http://`, then CA trust), which
+  cannot get past a create-time private-address refusal. It needs the
+  owner's ratification in Task 11. The permanent-receiver proposal's
+  James image depends on that ratification.
 
 ## S6. libFuzzer over Nim
 
