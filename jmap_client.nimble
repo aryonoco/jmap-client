@@ -61,6 +61,9 @@ srcDir = "src"
   ImplicitDefaultValue
 --warningAsError:
   CaseTransition
+# Nim 2.2.14+: a user-defined `>`/`>=` that could be a `<`/`<=`
+--warningAsError:
+  InvalidCmpOp
 # Off-by-default, explicitly enabled: experimental strict funcs analysis
 --warning:
   ObservableStores:on
@@ -203,9 +206,8 @@ srcDir = "src"
 #     in config.nims behind -d:probeImplicitRange.
 #   ProveField / ProveIndex — experimental, extremely noisy
 #   GcUnsafe — fires from proc callback parameters in generics; GcUnsafe2 suffices
-#   ResultUsed — compiler bug, still present in Nim 2.2.10 (the
-#     `hasWarn(c.config, warnResultUsed)` site in compiler/semexprs.nim):
-#     fires on every variable access, not just implicit `result`. Non-functional.
+#   ResultUsed — fired on every variable access through Nim 2.2.10; fixed
+#     in 2.2.14, but adopting it is a separate decision (see config.nims).
 
 --hintAsError:
   DuplicateModuleImport
@@ -274,7 +276,7 @@ when not defined(release):
 
 # Dependencies
 
-requires "nim >= 2.2.10"
+requires "nim >= 2.2.14"
 # Temporarily vendored at vendor/nim-results/ with strictCaseObjects
 # compatibility fixes. Re-enable this line once upstream nim-results
 # ships the pr1/pr2 fixes tracked at

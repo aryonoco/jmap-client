@@ -38,7 +38,7 @@ nth_line() {
 nim_version() {
     local line
     line="$(first_line nim --version)"
-    # "Nim Compiler Version 2.2.10 [Linux: arm64]"
+    # "Nim Compiler Version 2.2.14 [Linux: arm64]"
     if [[ "${line}" == "Nim Compiler Version "* ]]; then
         line="${line#Nim Compiler Version }"
         line="${line%% *}"

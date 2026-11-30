@@ -32,7 +32,7 @@ watchexec = "2"
 #
 # Read by initialize.sh into .devcontainer/.env for the image build, and
 # by `just lint-nim-version` against the nimble floor.
-NIM_VERSION = "2.2.10"
+NIM_VERSION = "2.2.14"
 # Read by `just setup`, which builds nimalyzer with nimble. Pinned rather
 # than floating: src/ carries {.ruleOff.} pragmas placed to work around
 # specific 0.12.2 rule bugs (hasDoc on `ref NamedType`, varUplevel on
