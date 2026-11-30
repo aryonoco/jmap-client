@@ -1,14 +1,14 @@
 [tools]
 # -- Nim ecosystem -------------------------------------------------------
-"github:nim-lang/langserver" = { version = "1.14.0", exe = "nimlangserver" }
+"github:nim-lang/langserver" = "1.18.0"
 
 # -- Project tooling (build, lint, licence) -------------------------------
-just = "1.58.0"
-"github:terror/just-lsp" = "0.6.2"
+just = "1.59.0"
+"github:terror/just-lsp" = "0.12.0"
 # Pi (see .devcontainer/scripts/install-agents.sh) runs on Node.
-node = "24"
-uv = "0.12.7"
-"pipx:reuse" = "6.2.0"
+node = "26"
+uv = "0.13.10"
+"pipx:reuse" = "6.3.0"
 # From PyPI rather than apt so the devcontainer and the CI runner get a
 # byte-identical binary: clang-format's output is not stable across major
 # versions and the distro packages diverge by one. mise's pipx backend
@@ -16,7 +16,7 @@ uv = "0.12.7"
 # dependency, not by preference. Pinned for the same reason as the rest of
 # this section — `just fmt-c-check` fails the build on a diff, so a float
 # would turn an upstream release into a repo-wide reformat.
-"pipx:clang-format" = "23.1.0"
+"pipx:clang-format" = "23.1.5"
 
 # -- CLI utilities (not in Debian repos) ----------------------------------
 # Major-line floats: these resolve to the newest release in the line on
