@@ -51,7 +51,8 @@ RUN mkdir -p /home/vscode/.nimble \
     && chmod 700 /home/vscode/.claude
 
 # Antidote (zsh plugin manager) — pinned tag for reproducibility
-RUN git clone --depth=1 --branch v2.3.0 https://github.com/mattmc3/antidote.git /home/vscode/.antidote \
+# Cloning a tag leaves a detached HEAD by design; silence git's advice about it.
+RUN git -c advice.detachedHead=false clone --depth=1 --branch v2.3.0 https://github.com/mattmc3/antidote.git /home/vscode/.antidote \
     && chown -R vscode:vscode /home/vscode/.antidote
 
 # Install Nim from source (only tool that requires source build)
@@ -87,9 +88,12 @@ RUN ln -s /home/vscode/nim /.nim-reference
 # ssh-keyscan at build time, which would trust whatever answered first.
 # ~/.ssh is a read-only host mount, so other hosts' keys are recorded in
 # container-local state instead.
-COPY --chmod=644 .devcontainer/config/github_known_hosts /etc/ssh/ssh_known_hosts
-COPY --chmod=644 .devcontainer/config/ssh_config /etc/ssh/ssh_config.d/50-jmap-client.conf
-RUN install -d -m 700 -o vscode -g vscode /home/vscode/.local/state /home/vscode/.local/state/ssh
+# Plain COPY + chmod rather than COPY --chmod: VS Code's compose build can
+# fall back to the legacy builder, which rejects --chmod without BuildKit.
+COPY .devcontainer/config/github_known_hosts /etc/ssh/ssh_known_hosts
+COPY .devcontainer/config/ssh_config /etc/ssh/ssh_config.d/50-jmap-client.conf
+RUN chmod 644 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/50-jmap-client.conf \
+    && install -d -m 700 -o vscode -g vscode /home/vscode/.local/state /home/vscode/.local/state/ssh
 
 # Host git settings, filtered by initialize.sh on the host. Git ignores an
 # include whose file is missing, so the image works before the first
