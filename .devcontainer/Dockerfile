@@ -29,6 +29,7 @@ RUN mkdir -p /home/vscode/.nimble \
              /home/vscode/.config/gh \
              /home/vscode/.claude \
              /home/vscode/.cache/uv \
+             /home/vscode/.local/share/uv \
              /home/vscode/.cache/ccache \
              /home/vscode/.local/bin \
              /home/vscode/.local/share/claude \

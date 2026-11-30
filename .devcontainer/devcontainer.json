@@ -63,6 +63,13 @@
       "target": "/home/vscode/.cache/uv",
       "type": "volume"
     },
+    // uv's downloaded Pythons: the pipx tools mise installs on its own
+    // volume link to them, so they must outlive a rebuild too.
+    {
+      "source": "jmc-uv-data-${devcontainerId}",
+      "target": "/home/vscode/.local/share/uv",
+      "type": "volume"
+    },
     {
       "source": "jmc-ccache-${devcontainerId}",
       "target": "/home/vscode/.cache/ccache",
