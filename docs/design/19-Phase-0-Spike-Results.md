@@ -572,6 +572,270 @@ option removes the depth-limit path is the owner's call (Consequences).
 
 ## S2a. Deadlines and cancellation
 
+**Question.** libcurl from Nim: cancellation latency through the progress
+callback, total deadlines including DNS, streaming read/write callbacks,
+`CURLOPT_NOSIGNAL`, and the full list of per-handle options that isolate
+libcurl from the environment. (S2a answers the binding, the deadlines and
+cancellation latency; S2b answers streaming and the environment.)
+
+**Answer.** Deadlines: yes. `CURLOPT_TIMEOUT_MS` is a total wall-clock
+limit that covers a stalled DNS lookup and a slow body, overshooting by
+4 ms — but only with `CURLOPT_QUICK_EXIT=1`. Without it, a stalled lookup
+on the threaded resolver turns a 2 s deadline into 30 s, because libcurl
+joins the resolver thread when the transfer ends. Cancellation through
+the progress callback: no. With the easy interface,
+`CURLOPT_XFERINFOFUNCTION` runs about once a second on an idle connection,
+so p99 is 952–1,005 ms. Only the multi interface is prompt. A driver loop
+of `curl_multi_perform` and `curl_multi_poll(…, 50 ms)` that checks the
+flag after each poll has p99 52–58 ms, idle and during a DNS stall, from a
+thread or from a signal handler that does nothing but an atomic store.
+Adding `curl_multi_wakeup` brings p99 to 0.2 ms when fired from a thread.
+`curl_multi_wakeup` is a `write()` to an eventfd in this build, which is
+async-signal-safe in practice, but libcurl does not document it as such.
+The recommended firing path is therefore the atomic store alone, with the
+50 ms poll bound as the guarantee. The hand-written binding (one
+`curl_easy_setopt` import per argument class) compiles cleanly under the
+battery.
+
+**Evidence.** Linux aarch64; Nim 2.2.14 under the repository `config.nims`
+battery (debug build); gcc 14.2.0 (Debian 14.2.0-19); glibc 2.41; libcurl
+8.14.1 (Debian `8.14.1-2+deb13u7`, OpenSSL 3.5.9).
+`curl_version_info(CURLVERSION_ELEVENTH)` reports AsynchDNS, no c-ares,
+so the resolver is the threaded one, and `CURL_VERSION_THREADSAFE`. The
+fixture is a Python `ThreadingHTTPServer` on 127.0.0.1:18080 (HTTP) and
+:18443 (HTTPS, throwaway self-signed `DNS:localhost` certificate). DNS
+stalls come from an `LD_PRELOAD` shim whose `getaddrinfo` sleeps 30 s for
+any host ending in `.stall.test` (no user namespaces here, so no
+network-level stall). Every handle sets `CURLOPT_NOSIGNAL=1` and
+`CURLOPT_QUICK_EXIT=1` unless the row says otherwise. Latency is the time
+from the fire to the driver's return. Thread fires timestamp themselves;
+the signal handler may only store, so signal rows take the timer's
+scheduled expiry as the fire time, which adds the kernel's timer delivery
+delay (up to about 5 ms here) to those rows. Percentiles are over 20 runs;
+p99 is the nearest rank, which is the maximum. The fire is at t = 1 s, as
+the brief specifies; the `swept` rows move it from 1.00 s to 1.95 s in
+50 ms steps, because the fixed point happens to fall in phase with
+libcurl's once-a-second progress tick. RED: `nim c -r t_s2a.nim` with no
+fixture and no shim. GREEN: `LD_PRELOAD=$PWD/stall_dns.so ./t_s2a` with
+the fixture running.
+
+| Test | RED (no fixture, no shim) | GREEN |
+|---|---|---|
+| `deadline_covers_dns` (GET `http://x.stall.test:18080/`, `TIMEOUT_MS=2000`) | FAIL: rc 6 (`COULDNT_RESOLVE_HOST`) after 24 ms | PASS: rc 28 after 2,004.0 ms; `curl_easy_cleanup` 0.0 ms |
+| `deadline_dns_no_quick_exit` (an extra row: the same, `QUICK_EXIT=0`) | rc 6 after 1 ms | **rc 28 after 30,001.6 ms**: `curl_easy_perform` itself blocks until the stalled `getaddrinfo` returns |
+| `deadline_covers_slow_body` (`/drip?n=60`, one byte a second, `TIMEOUT_MS=2000`) | FAIL: rc 7 after 0.1 ms | PASS: rc 28 after 2,004.5 ms. A total deadline, not a per-read one (F7) |
+| `connect_timeout_separate` (`http://192.0.2.1:9/`, `CONNECTTIMEOUT_MS=500`, `TIMEOUT_MS=10000`) | PASS (needs no fixture): rc 28, 502.9 ms | PASS: rc 28 after 503.6 ms. Docker networking dropped the SYN; it did not answer "unreachable" |
+| `cancel_latency_easy` (`/hang`, `XFERINFOFUNCTION` returns 1 once the flag is set; another thread sets it) | FAIL: rc 7 before the fire | rc 42 every run; p50 1.7 ms, **p99 1,004.7 ms** |
+| `cancel_latency_easy_swept` (extra) | | p50 457.6 ms, **p99 952.4 ms** |
+| `cancel_latency_easy_dns` (extra: the same during the DNS stall) | FAIL: rc 6 | p50 27.8 ms, p99 37.8 ms |
+| `cancel_latency_multi_poll` (`curl_multi_perform`, `curl_multi_poll(…, 50)`, flag checked after each) | FAIL | p50 12.9 ms, p99 53.3 ms |
+| `cancel_latency_multi_poll_swept` (extra) | | p50 25.7 ms, p99 52.4 ms |
+| `cancel_latency_multi_poll_dns` (extra) | FAIL | p50 43.4 ms, p99 51.7 ms |
+| `cancel_latency_multi_wakeup` (poll timeout 1,000 ms, so only the wakeup can be fast; flag plus `curl_multi_wakeup` from the other thread) | FAIL | p50 0.1 ms, p99 0.2 ms |
+| `cancel_latency_multi_wakeup_dns` (extra) | FAIL | p50 0.1 ms, p99 0.1 ms |
+| `cancel_from_signal_handler_during_dns` (DNS stalled; `setitimer` SIGALRM at 1 s; the handler only stores the flag; multi poll driver) | FAIL: rc 6 | PASS: p50 1.2 ms, p99 4.6 ms; cleanup ≤ 0.1 ms; no deadlock |
+| `signal_dns_easy_flag`, `signal_dns_multi_wakeup_in_handler` (extra, same thread) | FAIL | p99 5.2 ms and 5.1 ms |
+| `signal_other_thread_dns_multi_poll_flag` (extra: the driver thread, and so its resolver threads, block SIGALRM; a host thread takes it) | | p50 8.8 ms, **p99 57.9 ms** |
+| `signal_other_thread_idle_multi_poll_flag` (extra, `/hang`, swept) | | p50 26.7 ms, **p99 52.0 ms** |
+| `signal_other_thread_dns_multi_wakeup_in_handler` (extra) | | p50 3.9 ms, p99 5.2 ms |
+| `signal_other_thread_dns_easy_flag` / `…_idle_easy_flag` (extra) | | p99 39.6 ms / **957.6 ms** |
+| Acceptance (p99 ≤ 100 ms idle and in DNS, async-signal-safe firing) | | easy: no; multi poll: yes; multi wakeup: yes |
+
+Every cleanup (`curl_multi_remove_handle`, `curl_easy_cleanup`,
+`curl_multi_cleanup`) took at most 0.3 ms, the DNS-stall rows included,
+because `QUICK_EXIT` detaches the resolver thread instead of joining it.
+Every GREEN run ended with the expected code (42 for easy, the driver's own
+"cancelled" for multi). A deadline never overshot by more than 4.5 ms
+(threshold 500 ms).
+
+Why each mechanism behaves as it does (libcurl 8.14.1 source):
+- **Easy.** `curl_easy_perform` waits in `curl_multi_poll` with libcurl's
+  own next timeout, which on an idle connection is, by the measurement, about
+  one second away, so the callback is late by up to a second. During a threaded DNS lookup
+  `Curl_async_is_resolved` re-arms a backing-off timer (1 ms doubling to a
+  250 ms cap), so the callback happens to run more often there.
+- **Same-thread signals.** `Curl_poll` turns `EINTR` into a zero return,
+  so a signal that lands on the driver's thread ends the wait early, for
+  every mechanism. That is luck, not a guarantee: the `other_thread` rows
+  show the real bound when the host directs signals elsewhere.
+- **`QUICK_EXIT`.** `Curl_async_thrdd_shutdown` (`asyn-thrdd.c`) joins a
+  live resolver thread unless `data->set.quick_exit` is set, and it runs
+  when the transfer ends, timed out or cancelled. With the option set, it
+  detaches the thread, which frees its own context when `getaddrinfo`
+  returns.
+- **`curl_multi_wakeup`** (`multi.c`). It checks the handle's magic,
+  reads `wakeup_pair[1]` (written only by init and cleanup), then calls
+  `write()` on an eventfd (the Debian build imports `eventfd`; otherwise
+  `send()` on a socketpair). It retries on `EINTR` and treats `EAGAIN` as
+  success. It takes no lock and allocates nothing, so it is
+  async-signal-safe in practice, but it may change `errno`. The manual
+  says only "This function can be called from any thread", and says
+  nothing about signal handlers. Calling it on a multi handle that has
+  been cleaned up is undefined.
+
+Battery friction:
+- `std/typedthreads`' `createThread` does not compile under the battery:
+  `typedthreads.nim(149, 5) Error: Cannot prove that 'result' is
+  initialized [ProveInit]`, even for a five-line program with a
+  `Thread[int]`. The probe used `pthread_create` from `std/posix`
+  instead. Not suppressed.
+- Nim's identifier rules made the type `CurlInfoLong` and the C-named
+  constant `CURLINFO_LONG` the same identifier (redefinition error). The
+  binding renames the base constants.
+- curl's `typecheck-gcc.h` re-checks every `curl_easy_setopt` call made
+  through `header: "<curl/curl.h>"`, but gcc reports nothing by default,
+  because `curl.h` is a system header. With `-O2 -Wsystem-headers` a
+  deliberately mis-bound import (`CurlOptLong` with a `cstring`) warns
+  `curl_easy_setopt expects a long argument`. The probe's own calls
+  produce no such warning.
+- No warning was suppressed. The only gcc warning on the generated C at
+  `-Wall -Wextra` is `-Wdiscarded-qualifiers` where a `const char *` from
+  `curl_version_info` becomes a Nim string.
+
+**Recipe for phase 3.**
+
+Binding: no wrapper package. Each `curl_easy_setopt` argument class is a
+distinct option type with its own overload, all importing the one C
+symbol through the header, so a mismatched value is a Nim type error.
+
+```nim
+{.push raises: [].}
+{.passL: "-lcurl".}
+const curlH = "<curl/curl.h>"
+type
+  CurlEasy* = distinct pointer
+  CurlMulti* = distinct pointer
+  CurlCode* = distinct cint
+  CurlOffT* {.importc: "curl_off_t", header: curlH.} = int64
+  CurlOptLong* = distinct cint      # CURLOPTTYPE_LONG and _VALUES
+  CurlOptStr* = distinct cint       # CURLOPTTYPE_STRINGPOINT
+  CurlOptPtr* = distinct cint       # CURLOPTTYPE_OBJECTPOINT and _CBPOINT
+  CurlOptOffT* = distinct cint      # CURLOPTTYPE_OFF_T
+  CurlOptXferInfoFn* = distinct cint
+  CurlXferInfoCb* = proc(clientp: pointer, dltotal, dlnow, ultotal,
+                         ulnow: CurlOffT): cint {.cdecl, raises: [], gcsafe.}
+  CurlMsgData* {.union.} = object
+    whatever*: pointer
+    result*: CurlCode
+  CurlMsg* {.importc: "CURLMsg", header: curlH.} = object
+    msg*: cint
+    easy_handle*: CurlEasy
+    data*: CurlMsgData        # only ever accessed as m.data.result
+const
+  CURLOPT_URL* = CurlOptStr(10_002)
+  CURLOPT_NOSIGNAL* = CurlOptLong(99)
+  CURLOPT_TIMEOUT_MS* = CurlOptLong(155)
+  CURLOPT_CONNECTTIMEOUT_MS* = CurlOptLong(156)
+  CURLOPT_QUICK_EXIT* = CurlOptLong(322)
+proc setopt*(h: CurlEasy, o: CurlOptLong, v: clong): CurlCode
+  {.importc: "curl_easy_setopt", header: curlH.}
+proc setopt*(h: CurlEasy, o: CurlOptStr, v: cstring): CurlCode
+  {.importc: "curl_easy_setopt", header: curlH.}
+proc setopt*(h: CurlEasy, o: CurlOptOffT, v: CurlOffT): CurlCode
+  {.importc: "curl_easy_setopt", header: curlH.}
+proc setopt*(h: CurlEasy, o: CurlOptXferInfoFn, v: CurlXferInfoCb): CurlCode
+  {.importc: "curl_easy_setopt", header: curlH.}
+proc curl_multi_poll*(m: CurlMulti, extra: pointer, extraNfds: cuint,
+                      timeoutMs: cint, numfds: ptr cint): CurlMCode
+  {.importc, header: curlH.}
+```
+
+The probe's `curlbind.nim` also has the callback classes for write and
+header data, read, debug and seek, the slist class, `getinfo` for long,
+`curl_off_t` and string, and the multi calls. Option numbers are
+`CURLOPTTYPE_*` base plus index, checked against `curl.h` 8.14.1.
+Call-site checking by `typecheck-gcc.h` needs the driver module to carry
+`{.localPassC: "-O2 -Wsystem-headers -Werror=attribute-warning".}` (not
+probed as a gate; the warning itself was observed).
+
+Per-handle options for deadlines and cancellation (S2b adds the
+environment list):
+
+| Option | Value | Why |
+|---|---|---|
+| `CURLOPT_NOSIGNAL` | 1 | No `alarm()` DNS timeouts and no SIGPIPE changes; the threaded resolver needs no signals for its timeout |
+| `CURLOPT_QUICK_EXIT` | 1 | Without it a stalled lookup overshoots the deadline until `getaddrinfo` returns (30 s measured against 2 s) |
+| `CURLOPT_TIMEOUT_MS` | the remaining deadline | Total wall clock, DNS and body included |
+| `CURLOPT_CONNECTTIMEOUT_MS` | from the driver config | Separate connect bound (measured 503.6 ms for 500) |
+
+The driver loop (cancel checked at least every 50 ms; the deadline stays
+libcurl's):
+
+```nim
+proc drive(m: CurlMulti, cancel: ptr Atomic[bool]): DriveOutcome =
+  var running = cint(1)
+  while true:
+    if curl_multi_perform(m, addr running) != CURLM_OK:
+      return driveMultiError
+    if running == 0:
+      return driveDone                 # read the code with curl_multi_info_read
+    if cancel != nil and cancel[].load(moAcquire):
+      return driveCancelled            # JMAP_E_CANCELLED
+    if curl_multi_poll(m, nil, 0, 50, nil) != CURLM_OK:
+      return driveMultiError
+```
+
+Then `curl_multi_remove_handle`, keeping the easy handle (and the multi's
+connection cache) for the next exchange. Firing the token is the store
+alone. The export's name and token layout are phase 3's; the body is the
+point:
+
+```nim
+proc cancelFire(t: ptr CancelToken) {.cdecl, raises: [].} =
+  t.flag.store(true, moRelease)        # async-signal-safe; nothing else
+```
+
+Fixture endpoints, the stall shim and the probe layout are as in the plan's
+Task 3 brief. The shim is a 30-line C file: `getaddrinfo` checks the
+suffix, `nanosleep`s 30 s (restarting after signals) and returns
+`EAI_NONAME`, otherwise forwards to `dlsym(RTLD_NEXT, "getaddrinfo")`.
+Build: `gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o stall_dns.so
+stall_dns.c -ldl`.
+
+**Consequences for doc 18.**
+- §6.8 "Cancellation (D20)": "The driver checks it from libcurl's progress
+  callback and returns `JMAP_E_CANCELLED` promptly" does not hold. The
+  progress callback is late by up to a second (p99 952–1,005 ms). Proposed:
+  "The driver runs libcurl's multi interface in a loop of
+  `curl_multi_perform` and `curl_multi_poll` with a timeout of at most
+  50 ms, checks the token after every poll, and returns
+  `JMAP_E_CANCELLED` within that bound (p99 58 ms measured), whichever
+  thread receives the signal." Firing stays an atomic store, so D20 holds
+  as written. For Task 11.
+- §6.8 "Deadlines": confirmed as total limits, DNS included, provided the
+  driver sets `CURLOPT_QUICK_EXIT`. Proposed addition: "The driver sets
+  `CURLOPT_QUICK_EXIT`, so an abandoned name lookup never holds up a
+  deadline or cancellation. The lookup's thread lives on, detached, until
+  the system resolver returns." The header should say that this thread
+  exists (Open items).
+- §6.8 "Connection reuse": with a multi-based driver, the connection cache
+  belongs to the multi handle. Proposed: "Each driver owns one libcurl
+  multi handle and one easy handle, reused across exchanges; the multi
+  handle holds the keep-alive cache."
+- §6.8 "No SIGPIPE" (`CURLOPT_NOSIGNAL`): confirmed; the threaded resolver
+  makes it free for DNS timeouts.
+
+**Open items.**
+- `curl_multi_wakeup` from the token. It cuts the latency from 50 ms to
+  under 1 ms, but the token would need to know the running driver's multi
+  handle and outlive it safely, and libcurl does not promise
+  async-signal-safety. Phase 3 decides whether a thread-only "fire and
+  wake" variant is worth that coupling; the 50 ms bound does not need it.
+- Detached resolver threads. After a cancelled or timed-out lookup, one
+  libcurl thread per stalled lookup keeps running until `getaddrinfo`
+  returns. It runs libcurl code, so neither jmap nor the host may call
+  `curl_global_cleanup` or unload libcurl while one is alive. Phase 3
+  decides what jmap's teardown does about it (S1a already found that jmap
+  may not be the process's only libcurl user), and the header should
+  document it. It also inherits the driver thread's signal mask.
+- Only the threaded resolver was measured. A c-ares build (other
+  distributions, Windows or macOS packaging) needs the same three DNS rows
+  rerun. A TLS handshake stall was not measured separately: the multi loop
+  checks the flag independently of protocol state, so the same bound is
+  expected.
+- Whether the driver should also enforce the deadline in its own loop, as
+  a guard against libcurl paths that ignore `TIMEOUT_MS`. None was found.
+
 ## S2b. Streams and environment
 
 ## S3. Generator architecture
