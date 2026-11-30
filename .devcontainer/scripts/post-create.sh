@@ -54,21 +54,13 @@ echo "Installing nph via nimble (host-native build)..."
 nimble install nph@0.7.0 --accept
 echo "  Done"
 
-# Non-interactive shells (SSH, VS Code tasks) skip .zshrc, so mise shims
-# must be injected into PATH via a profile.d script.
+# One environment for every shell, login or not, zsh or bash: PATH that
+# Debian's /etc/profile would reset, the SSH agent choice and the repo .env.
 echo ""
-echo "Configuring mise PATH for non-interactive shells..."
-MISE_PROFILE_DIR="/home/vscode/.local/share/mise/profile.d"
-mkdir -p "${MISE_PROFILE_DIR}"
-cat > "${MISE_PROFILE_DIR}/mise-path.sh" << 'MISE_EOF'
-# Sourced by ~/.profile to expose mise shims in non-interactive shells
-export PATH="/home/vscode/.local/share/mise/shims:${PATH}"
-MISE_EOF
-
-if ! grep -q 'mise/profile.d/mise-path.sh' /home/vscode/.profile 2>/dev/null; then
-    echo '[ -f /home/vscode/.local/share/mise/profile.d/mise-path.sh ] && . /home/vscode/.local/share/mise/profile.d/mise-path.sh' >> /home/vscode/.profile
-    echo "  Added mise-path.sh sourcing to ~/.profile"
-fi
+echo "Configuring shell environment..."
+for rc in /home/vscode/.zshenv /home/vscode/.profile /home/vscode/.bashrc; do
+    bash "${DEVCONTAINER_DIR}/scripts/install-shell-env.sh" "${rc}"
+done
 echo "  Done"
 
 echo ""

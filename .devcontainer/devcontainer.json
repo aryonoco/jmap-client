@@ -108,11 +108,16 @@
       "target": "/home/vscode/.agents",
       "type": "volume"
     },
+    // SSH: the forwarded host agent first, the host's keys as fallback.
+    // With no agent on the host the source is /dev/null, which keeps
+    // startup working; shell-env.sh only uses the socket if it answers.
     {
-      "source": "${localEnv:HOME}${localEnv:USERPROFILE}/.ssh",
-      "target": "/home/vscode/.ssh",
+      "source": "${localEnv:SSH_AUTH_SOCK:/dev/null}",
+      "target": "/ssh-agent",
       "type": "bind"
     }
+    // ~/.ssh is mounted read-only in docker-compose.yml: the CLI drops the
+    // read-only flag when it turns these mounts into a compose override.
   ],
 
   "containerEnv": {
@@ -173,6 +178,11 @@
         "oderwat.indent-rainbow"
       ],
       "settings": {
+        // The extension's credential-helper shim breaks docker in any
+        // shell without its IPC socket; mise.toml's DOCKER_CONFIG already
+        // points docker at a helper-free config.
+        "dev.containers.dockerCredentialHelper": false,
+
         "nim.provider": "lsp",
         "nim.lintOnSave": true,
         "nim.buildOnSave": false,

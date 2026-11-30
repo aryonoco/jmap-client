@@ -78,6 +78,14 @@ USER root
 # audit had no sources to read.
 RUN ln -s /home/vscode/nim /.nim-reference
 
+# GitHub's host keys are pinned from a committed file rather than
+# ssh-keyscan at build time, which would trust whatever answered first.
+# ~/.ssh is a read-only host mount, so other hosts' keys are recorded in
+# container-local state instead.
+COPY --chmod=644 .devcontainer/config/github_known_hosts /etc/ssh/ssh_known_hosts
+COPY --chmod=644 .devcontainer/config/ssh_config /etc/ssh/ssh_config.d/50-jmap-client.conf
+RUN install -d -m 700 -o vscode -g vscode /home/vscode/.local/state /home/vscode/.local/state/ssh
+
 # Host git settings, filtered by initialize.sh on the host. Git ignores an
 # include whose file is missing, so the image works before the first
 # initializeCommand has run.

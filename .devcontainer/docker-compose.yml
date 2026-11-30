@@ -20,6 +20,11 @@ services:
       - jmap-net
     volumes:
       - ..:/workspaces/jmap-client:cached
+      # Read-only, so nothing in the container can change the host's keys
+      # or their permissions; new known hosts go to ~/.local/state/ssh.
+      # Here rather than in devcontainer.json mounts, whose compose
+      # translation drops the read-only flag.
+      - ${HOME:?}/.ssh:/home/vscode/.ssh:ro
     init: true
     command: sleep infinity
 

@@ -28,6 +28,5 @@ mkdir -p /home/vscode/.local/share/mise/state
 mkdir -p /home/vscode/.nimble
 
 # Restrict credential directories to owner-only access.
-chmod 700 /home/vscode/.ssh 2>/dev/null || true
 chmod 700 /home/vscode/.config/gh 2>/dev/null || true
 chmod 700 /home/vscode/.claude 2>/dev/null || true
