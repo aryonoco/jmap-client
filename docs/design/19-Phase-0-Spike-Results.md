@@ -768,15 +768,18 @@ functions, the "Availability" line of their manual pages:
 The floor is enforced in two places, because the two kinds of symbol
 fail differently:
 - **Functions** (`curl_multi_poll` 7.66.0, `curl_multi_wakeup` 7.68.0)
-  are plain symbol references. Below their release, linking fails with an
-  undefined reference. If the installed `.so` is downgraded after the
-  build, a `-z now` (BIND_NOW) library fails to load before any jmap code
-  runs; only under lazy binding would the check below run first. These are
-  enforced at build time by the pkg-config and CMake requirement
-  (Consequences), not by the runtime check.
+  are plain symbol references. Against an older libcurl, a plain
+  `gcc -shared` build of jmap still links (undefined symbols are allowed in
+  a shared object); it fails with an undefined reference at the consumer's
+  executable link, or at jmap's own link if built with `-Wl,-z,defs`. If
+  the installed `.so` is downgraded after the build, a `-z now` (BIND_NOW)
+  library fails to load before any jmap code runs; only under lazy binding
+  would the check below run first. These are not enforced by the runtime
+  check; the pkg-config and CMake requirement enforces them only for some
+  queries (Consequences).
 - **Options** (`CURLOPT_QUICK_EXIT` 7.87.0) are only numbers passed to
-  `curl_easy_setopt`, so an older libcurl between 7.68.0 and 7.87.0 links
-  and loads. By the documented contract it then returns
+  `curl_easy_setopt`, so an older libcurl from 7.68.0 (7.66.0 if the
+  driver does not use `curl_multi_wakeup`) up to 7.86 links and loads. By the documented contract it then returns
   `CURLE_UNKNOWN_OPTION` (48) for the option (inferred; no older libcurl
   was run), and the deadline would silently overshoot on a stalled
   lookup. The runtime check covers this path: the driver checks the
@@ -860,13 +863,32 @@ stall_dns.c -ldl`.
   makes it free for DNS timeouts.
 - §5 "Dependencies after the uplift" ("libcurl: from the system, linked
   normally, in the driver product only") states no version. Proposed:
-  "libcurl 7.87.0 or later. The build requires it through pkg-config and
-  CMake (`Requires.private: libcurl >= 7.87.0`), which is what enforces
-  the multi functions' floor (7.66.0 and 7.68.0): below it linking fails,
-  and a later downgrade fails at load under `-z now`. Creating a driver
-  also checks `curl_version_info` and fails with a typed error below
-  7.87.0, which covers the option-only gap (`CURLOPT_QUICK_EXIT`) that
-  linking cannot see." (D27, F4.) Raise it if S2b adds a newer option.
+  "libcurl 7.87.0 or later, declared in jmap's pkg-config file and CMake
+  package. Creating a driver also checks `curl_version_info` and fails
+  with a typed error below 7.87.0, which covers the option-only gap
+  (`CURLOPT_QUICK_EXIT`) that linking cannot see." (D27, F4.) Raise it if
+  S2b adds a newer option.
+- pkg-config caveat, with an owner option for Task 11 (not decided here).
+  Measured with pkgconf 1.8.1 and a scratch `.pc` requiring
+  `libcurl >= 99.0` against the installed 8.14.1:
+
+  | Query | `Requires.private:` | `Requires:` |
+  |---|---|---|
+  | `--exists` | rc 1 | rc 1 |
+  | `--cflags` | rc 1 | rc 1 |
+  | `--static --libs` | rc 1 | rc 1 |
+  | `--libs` | **rc 0** | rc 1 |
+
+  So `Requires.private` enforces the floor only for consumers that run
+  `--exists`, `--atleast-version`, `--cflags` or `--static`; a dynamic
+  consumer asking only for `--libs` gets no error, and then fails (or
+  not) as the Functions bullet above describes. Options: (a) keep
+  `Requires.private: libcurl >= 7.87.0`, the conventional form for a
+  dependency the consumer does not include, and document the caveat;
+  (b) use public `Requires:`, so every query enforces the floor, at the
+  cost of adding `-lcurl` to every dynamic consumer's link line (and
+  libcurl's cflags to theirs), although the jmap header exposes no
+  libcurl type. The CMake package's behaviour was not probed.
 
 **Open items.**
 - `curl_multi_wakeup` from the token. It cuts the latency from 50 ms to
