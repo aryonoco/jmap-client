@@ -1303,4 +1303,334 @@ return code, handler address, `sa_flags` and `sigismember` over 1–64 of
 
 ## S7. json-serialization forks
 
+**Question.** The fork set for `nim-json-serialization` and its transitive
+dependencies under the full battery: which packages need patches, what
+the minimal upstreamable patches are, and how the vendored `nim-results`
+shadows upstream `results` inside `nimble.lock`.
+
+**Answer.** Two forks, one commit each, both for one warning class,
+`Uninit`. `nim-json-serialization` v0.5.0 needs 9 sites patched in 3
+files, and `nim-serialization` v0.5.5 needs 3 sites in 2 files. Each site
+assigns the zero value that Nim already gives the location, so behaviour
+is unchanged. `nim-faststreams` v0.6.0, `nim-stew` v0.6.5 and
+`nim-results` v0.5.1 compile clean as they are: no fork. Both upstream
+suites pass on the patched trees (150 and 45 tests, under four
+`--threads`×`--mm` combinations each). The two fork commits are pushed
+to `aryonoco/nim-json-serialization` and `aryonoco/nim-serialization`, on
+branch `jmap-client/battery`. A top-level `requires` by URL and commit
+for each fork is enough: `nimble lock` resolves json-serialization's
+by-name `requires "serialization"` to the fork, and the lock restores
+byte-identically into an empty `--nimbleDir`, where all 14 probe rows
+pass under the battery. Shadowing works only when `nimble.paths` is
+included *before* the switch that adds `vendor/nim-results`, which is
+the order the repository-root `config.nims` already has. A sub-directory
+project cannot fix the order from its own `config.nims`, because Nim
+drops a repeated `--path`. Two findings go beyond the battery.
+Decode hooks (`readValue` overloads) cannot be `func`. The pure wrapper
+compiles only because nim-serialization's `decode` puts the read inside a
+`{.noSideEffect.}:` block. And `Opt[T]` does not distinguish an absent
+member from `null`.
+
+**Evidence.** Linux aarch64, Nim 2.2.14, nimble 0.26.2, gcc 14.2.0, git
+2.55.0, gh 2.106.0. The probe (`jmapdecode.nim` plus `t_decode.nim`)
+sits in `tmp/spikes/s7-json/sandbox/`. Its `config.nims` holds only
+nimble's include block, so the repository-root `config.nims` battery
+applies to the probe and to every dependency it compiles (measured: both
+files appear in the `used config file` hints). All rows below are
+measured unless marked *inferred*.
+
+Inventory (measured: `nimble install --depsOnly` into an empty
+`--nimbleDir`, for `requires
+"https://github.com/status-im/nim-json-serialization#v0.5.0"`):
+
+| Package | Version | Commit | Upstream `requires` |
+|---|---|---|---|
+| json_serialization | 0.5.0 (tag `v0.5.0`) | `5bd1d25bf33ad63093dfd949435bc92d6d722a75` | nim >= 2.0.10, faststreams >= 0.5.0, results >= 0.5.0, serialization >= 0.5.4, stew >= 0.5.1 |
+| serialization | 0.5.5 | `937a65c19fc49a5f79e2ecd89094d367b6ca0e1b` | nim >= 2.0.16, faststreams >= 0.6.0, stew >= 0.6.4, unittest2 >= 0.3.0 |
+| faststreams | 0.6.0 | `5bdef9939b483435a61aa91a6422c1a9852127b4` | nim >= 2.0.14, stew >= 0.6.0, unittest2 >= 0.3.0 |
+| stew | 0.6.5 | `29c11c7264289cc4c423f0e0662effbc5fdc6f61` | nim >= 2.0.14, results >= 0.5.0, unittest2 >= 0.3.0 |
+| results | 0.5.1 | `df8113dda4c2d74d460a8fa98252b0b771bf1f27` | nim >= 1.2 |
+| unittest2 | 0.3.0 | `19701632b4f287b3012a5e435a9d829b0f66c605` | nim >= 2.0.6 |
+
+`unittest2` is a test framework, but stew, faststreams and serialization
+list it in `requires`, so it is installed and locked too.
+
+Battery iteration (`nim c -r --nimcache:./nimcache t_decode.nim` in
+`sandbox/`, against local clones at the inventory commits). RED, the
+unpatched clones: exit 1 at the first error,
+`json_serialization/reader_desc.nim(179, 3) Error: use explicit
+initialization of 'result' for clarity [Uninit]`, reached through
+`serialization.nim(77)` `unpackForwarded`. This matches doc 18 §8. Each
+later compile stopped at the next site: ten `Uninit` sites in all, and
+two neighbouring sites of the same shape were changed with them. One
+further stop was the probe's own, not upstream's: a `func` hook (see
+Purity below). No other warning class fired. The last compile was
+GREEN.
+
+| Package, file | Site | Change |
+|---|---|---|
+| json-serialization `reader_desc.nim` | both `JsonReader.init` overloads | `result.lex = …` becomes `T(lex: …)`; the second overload was not reached by the probe and is changed for consistency |
+| json-serialization `parser.nim` | `parseString`, `parseInt`, `parseAsString(r): JsonString` | `result = ""`; `var val = default(JsonNumber[uint64])`; `var val = ""` |
+| json-serialization `reader_impl.nim` | `readObjectFields`, `readObject`, `expectedFieldsBitmask`, `readRecordValue` | `var key = default(KeyType)`, `var value = default(ValueType)`, `var res = default(array[…])`, `encounteredFields = default(typeof(expectedFields))` |
+| serialization `serialization.nim` | `readValue(reader, T)`; `decodeImpl`'s `decodeProc` | `result = default(T)`; `result = default(typeof(result))` |
+| serialization `object_serialization.nim` | `totalSerializedFieldsImpl` | `result = 0` |
+
+Upstream suites on the patched trees: the commands of each package's own
+`nimble test` task. They were run on copies outside the repository, so
+the battery does not apply. `nimble test` regenerates `nimble.paths` from
+its own resolution, so json-serialization's four commands were rerun by
+hand. That rerun used a `nimble.paths` that points at the patched
+serialization, confirmed by `--processing:filenames`.
+
+| Suite | Command | Result |
+|---|---|---|
+| serialization @ `e3f2831` | `nimble test` (its task adds `--skipParentCfg --skipUserCfg`; `tests/` imports `../serialization`, confirmed patched) | 45/45 OK in each of `--threads:{off,on}` × `--mm:{refc,orc}` |
+| json-serialization @ `49fa64d` | `nim c --styleCheck:usages --styleCheck:error --outdir:build --nimcache:build/nimcache/$projectName -d:serializationTestAllRountrips -d:unittest2Static --threads:{off,on} --mm:{refc,orc} -r tests/test_all` | 150/150 OK in each of the four |
+
+Probe rows, GREEN on the locked forks (in-repo `sandbox/`, and again in
+`sandbox-clean/` after Step 8's cold restore):
+
+| Test | Result |
+|---|---|
+| `typedDecodeWorks` | PASS: 2 items; `e2.subject.isNone` |
+| `unknownFieldsAllowed` | PASS with `{allowUnknownFields}`; with `{}` it fails, with an empty `e.msg` |
+| `stringLimitEnforced` (limit 8, 23-octet subject) | PASS: err `max number of string chars reached …` |
+| `arrayLimitEnforced` (limit 2, 3 elements) | PASS: err `max number of array elements reached …` |
+| `depthLimitEnforced` (100,000 `[` then `]`, default `nestedDepthLimit` 512) | PASS: err `max depth of nested structure reached …`; no crash |
+| `loneSurrogateRejected` (`"\ud800"`) | PASS: err `unicode surrogates must be followed by another unicode character` |
+| `escapedNulPreserved` (`"nul \u0000 inside"`) | PASS: ok, `len == 12`, octet 4 is NUL. The brief said 11; it is 4 + 1 + 7 = 12 |
+| `rawInvalidUtf8Accepted` (raw `\xff\xfe`) | PASS: accepted, bytes unchanged; our hook must validate |
+| `rawSliceCapture` | PASS: `string(args) == "{\"list\":[]}"`, `callId == "c0"` |
+| `distinctIdValidated` | PASS: `""` and 256 octets rejected, 255 accepted |
+| `optAbsentVersusNull` | PASS, recording: `Opt[string]` absent and `null` both give `none`, **indistinguishable**. A `JsonString` member keeps them apart: absent `""`, `null` `"null"` |
+| `tableDecode` (`tests/testdata/captured/session-stalwart.json`) | PASS: 1 account, 15 capabilities, `apiUrl` `http://stalwart:8080/jmap/` |
+| `int53Bounds` | PASS: 9007199254740992 and `-1` rejected; 0 and 9007199254740991 accepted |
+| `strictFlagsRejectExtensions` (extra) | PASS: `defaultJsonReaderFlags` accepts a trailing comma and a `/* */` comment; `{allowUnknownFields}` rejects both |
+
+Purity (measured, two extra probes). A `func readValue*(r: var
+JsonReader, v: var Id)` fails with `'readValue' can have side effects`;
+the hint chain ends at `parser.nim` `parseString`. A `proc` hook in a
+module with the L2 header `{.push raises: [], noSideEffect.}` fails the
+same way. *Inferred from the source:* the effect comes from faststreams'
+`InputStreamVTable` procs, which are not `noSideEffect`. `decodeAs`
+itself is a `func` and compiles only because `decodeImpl` puts the reader
+inside `{.noSideEffect.}:`, so the hooks it reaches are not checked.
+
+Upstream's in-tree suppressions, unchanged in the forks (measured by
+grep; none is ours, and the battery cannot reach them):
+`serialization.nim` `{.noSideEffect.}:` in `encode` and `decodeImpl`;
+the `noxcannotraisey` (`hint[XCannotRaiseY]: off`) and `noproveinit`
+(`warning[ProveInit]: off`) macros on `readValue(reader, T)` and
+`decodeProc`; `object_serialization.nim:221` `{.push
+hint[ConvFromXtoItselfNotNeeded]: off.}`; `stew/assign2.nim:79` `{.push
+warning[ProveField]: off.}` (ProveField is not in our battery).
+
+Forks (measured: `git ls-remote` after the push; both public, parent
+`status-im`):
+
+| Fork | Branch | Head | Base | Diff |
+|---|---|---|---|---|
+| <https://github.com/aryonoco/nim-json-serialization> | `jmap-client/battery` | `49fa64d05110676cf293d5220d7c1fc1fbccc5dc` "Initialise result and locals explicitly (Uninit)" | `v0.5.0` `5bd1d25` | 3 files, +9 −8 |
+| <https://github.com/aryonoco/nim-serialization> | `jmap-client/battery` | `e3f2831148d57aa2c97a0344cd28f4623c6c536f` "Initialise result explicitly (Uninit)" | `v0.5.5` `937a65c` | 2 files, +3 |
+
+Lock (measured, `nimble lock`, lock format version 2). Option 1, the
+top-level URL `requires` alone, worked, so option 2 (rewriting the
+fork's `.nimble`) was not needed. nimble printed `Newer versions
+available: serialization #e3f2831… -> 0.5.5` as information only.
+
+| Package | `url` | `vcsRevision` | `checksums.sha1` |
+|---|---|---|---|
+| json_serialization | `https://github.com/aryonoco/nim-json-serialization` | `49fa64d05110676cf293d5220d7c1fc1fbccc5dc` | `3ce1929d0c92ca5a374efdd493c2bdbf75293267` |
+| serialization | `https://github.com/aryonoco/nim-serialization` | `e3f2831148d57aa2c97a0344cd28f4623c6c536f` | `86e3617c6105a9bf79783c3943c43407f7186095` |
+| faststreams | `https://github.com/status-im/nim-faststreams` | `5bdef9939b483435a61aa91a6422c1a9852127b4` | `adcba79189cc1f70798689b2e441053e119e1045` |
+| stew | `https://github.com/status-im/nim-stew` | `29c11c7264289cc4c423f0e0662effbc5fdc6f61` | `a3a45ca328b113b531f4d3531d928a6f06eb3d71` |
+| results | `https://github.com/arnetheduck/nim-results` | `df8113dda4c2d74d460a8fa98252b0b771bf1f27` | `a9c011f74bc9ed5c91103917b9f382b12e82a9e7` |
+| unittest2 | `https://github.com/status-im/nim-unittest2` | `19701632b4f287b3012a5e435a9d829b0f66c605` | `a14b3648dc8bbbaefd0b16d9567b567cc264b042` |
+| nim | `https://github.com/nim-lang/Nim.git` | `44b94bcab08cc3c61c942f91d8a7d2cd3ac222b6` | `860024ec432566ac25df3895b516690b3954fde6` |
+
+Shadowing (`nim c --processing:filenames --listFullPaths:on t_decode.nim
+2>&1 | grep -E '/results\.nim'`). The brief's grep also matches
+`json_serialization/pkg/results.nim`, which is json-serialization's
+adapter module and not a `results` package, so it is left out below.
+
+| Layout | `results` module processed |
+|---|---|
+| in-repo `sandbox/`, `nimble.paths` from the lock (RED) | `…/nimbledir/pkgs2/results-0.5.1-a9c011f…/results.nim` (upstream) |
+| … plus `--path:/workspaces/jmap-client/vendor/nim-results` on the command line | upstream, unchanged |
+| … plus `switch("path", <vendor>)` after the include in `sandbox/config.nims` | upstream, unchanged |
+| … plus the same directory spelt `thisDir() & "/../../../../vendor/nim-results"` | upstream, unchanged |
+| phase 2 layout: the repo-root `config.nims` verbatim as the project's only config (nothing above it), with the lock's `nimble.paths` beside it; only line 10's `thisDir() & "/vendor/nim-results"` is made absolute | **exactly one: `/workspaces/jmap-client/vendor/nim-results/results.nim`**, and 14/14 rows PASS |
+
+Why, from the compiler source: `nimblecmd.nim:21` `addPath` inserts a
+`--path` at the front of the search paths unless it is already present.
+So the last *new* path wins, and a repeat is dropped. Parent-directory
+configs are processed before the project's own config (measured: the
+order of the `used config file` hints). In the sandbox, the root config
+adds `vendor/nim-results` first; the sandbox's `nimble.paths` then
+pushes upstream `results` in front of it, and re-adding the vendor
+directory, under any spelling tried, is a no-op. In phase 2,
+`nimble.paths` sits at the repository root. Lines 4–7 of `config.nims`
+include it before line 10 adds `vendor/nim-results`, so the vendored
+copy lands in front.
+
+`lock_restores_on_clean_nimble_dir` (Review Focus 5, measured): a new,
+empty `nimbledir-clean/`, which also holds nimble's `pkgcache`, so
+nothing was warm. `nimble setup` fetched all six packages from their
+lock URLs and used the system Nim 2.2.14 (`Info: using
+/home/vscode/nim/bin/nim`), not the lock's `nim` entry. For every
+package, the installed `nimblemeta.json` `vcsRevision` and `url`, and
+the `pkgs2` directory's checksum, equal the lock's: 0 mismatches. The
+build and run under the battery gave exit 0, 14/14 PASS.
+
+**Recipe for phase 2.**
+
+`jmap_client.nimble` (the working `requires` lines; only the forks are
+named, by URL and commit, and nimble resolves the rest by name):
+
+```nim
+requires "https://github.com/aryonoco/nim-json-serialization#49fa64d05110676cf293d5220d7c1fc1fbccc5dc"
+requires "https://github.com/aryonoco/nim-serialization#e3f2831148d57aa2c97a0344cd28f4623c6c536f"
+```
+
+Then `nimble lock` and commit `nimble.lock`. Keep `config.nims` in its
+current order: nimble's include block first (lines 4–7), then
+`system.switch("path", system.thisDir() & "/vendor/nim-results")`. That
+order is the shadowing mechanism; moving the include below the vendor
+switch would let the upstream `results` win (*inferred* from the rule
+above). Gate it in CI with:
+
+```bash
+nim c --processing:filenames --listFullPaths:on <any module importing json_serialization> 2>&1 \
+  | grep -E '/results\.nim' | grep -v '/json_serialization/pkg/'
+# must print exactly one line, ending in /vendor/nim-results/results.nim
+```
+
+Cold restore, exactly as run (`tmp/spikes/s7-json/step8.sh`):
+
+```bash
+S7=/workspaces/jmap-client/tmp/spikes/s7-json
+rm -rf "$S7/sandbox-clean" "$S7/nimbledir-clean"
+mkdir "$S7/nimbledir-clean"
+cp -r "$S7/sandbox" "$S7/sandbox-clean"
+cd "$S7/sandbox-clean"
+rm -rf nimble.paths nimble.develop nimbledeps nimcache t_decode
+nimble --nimbleDir:"$S7/nimbledir-clean" -y setup   # installs from nimble.lock, writes nimble.paths
+nim c -r --nimcache:./nimcache t_decode.nim
+```
+
+The decode boundary (condensed from `jmapdecode.nim`, which carries the
+L2 header verbatim and compiles under the battery):
+
+```nim
+{.push raises: [], noSideEffect.}
+{.experimental: "strictCaseObjects".}
+
+import std/tables
+import results
+import json_serialization
+import json_serialization/std/tables as jsonTables
+import json_serialization/pkg/results as jsonResults
+
+type
+  AccountLite* = object
+    name*: string
+    isPersonal*, isReadOnly*: bool
+    accountCapabilities*: Table[string, JsonString]
+  SessionLite* = object
+    capabilities*: Table[string, JsonString]
+    accounts*: Table[string, AccountLite]
+    apiUrl*, downloadUrl*, uploadUrl*, eventSourceUrl*, state*: string
+
+# Strict RFC 8259: the defaults also accept comments, trailing commas,
+# leading fractions and a leading '+'.
+const jmapReaderFlags* = {JsonReaderFlag.allowUnknownFields}
+
+func decodeAs*[T](s: string, conf: JsonReaderConf,
+    flags: JsonReaderFlags = jmapReaderFlags): Result[T, string] =
+  try:
+    ok(Json.decode(s, T, flags = flags, conf = conf))
+  except SerializationError as e:
+    err("decode: " & e.msg)
+  except IOError as e:
+    err("io: " & e.msg)
+
+func decodeSession*(s: string, conf: JsonReaderConf): Result[SessionLite, string] =
+  decodeAs[SessionLite](s, conf)
+```
+
+A validating hook. It must be a `proc`, in a module without
+`noSideEffect` in its push:
+
+```nim
+proc readValue*(r: var JsonReader, v: var UnsignedInt)
+    {.raises: [IOError, SerializationError].} =
+  let n = r.readValue(int64)
+  if n < 0 or n > 9007199254740991'i64:
+    r.raiseUnexpectedValue("UnsignedInt out of range")
+  v = UnsignedInt(n)
+```
+
+`JsonReaderConf` fields to fill from the session budgets:
+`nestedDepthLimit` (default 512), `arrayElementsLimit`,
+`objectMembersLimit`, `stringLengthLimit` (default 0, unlimited),
+`integerDigitsLimit` (128), `fractionDigitsLimit` (128) and
+`exponentDigitsLimit` (32).
+
+**Consequences for doc 18.**
+- §5 *Dependencies after the uplift*, `nim-json-serialization` bullet:
+  name the set. `nim-json-serialization` and `nim-serialization` are
+  forked. `nim-faststreams` and `nim-stew` are locked unmodified from
+  status-im, and `nim-unittest2` joins the lock as a transitive
+  dependency. For `nim-results`, state the mechanism: upstream `results`
+  0.5.1 is in the lock; the vendored copy shadows it because
+  `config.nims` includes `nimble.paths` before it adds
+  `vendor/nim-results`.
+- §5 *Purity* and §8 item 3 ("a pure, non-raising `func` wraps its
+  decoder"): true, but only through nim-serialization's own
+  `{.noSideEffect.}:` block. Custom decode hooks cannot be `func`, and
+  cannot sit under `{.push noSideEffect.}`. §6.5's "string decode hook"
+  that validates UTF-8, and every typed hook (Id, UnsignedInt, dates),
+  is therefore a `proc`. This is an exception to CLAUDE.md's func-only
+  rule for L1–L3, so it belongs in §12. The alternative is a
+  project-side `{.cast(noSideEffect).}`, which the rules forbid.
+- §8 item 3: add that the library's default reader flags accept
+  non-RFC 8259 input (comments, trailing commas). The decoder must pass
+  `{allowUnknownFields}` explicitly, not `defaultJsonReaderFlags`.
+- §6.5 *Typed streaming decode*: add that `Opt[T]` cannot tell absent
+  from `null`, so a member where the difference matters (for example a
+  `/set` response's `updated` value, or a requested property that is
+  `null`) needs its own three-state type and reader.
+- D37 and §15 *Forks*: confirmed as written. Each fork pin is a single
+  commit with a minimal, upstreamable patch, and both upstream suites
+  pass.
+
+**Open items.**
+- The patch set covers what the probe instantiates. Generic code is
+  checked only when instantiated, so phase 2's wider use (floats,
+  `readArray`, enums, `JsonValueRef`, the writer if adopted) may reach
+  more `Uninit` sites, for example `parseFloat`'s `var val` and
+  `parseNumberImpl`'s `result`. Each becomes another commit on
+  `jmap-client/battery` and a new lock pin. *Inferred:* both sites have
+  the shape that tripped.
+- Whether the forks should also drop upstream's own in-tree
+  suppressions (the list under Evidence). They are not ours, and the
+  battery cannot reach them. Removing them would widen the patch beyond
+  "minimal".
+- Where the `proc` decode hooks live, and how the purity rule is worded
+  for them (see Consequences).
+- The design of the three-state "absent / null / value" type for
+  responses (within D38).
+- `UnexpectedField`'s `e.msg` is empty. Phase 2's diagnostics should use
+  the error's fields (or `formatMsg`), not `msg`. *Inferred* from the
+  empty message in `unknownFieldsAllowed`.
+- For Task 8: `tmp/spikes/s7-json/sandbox/` builds with
+  `cd tmp/spikes/s7-json/sandbox && nim c -r --nimcache:./nimcache
+  t_decode.nim`. Its `nimble.paths` points at
+  `tmp/spikes/s7-json/nimbledir/`. Because of the ordering rule above,
+  the in-repo sandbox compiles against upstream `results` 0.5.1, not the
+  vendored copy. This does not affect `decodeSession`'s behaviour
+  (*inferred*: no row depends on it, and all 14 pass in both layouts).
+- Upstreaming the two commits is the owner's (D37). No PRs or issues
+  were opened.
+
 ## S8. Static archive
