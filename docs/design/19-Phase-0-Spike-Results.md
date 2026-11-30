@@ -650,10 +650,11 @@ Every GREEN run ended with the expected code (42 for easy, the driver's own
 
 Why each mechanism behaves as it does (libcurl 8.14.1 source):
 - **Easy.** `curl_easy_perform` waits in `curl_multi_poll` with libcurl's
-  own next timeout, which on an idle connection is, by the measurement, about
-  one second away, so the callback is late by up to a second. During a threaded DNS lookup
-  `Curl_async_is_resolved` re-arms a backing-off timer (1 ms doubling to a
-  250 ms cap), so the callback happens to run more often there.
+  own next timeout, which on an idle connection is, by the measurement,
+  about one second away, so the callback is late by up to a second.
+  During a threaded DNS lookup `Curl_async_is_resolved` re-arms a
+  backing-off timer (1 ms doubling to a 250 ms cap), so the callback
+  happens to run more often there.
 - **Same-thread signals.** `Curl_poll` turns `EINTR` into a zero return,
   so a signal that lands on the driver's thread ends the wait early, for
   every mechanism. That is luck, not a guarantee: the `other_thread` rows
@@ -768,25 +769,30 @@ functions, the "Availability" line of their manual pages:
 The floor is enforced in two places, because the two kinds of symbol
 fail differently:
 - **Functions** (`curl_multi_poll` 7.66.0, `curl_multi_wakeup` 7.68.0)
-  are plain symbol references. Against an older libcurl, a plain
-  `gcc -shared` build of jmap still links (undefined symbols are allowed in
-  a shared object); it fails with an undefined reference at the consumer's
-  executable link, or at jmap's own link if built with `-Wl,-z,defs`
-  (measured with gcc against a stub `libcurl.so` lacking `curl_multi_poll`:
-  rc 0, rc 1 and rc 1 respectively). If the installed `.so` is
-  downgraded after the build, a `-z now` (BIND_NOW) library fails to load
-  before any jmap code runs; only under lazy binding would the check below
-  run first. These are not enforced by the runtime
-  check; the pkg-config requirement enforces them only for some queries
-  (Consequences).
+  are plain symbol references, so an older libcurl is caught only by the
+  linker or the loader. Measured with gcc against a stub `libcurl.so`
+  that lacks `curl_multi_poll`:
+  - a plain `gcc -shared` build of jmap links (rc 0), because undefined
+    symbols are allowed in a shared object;
+  - the same build with `-Wl,-z,defs` fails with an undefined reference
+    (rc 1);
+  - a consumer's executable linked against that jmap fails with an
+    undefined reference (rc 1);
+  - if the stub replaces a complete `libcurl.so` after the build, a jmap
+    built with `-Wl,-z,now` (BIND_NOW) fails to load with "symbol lookup
+    error" (rc 127) before the executable's `main` runs; built lazily,
+    `main` runs and the process dies at the first call instead.
+  So only under lazy binding would the runtime check below run first; it
+  does not enforce these symbols. The pkg-config requirement enforces
+  them only for some queries (Consequences).
 - **Options** (`CURLOPT_QUICK_EXIT` 7.87.0) are only numbers passed to
   `curl_easy_setopt`, so an older libcurl from 7.68.0 (7.66.0 if the
   driver does not use `curl_multi_wakeup`) up to 7.86.x links and loads.
   By the documented contract it then returns `CURLE_UNKNOWN_OPTION` (48)
   for the option (inferred; no older libcurl was run), and the deadline
-  would silently overshoot on a stalled lookup. The runtime check covers this path: the driver checks the
-  version once, when the driver is created, and checks every `setopt`
-  return instead of discarding it:
+  would silently overshoot on a stalled lookup. The runtime check covers
+  this path: the driver checks the version once, when the driver is
+  created, and checks every `setopt` return instead of discarding it:
 
 ```nim
 let v = curl_version_info(cint(0))  # CURLVERSION_FIRST: every release fills version_num
@@ -865,11 +871,11 @@ stall_dns.c -ldl`.
   makes it free for DNS timeouts.
 - §5 "Dependencies after the uplift" ("libcurl: from the system, linked
   normally, in the driver product only") states no version. Proposed:
-  "libcurl 7.87.0 or later, declared in jmap's pkg-config file and CMake
-  package. Creating a driver also checks `curl_version_info` and fails
-  with a typed error below 7.87.0, which covers the option-only gap
-  (`CURLOPT_QUICK_EXIT`) that linking cannot see." (D27, F4.) Raise it if
-  S2b adds a newer option.
+  "libcurl 7.87.0 or later, declared in jmap's pkg-config file (and its
+  CMake package, whose enforcement was not probed). Creating a driver
+  also checks `curl_version_info` and fails with a typed error below
+  7.87.0, which covers the option-only gap (`CURLOPT_QUICK_EXIT`) that
+  linking cannot see." (D27, F4.) Raise it if S2b adds a newer option.
 - pkg-config caveat, with an owner option for Task 11 (not decided here).
   Measured with pkgconf 1.8.1 and a scratch `.pc` requiring
   `libcurl >= 99.0` against the installed 8.14.1:
@@ -883,17 +889,18 @@ stall_dns.c -ldl`.
   | `--atleast-version=0.0` | **rc 0** | **rc 0** |
 
   `--atleast-version` compares only the named module's own version and
-  never resolves its requirements, under either form. So
+  never resolves its requirements, under either `Requires` field. So
   `Requires.private` enforces the floor only for consumers that run
   `--exists`, `--cflags` or `--static`; a dynamic consumer asking only
   for `--libs` gets no error, and then fails (or not) as the Functions
   bullet above describes. Options: (a) keep
   `Requires.private: libcurl >= 7.87.0`, the conventional form for a
   dependency the consumer does not include, and document the caveat;
-  (b) use public `Requires:`, so every query except `--atleast-version`
-  enforces the floor, at the cost of adding `-lcurl` to every dynamic
-  consumer's link line (and libcurl's cflags to theirs), although the
-  jmap header exposes no libcurl type. The CMake package's behaviour was not probed.
+  (b) use public `Requires:`, so
+  every query except `--atleast-version` enforces the floor, at the cost
+  of adding `-lcurl` to every dynamic consumer's link line (and
+  libcurl's cflags to theirs), although the jmap header exposes no
+  libcurl type. The CMake package's behaviour was not probed.
 
 **Open items.**
 - `curl_multi_wakeup` from the token. It cuts the latency from 50 ms to
