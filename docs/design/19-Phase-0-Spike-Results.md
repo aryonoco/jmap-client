@@ -1989,6 +1989,269 @@ among them.
 
 ## S5. Live push delivery
 
+**Question.** A live PushSubscription test: an HTTPS receiver reachable
+from the server containers, and which servers implement §7.2 and RFC 8291
+encryption.
+
+**Answer.** Only James can be tested end to end, and only after two
+changes to its running container. With its SSRF guard off and the
+throwaway CA in the JVM `cacerts`, James passes every RFC 8620 §7.2 check:
+create, PushVerification, verification, StateChange, `types` filtering
+and `expires`. It also encrypts with RFC 8291 aes128gcm, which S4's
+`decrypt_cli` opens. It deviates three ways. It wants `p256dh` as an
+X.509 SubjectPublicKeyInfo, not RFC 8291's raw point. Its encrypted
+PushVerification carries no `Content-Encoding` header. It sends
+`Content-Type: application/json charset=utf-8`, with no semicolon.
+Stalwart v0.15.5 accepts subscriptions and clamps `expires`, but it
+cannot deliver here. It refuses `http://` URLs, and its push client
+ignores the system trust store and `SSL_CERT_FILE`, so it rejects any
+private CA. It also wants padded base64url keys. Cyrus 3.12.2 has no
+PushSubscription methods. A permanent receiver therefore buys live push
+conformance for James only; Stalwart stays at create/get/expires.
+
+**Evidence.** Linux aarch64 devcontainer (hostname `jmap-client` on
+`jmap-net`). Stalwart v0.15.5 (`stalwart --version`), James 3.9.0 memory
+image under QEMU (OpenJDK 21.0.8, ReactorNetty 1.2.10), Cyrus 3.12.2.
+Receiver: Python 3.13.5 `http.server`, OpenSSL 3.5.9; curl 8.14.1,
+jq 1.7. Every row is measured unless marked *inferred*. Command:
+`bash run.sh <servers>` (env `SCHEME=https|http`, `WAIT=60`), each run
+writing `results/<UTC>-<scheme>/<server>.txt`.
+
+Final matrix (James: run `20261130T162834Z-https`; Stalwart: run
+`20261130T161635Z-https`, CA trust attempts below; Cyrus: same run):
+
+| Check | Stalwart v0.15.5 | James 3.9.0 | Cyrus 3.12.2 |
+|---|---|---|---|
+| `create_accepted` | PASS: `id "b"`, server-set `expires` = now + 7 d | PASS: UUID id, `expires` = now + 7 d with nanoseconds (`…T16:28:34.609667846Z`) | n/a: `unknownMethod` |
+| `verification_delivered` | FAIL: TLS `unknown ca` on every attempt (below) | PASS: 39 ms after create | n/a |
+| `verification_accepted` | not reachable | PASS: `updated {id: {}}` | n/a |
+| `statechange_delivered` | not reachable | PASS: 41 ms after `Mailbox/set` | n/a |
+| `encrypted_delivery` | not reachable; keys accepted padded only | PASS: `Content-Encoding: aes128gcm`, 256-octet body, `decrypt_cli` → StateChange | n/a |
+| `keys_rfc_form_accepted` (raw point, unpadded) | FAIL: `invalidProperties` "Failed to decode keys." | FAIL: `invalidArguments` "…InvalidKeySpecException…Unable to decode key" | n/a |
+| `types_filter_honoured` | not reachable | PASS via VacationResponse (Identity never pushed) | n/a |
+| `expires_handling` (now + 10 d) | PASS (records): clamped to now + 7 d; `/set` says `updated {id: null}` | PASS (records): clamped to now + 7 d; `/set` says `updated {id: {expires}}` | n/a |
+| plain `http://` URL | refused: `invalidProperties` on `url` | accepted and delivered (20 ms) | n/a |
+
+`run.sh` exits 1 on every server here, because the deviation rows FAIL
+by design. The checks fail closed: no row passes on silence (see the
+`types` control below).
+
+RED (measured, receiver stopped, `WAIT=15 bash run.sh stalwart cyrus`,
+ports 8443/8088 confirmed closed first):
+
+```
+PASS stalwart create_accepted :: id=b expires="2026-12-07T16:03:54Z"
+FAIL stalwart verification_delivered :: no request on /stalwart/1 within 15s
+FAIL stalwart verification_accepted :: not updated
+FAIL stalwart statechange_delivered :: no StateChange with changed.c.Mailbox …
+FAIL stalwart types_filter_honoured :: no request on /stalwart/2 within 15s
+FAIL stalwart encrypted_delivery :: create with keys refused
+PASS cyrus push_unsupported :: unknownMethod confirmed
+… FAILS=7, exit=1
+```
+
+James's first RED was the SSRF refusal below: no subscription could be
+made at all.
+
+Per-server requirements, each with its raw evidence:
+
+| Server | Requirement | Evidence (measured) |
+|---|---|---|
+| Stalwart | `https://` only | `url "http://jmap-client:8088/…"` → `notCreated {"type":"invalidProperties","description":"Field could not be set.","properties":["url"]}` |
+| Stalwart | private addresses allowed (v0.15.5) | `https://192.168.97.2:8443/…` and `https://jmap-client:8443/…` are both dialled (receiver logs `connect` from 192.168.97.3) |
+| Stalwart | publicly trusted certificate | receiver: `TLSV1_ALERT_UNKNOWN_CA` from 192.168.97.3; log: `Push subscription error … details = "HTTP POST failed" … reason = "error sending request for url (https://jmap-client:8443/stalwart/probe)"` |
+| Stalwart | (tried) CA in system store | `docker cp ca.crt /usr/local/share/ca-certificates/`, `update-ca-certificates`, `docker restart stalwart` → still `UNKNOWN_CA` |
+| Stalwart | (tried) `SSL_CERT_FILE` | a throwaway container on the same volume with `-e SSL_CERT_FILE=/s5/ca.crt` and network alias `stalwart` → still `UNKNOWN_CA` |
+| Stalwart | no push setting for invalid certificates | the binary's only `allow-invalid-certs` keys belong to stores, MTA queue TLS and AI models; push keys are `jmap.push.{attempts.interval, attempts.max, retry.interval, timeout.request, timeout.verify, throttle}` |
+| Stalwart | verification throttled | second create 33 s after a failed verification: `details = "Failed to verify push subscription" … reason = "Too many requests"`; no request sent |
+| James | SSRF guard off | default: `invalidArguments` "JMAP Push subscription PushSubscriptionServerURL(https://jmap-client:8443/james/probe) is targeting a site local address jmap-client/192.168.97.2. This could be an attempt for server-side request forgery." (same for `http://`) |
+| James | `webpush.prevent.server.side.request.forgery=false` in `jmap.properties` | property name from the 3.9.0 jar (`grep -a` over `james-server-jmap-rfc-8621-3.9.0.jar`); after it and a restart, creates succeed |
+| James | CA in JVM `cacerts` for `https://` | without it: create fails with `serverFail` "PKIX path building failed: … unable to find valid certification path to requested target"; receiver logs `SSLV3_ALERT_CERTIFICATE_UNKNOWN` |
+| James | `p256dh` as SubjectPublicKeyInfo DER | raw point unpadded and padded: "Unable to decode key"; SPKI (26-octet prefix + point), unpadded base64url: `created` |
+| Stalwart | keys as padded base64url | of four encodings of the same raw point, only URL-safe padded is created; unpadded URL-safe and both standard alphabets: "Failed to decode keys." |
+
+Observed wire behaviour (measured, James unless stated):
+- PushVerification is sent synchronously inside `/set`: a delivery
+  failure turns the create into `serverFail`. It arrived 20–207 ms
+  after the create began (four `run.sh` runs).
+- Headers on every POST: `TTL: 2147483647`, `Urgency: normal`
+  (verification) or `low` (StateChange), `Topic: NiDLY-lJZ2RdTbMRrvPN_w==`
+  on StateChange, `Transfer-Encoding: chunked` with no
+  `Content-Length`, `Content-Type: application/json charset=utf-8`.
+- With keys, the PushVerification body is aes128gcm (249 octets) and
+  `decrypt_cli` opens it, but the request has no `Content-Encoding`.
+  The StateChange carries `Content-Encoding: aes128gcm`.
+- `types: ["Mailbox"]` vs a `types: null` control: Identity/set
+  succeeds, but neither subscription gets a POST in 60 s; James's
+  Identity state string never changes (`2c9f1b12-…` before and after).
+  VacationResponse/set gives the control
+  `{"…":{"VacationResponse":"23e9…"}}` and the filtered subscription
+  nothing. The filtered one then gets the next Mailbox change.
+- `expires`: create without one gives now + 7 d (both servers).
+  Requesting now + 10 d gives now + 7 d (both). Stalwart reports
+  `updated {"b": null}`, so the clamp is visible only through `/get`.
+- `PushSubscription/get`: Stalwart returns an `accountId` argument
+  (RFC 8620 §7.2.1 says it does not); James omits `notFound`.
+- No POST arrives with no change made (45 s idle, types null).
+
+Unexplained (measured, cause unknown): the Stalwart container had run
+for about nine hours when the spike began. Its log had stopped at 06:51
+UTC, and it made no TCP connection for a `jmap-client` URL during the
+first run. After `docker restart stalwart` it logged again and dialled
+at once. Phase 5's live tests should start from a fresh container.
+
+**Recipe for phases 5 and 7.**
+
+Throwaway CA and leaf (`ca/`), P-256, 7 days:
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -keyout ca.key -out ca.crt -days 7 -subj "/CN=jmap-client spike S5 CA" \
+  -addext basicConstraints=critical,CA:TRUE \
+  -addext keyUsage=critical,keyCertSign,cRLSign
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -keyout leaf.key -out leaf.csr -subj "/CN=jmap-client"
+printf 'subjectAltName=DNS:jmap-client\nbasicConstraints=CA:FALSE\n%s\n%s\n' \
+  keyUsage=digitalSignature extendedKeyUsage=serverAuth > leaf.ext
+openssl x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -out leaf.crt -days 7 -extfile leaf.ext
+```
+
+Receiver: two traps found by the spike. `socketserver` drops the
+`SSLError` of a failed handshake inside `accept()` silently, so a
+distrusted CA leaves no trace. James sends chunked bodies. The receiver
+therefore does the handshake in the worker thread and logs it, and
+decodes chunked bodies (condensed by hand from `receiver.py`; the
+chunk loop was not run in this form):
+
+```python
+class TlsServer(ThreadingHTTPServer):
+    ctx = None
+    def process_request_thread(self, request, client_address):
+        event(event="connect", port=self.server_address[1], peer=client_address[0])
+        if self.ctx is not None:
+            try:
+                request = self.ctx.wrap_socket(request, server_side=True)
+            except (ssl.SSLError, OSError) as e:
+                event(event="tls_error", peer=client_address[0], error=repr(e))
+                self.shutdown_request(request); return
+        super().process_request_thread(request, client_address)
+
+# in the handler: Transfer-Encoding: chunked, no Content-Length
+while (size := int(self.rfile.readline().split(b";")[0], 16)):
+    body += self.rfile.read(size); self.rfile.readline()
+```
+
+Each request is appended to `received.jsonl` as `{ts, port, method, path,
+headers, body_b64}` and answered `201`.
+
+James changes (applied to the running container; reverted by
+`just james-reset`):
+
+```bash
+docker exec james sh -c 'printf "webpush.prevent.server.side.request.forgery=false\n" \
+  >> /root/conf/jmap.properties'
+docker cp ca/ca.crt james:/tmp/s5-ca.crt
+docker exec james keytool -importcert -noprompt -cacerts -storepass changeit \
+  -alias s5-spike-ca -file /tmp/s5-ca.crt
+docker restart james && .devcontainer/scripts/seed-james.sh   # memory image
+```
+
+Wire forms the client must send (measured), from one key pair:
+
+| Server | `p256dh` | `auth` |
+|---|---|---|
+| RFC 8291 §3.1 / RFC 8620 §7.2 | 65-octet point, URL-safe base64 | 16 octets, URL-safe base64 |
+| Stalwart | point, URL-safe, **padded** (`…Po8=`) | URL-safe, padded (`…vg==`) |
+| James | SPKI DER = hex `3059301306072a8648ce3d020106082a8648ce3d030107034200` ‖ point, URL-safe (padding optional) | URL-safe |
+
+How the checks avoid passing on silence (pseudocode condensed from
+`run.sh`, not runnable as shown):
+
+```bash
+# types: sub 2 is ["Mailbox"]; sub 4 (types null) is the control.
+for kind in Identity VacationResponse; do
+  since=$(now); touch_$kind
+  ctl=$(wait_post "$since" /$SRV/4 '."@type"=="StateChange"' $WAIT) || ctl=
+  leak=$(wait_post "$since" /$SRV/2 true 5) || leak=
+  [[ -n $leak ]] && { fail types_filter_honoured "leak"; break; }
+  [[ -n $ctl ]] && has_type "$ctl" $kind && { verdict=$kind; break; }
+done    # no verdict → FAIL "inconclusive"; then /2 must still get Mailbox
+# encryption: decrypt whatever the header says, then judge both.
+pt=$(decrypt_cli sc.bin keys)
+[[ $enc == aes128gcm && $pt is StateChange ]] && pass || fail DEVIATION…
+```
+
+Cleanup, run and verified: every `spike-*` subscription destroyed
+(`PushSubscription/get` lists none on either server), then
+`just stalwart-reset` and `just james-reset`. Afterwards `just
+jmap-status` shows James healthy, Stalwart up (it has no healthcheck)
+and Cyrus healthy. Each session URL answers 200 for alice, with
+accounts `c`, `ff8d…d976` and `alice`. No CA file, `webpush` property,
+`cacerts` alias or raised Stalwart log level survives. The receiver is
+stopped; ports 8443/8088 are closed.
+
+**Proposed permanent receiver (for Task 11 to decide).**
+- A compose service `push-receiver` in `.devcontainer/docker-compose.yml`,
+  under a `push` profile, on `jmap-net` with hostname `push-receiver`. It
+  runs the spike's receiver (stdlib Python) with HTTPS on 8443, HTTP on
+  8088, and a `GET /_received?since=&path=` endpoint so tests in the dev
+  container can read deliveries without a shared volume.
+- CA and leaf made by a new `.devcontainer/scripts/ensure-push-ca.sh`,
+  modelled on `ensure-james-keystore.sh`, into a git-ignored directory;
+  leaf SAN `DNS:push-receiver`.
+- James: extend `.devcontainer/james-conf/` (the image is already
+  derived) with the `webpush.prevent.server.side.request.forgery=false`
+  line in its `jmap.properties` overlay and a `RUN keytool -importcert
+  -cacerts …` of the CA. Then `james-reset` keeps the trust.
+- Stalwart v0.15.5: no route to trust a private CA was found, so the
+  live suite tests create, `/get`, `expires` and key acceptance there,
+  and records delivery as unsupported in this environment. *Inferred*,
+  not tested: a certificate from a public CA, for a real name resolving
+  to the receiver, would satisfy it. Stalwart's current documentation
+  says newer releases refuse non-public names and addresses at create
+  time anyway.
+- Cyrus: `unknownMethod` (measured again this run); no receiver work.
+
+**Consequences for doc 18.**
+- §9 (the "Live conformance" row, "PushSubscription delivery needs an HTTPS
+  receiver reachable from the server containers"): add that only James
+  delivers in this environment, and that it needs its SSRF guard
+  disabled and the receiver's CA in its JVM trust store. Stalwart v0.15
+  cannot trust a private CA; Cyrus has no PushSubscription.
+- §6.9 Encryption ("exports the `p256dh` and `auth` values"): the wire
+  form is not portable. Stalwart accepts only padded base64url; James
+  accepts only SPKI DER for `p256dh`. The library should export the
+  raw octets (65 and 16) and offer the encodings; the RFC form is the
+  default. A per-server choice is the application's (open item).
+- §6.9 PushSubscription ("a decoder for StateChange and
+  PushVerification bodies"): decryption must be chosen by whether the
+  subscription has keys, not by `Content-Encoding`, because James's
+  encrypted PushVerification omits it. The decoder must also not
+  require a well-formed `Content-Type`.
+- §6.9 `/set` with `expires`: an `updated` entry of `null` does not mean
+  "accepted as sent". Stalwart clamps and still reports `null`. The
+  builder docs should tell clients to read `expires` back with `/get`.
+- §15 "Push conformance … Servers without support are recorded as
+  deviations": confirmed. The RFC 8291 vectors (S4) remain the
+  decryption gate; James's live bodies are a second, real-world source.
+
+**Open items.**
+- Key encodings: emit the RFC form only (and accept that neither test
+  server takes it), or add an encoding option to the subscription
+  builder? This is an API decision for the owner.
+- Whether Task 11 adopts the receiver service and the James image
+  changes above, and whether CI runs the push suite at all (James under
+  QEMU delivered in 20–207 ms here).
+- Stalwart throttles verification ("Too many requests" for a create
+  33 s after a failed one). A future suite that creates several
+  subscriptions in a row against a Stalwart that can deliver must pace
+  them; the default intervals were not measured.
+- RFC 8620 §7.2 says the push URL "MUST begin with https://". James
+  delivers to `http://`; whether the library refuses `http://` URLs
+  client-side is open.
+- The Stalwart stall above was not reproduced or explained.
+
 ## S6. libFuzzer over Nim
 
 **Question.** libFuzzer over Nim-generated C, with clang in the
