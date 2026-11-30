@@ -70,8 +70,10 @@ RUN curl -LO "https://nim-lang.org/download/nim-${NIM_VERSION}.tar.xz" \
     && cd .. && rm -f "nim-${NIM_VERSION}.tar.xz" \
     && ln -s ~/nim-${NIM_VERSION} ~/nim
 
-# PATH for mise shims, Nim, nimble, and locally installed binaries
-ENV PATH="/home/vscode/.local/bin:/home/vscode/.local/share/mise/shims:/home/vscode/nim/bin:/home/vscode/.nimble/bin:${PATH}"
+# PATH for mise shims, Nim, nimble, locally installed binaries and the
+# agents. Lifecycle hooks and `docker exec` read no shell rc file, so the
+# image has to carry what shell-env.sh adds for interactive shells.
+ENV PATH="/home/vscode/.local/bin:/home/vscode/.local/share/mise/shims:/home/vscode/nim/bin:/home/vscode/.nimble/bin:/home/vscode/.opencode/bin:/home/vscode/.bun/bin:${PATH}"
 
 USER root
 

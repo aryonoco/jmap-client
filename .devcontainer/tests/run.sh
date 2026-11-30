@@ -9,7 +9,7 @@ set -uo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status=0
 for f in "${dir}"/test_*.sh; do
-    [ -e "${f}" ] || continue
+    [[ -e "${f}" ]] || continue
     name="$(basename "${f}")"
     if bash "${f}"; then
         echo "PASS ${name}"

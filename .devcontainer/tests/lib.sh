@@ -1,4 +1,7 @@
 # shellcheck shell=bash
+# Plain [ ] tests and unchecked substitutions keep the helpers readable;
+# a failing probe shows up as a failed assertion, not an exit status.
+# shellcheck disable=SC2292,SC2312
 # SPDX-License-Identifier: BSD-2-Clause
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 #
@@ -56,6 +59,7 @@ assert_contains() {
 assert_not_contains() {
     case "$1" in
         *"$2"*) fail "$3 (unexpected [$2] in output)" ;;
+        *) ;;
     esac
 }
 

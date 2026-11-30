@@ -6,6 +6,9 @@
 # agents and the status lines only report. Uses bash builtins alone
 # outside the tools it checks, so it still gives a straight answer when
 # PATH is broken and so the tests can run it against stubs.
+
+# The version banner substitutes helpers that print N/A rather than fail.
+# shellcheck disable=SC2312
 set -uo pipefail
 
 REQUIRED=(nim nimble nph nimlangserver nimalyzer testament just reuse

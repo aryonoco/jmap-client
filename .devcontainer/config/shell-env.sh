@@ -35,6 +35,7 @@ if [ -z "${SSH_AUTH_SOCK:-}" ]; then
         SSH_AUTH_SOCK="${_jmc_sock}" ssh-add -l >/dev/null 2>&1
         case $? in
             0 | 1) SSH_AUTH_SOCK="${_jmc_sock}" && export SSH_AUTH_SOCK ;;
+            *) ;;
         esac
     fi
     unset _jmc_sock

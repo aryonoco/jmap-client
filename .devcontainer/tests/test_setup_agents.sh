@@ -4,9 +4,10 @@
 #
 # Tests for setup-agents.sh, the guard that keeps agent installs and MCP
 # config inside the devcontainer.
-# run_tests finds the test_* functions through `declare -F`, and probes
-# and stubs are single-quoted so they expand in the child, not here.
-# shellcheck disable=SC2016,SC2329
+# run_tests finds the test_* functions through `declare -F`, probes and
+# stubs are single-quoted so they expand in the child, and assertions
+# compare captured output, so a masked exit status is the point.
+# shellcheck disable=SC2016,SC2249,SC2292,SC2312,SC2329
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 

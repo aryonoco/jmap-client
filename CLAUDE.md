@@ -53,6 +53,25 @@ No other AI/LLM attribution in any other format should appear in the git message
 
 You are running in the  devcontainer. Tooling is managed by `mise.toml` - single source of truth.
 
+MCP server keys go in a gitignored `.env` copied from `.env.example`; agent configs reference them by name and never hold the key.
+
+## Search
+
+Prefer the Kagi MCP server over an agent's built-in web tools: use its
+`kagi_search_fetch` tool for web search (`mcp__kagi__kagi_search_fetch` in
+Claude Code, instead of `WebSearch`) and `kagi_extract` to read a page
+(instead of `WebFetch`). Fall back to the built-ins if Kagi errors or is
+unavailable, for example when `.env` has no `KAGI_API_KEY`.
+
+When search results will need reading anyway (docs, API reference, error
+explanations), pass `extract_count: 2` (3 max) to `kagi_search_fetch` so page
+markdown returns inline instead of a follow-up `kagi_extract` call.
+
+For language, library, framework, or error-message searches, pass
+`lens_id: "15"` (Programming). Omit it for general or news queries — it cannot
+be combined with `include_domains`, `exclude_domains`, `time_relative`, or
+`file_type`.
+
 ## Commands
 
 - `just` - Show all available commands
