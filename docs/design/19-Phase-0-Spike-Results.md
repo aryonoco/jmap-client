@@ -1297,6 +1297,400 @@ return code, handler address, `sa_flags` and `sigismember` over 1–64 of
 
 ## S4. RFC 8291 on BearSSL
 
+**Question.** RFC 8291 decryption with nim-bearssl against the RFC's test
+vectors. Does nim-bearssl, as a pinned nimble dependency, compile cleanly
+under the battery? Does `nimble lock` capture its BearSSL submodule?
+
+**Answer.** Yes on all three, with no fork. nim-bearssl v0.3.1 (tag
+2026-10-22) compiles clean under the full battery, both the modules
+webpush uses and a probe that imports every module (`import bearssl`).
+A receiver on its P-256, HKDF, AES-GCM and HMAC-DRBG reproduces every
+RFC 8291 Appendix A intermediate and decrypts the Appendix A body. A
+test sender re-encrypts it byte for byte, and all 18 rows pass, the
+static allocation row included. `decryptPush` is a `func` under
+`{.push raises: [], noSideEffect.}` with no cast. That works because
+nim-bearssl declares every C import `noSideEffect`, and because the code
+takes the SHA-256 vtable from an initialised context rather than from
+the `br_sha256_vtable` global. The same annotation lets the compiler
+accept an OS entropy read inside a `func`. For calls into BearSSL's C,
+the purity check proves nothing (it still rejects BearSSL's global
+`var`s). `nimble lock` pins nim-bearssl's
+commit, and BearSSL rides along as a git submodule whose gitlink that
+commit fixes. A cold restore fetches it and gives byte-identical C
+sources, and all rows pass. But the lock's checksum skips the
+submodule, so nimble does not verify the C sources. The BearSSL objects
+reference no `malloc`/`calloc`/`realloc`/`free`; only nim-bearssl's
+`brssl.c` tool helpers do, and webpush does not import them.
+
+**Evidence.** Linux aarch64, Nim 2.2.14, nimble 0.26.2, gcc 14.2.0. The
+probe sits in `tmp/spikes/s4-push-crypto/sandbox/`. As in S7, its
+`config.nims` holds only nimble's include block, so the repository-root
+`config.nims` battery applies to the probe and to nim-bearssl (measured:
+both config files appear in the `used config file` hints). All rows are
+measured unless marked *inferred*.
+
+Version (measured, `git for-each-ref --sort=-creatordate refs/tags` on a
+clone of `status-im/nim-bearssl`): the newest tags are v0.3.1 at
+`6a98e65` (2026-10-22 10:21 UTC, "v0.3.1: new SSL certs! (#122)") and
+v0.2.15 (2026-10-22, a maintenance line), then v0.3.0 (2026-10-05).
+v0.3.1 `requires "nim >= 2.2.12", "unittest2 >= 0.3.0"`. Doc 18 §8's
+"v0.2.7" is stale. Its `bearssl/csources` is a git submodule
+(`.gitmodules` URL `https://github.com/status-im/BearSSL`) at gitlink
+`7bea48e5e850ab4cafbe68d3765cdaba13a86d6f`.
+
+TDD. RED: with `webpush.nim` holding only `PushKeys`, `nim c -r
+--nimcache:./nimcache t_webpush.nim` stopped at `t_webpush.nim(25, 11)
+Error: undeclared identifier: 'unb64url'`. That is the first of the
+missing API, ahead of `decryptPush`. GREEN: `bash build.sh &&
+./t_webpush`, exit 0. Every row below is a PASS on that run, and again
+in `sandbox-clean/` after the cold restore.
+
+| Test | Result |
+|---|---|
+| `appendixAIntermediates` | PASS: `ecdh_secret`, `PRK_key`, `IKM`, `PRK`, `CEK` and `NONCE` equal the RFC's base64url strings |
+| `appendixABodyDecrypts` | PASS: body 144 octets; plaintext `When I grow up, I want to be a watermelon`, 41 octets |
+| `appendixAEncryptMatches` | PASS: `encryptPushForTest(…, 4096, 0x02, 0)` equals the 144-octet body |
+| `tamperedTagRejected` | PASS: last octet flipped → `authenticationFailed` |
+| `wrongAuthSecretRejected` | PASS: `auth[0]` flipped → `authenticationFailed` |
+| `truncatedHeaderRejected` | PASS: first 85 octets → `headerTruncated` |
+| `recordSizeBelow18Rejected` | PASS: rs 17 → `recordSizeTooSmall` |
+| `keyIdLengthNot65Rejected` | PASS: idlen 64 → `keyIdNotP256Point` |
+| `invalidPointRejected` | PASS: last octet of y flipped → `invalidPublicKey` (`br_ec_impl.mul` returns 0) |
+| `delimiterNot2Rejected` | PASS: delimiter 0x01 → `paddingDelimiterInvalid` |
+| `zeroPaddingAccepted` | PASS: 0x02 plus 5 zero octets → the plaintext |
+| `nonZeroPaddingRejected` | PASS as **`paddingDelimiterInvalid`**, not the brief's `paddingNotZero`; see below |
+| `allZeroRecordRejected` (extra) | PASS: a record of zero octets → `paddingDelimiterInvalid` |
+| `shortRecordRejected` (extra) | PASS: 16 octets after the header → `recordTruncated` |
+| `recordLargerThanRsRejected` (extra) | PASS: rs 57, 58 octets of ciphertext → `multipleRecords` |
+| `generatedKeysRoundTrip` | PASS: `p256dh[0] == 0x04`; a payload sealed to the generated keys with a generated AS key decrypts |
+| `b64urlRejectsGarbage` (extra) | PASS: length 1, `+` and `=` rejected; the body round-trips |
+| `bearsslAllocatesNothing` (static, `build.sh`) | PASS: `nm -u` over the 115 BearSSL objects in the nimcache gives, outside `br_*`, only `__errno_location close getentropy memcpy memmove memset open read` |
+
+The RFC's example `Content-Length: 145` is one more than the 144 octets
+the body decodes to (measured by `appendixABodyDecrypts`).
+
+`paddingNotZero` cannot be reached. RFC 8188 §2 defines the delimiter as
+"the last non-zero-valued octet of the record". Any non-zero octet after
+the real delimiter therefore *becomes* the delimiter, and is judged by
+its value: 0x05 gives `paddingDelimiterInvalid`. A trailing 0x02 is read
+as a valid delimiter with the real one inside the plaintext; that is the
+RFC's own ambiguity, not ours. The spike drops `paddingNotZero` from
+`PushDecryptError` rather than keep a variant that no input produces.
+It adds `recordTruncated` (fewer than a delimiter plus the 16-octet tag)
+and `multipleRecords` (more ciphertext than `rs`, which RFC 8291 §4
+rules out). Neither was nameable in the brief's enum.
+
+Allocation control (measured): the same `nm -u | grep -Ex
+'malloc|calloc|realloc|free'` over a one-line C file that calls `malloc`
+fires. Over the 141 BearSSL objects of the `import bearssl` probe, it
+fires on one: `abi/brssl.c` (`malloc free fopen exit`). That file is
+nim-bearssl's helper for BearSSL's command-line tools, pulled in by
+`bearssl/brssl.nim`. `x509_minimal.c` adds `time`. Neither is reached
+from the `bearssl/abi/*` modules webpush imports.
+
+Constant-time implementations (measured: `nm -u` on
+`ec_all_m31.c.o`, `nm t_webpush`; *inferred*, from BearSSL's
+`bearssl_ec.h`, `bearssl_block.h` and `bearssl_hash.h` comments: each
+is constant-time):
+
+| Primitive | Implementation linked |
+|---|---|
+| P-256 ECDH, keygen, `mulgen` | `br_ec_get_default()` → `br_ec_all_m31`, which on this target dispatches P-256 to **`br_ec_p256_m64`**: `inner.h` defines `BR_INT128` from `__SIZEOF_INT128__`. It would be `br_ec_p256_m31` without 128-bit integers |
+| AES-128 CTR | `br_aes_ct64_ctr` (`br_aes_ct64_ctr_init`) |
+| GHASH | `br_ghash_ctmul64` |
+| GCM tag check | `br_gcm_check_tag` (constant-time compare) |
+| HKDF-SHA-256 | `br_hkdf_*` over `br_sha256` |
+| HMAC (PRK test only) | `br_hmac_*` |
+| RNG | `br_hmac_drbg` (SHA-256), seeded by `br_prng_seeder_system`. The objects reference `getentropy` and `open`/`read` (measured, `nm -u`); `sysrng.c` uses `getentropy` and falls back to `/dev/urandom` on failure (read from the source) |
+
+Purity (measured, two extra probes under the battery):
+
+| Probe | Result |
+|---|---|
+| `decryptPush`, `derivePushForTest`, `encryptPushForTest`, `b64url`, `unb64url` as `func` under `{.push raises: [], noSideEffect.}` | compile; no cast anywhere (`grep 'cast(noSideEffect'` empty) |
+| `func digest(): ptr HashClass = addr sha256Vtable` | `Error: 'digest' can have side effects`; `Hint: 'digest' accesses global state 'sha256Vtable'` (`bearssl_hash.nim(188, 5)`). nim-bearssl imports every `br_*_vtable`, `br_ec_p256_*` and `br_ec_all_*` as a global `var` |
+| a `func` that calls `prngSeederSystem(nil)` and the seeder (OS entropy) | **compiles** and prints 1. nim-bearssl's `importcFunc` pragma is `cdecl, gcsafe, noSideEffect, raises: []` on every import |
+
+So `generatePushKeys` is a `proc` after a `{.pop.}`, under `{.push raises:
+[].}`. The placement is by hand: the compiler would have accepted it
+inside the `noSideEffect` push.
+
+Battery (measured, `nim c -f --processing:filenames --listFullPaths:on`):
+exit 0 with no warning or error lines. The processed set holds 11
+`bearssl/abi/*.nim` modules and `vendor/nim-results/results.nim`, the
+vendored copy. nim-bearssl does not depend on `results`, so S7's
+shadowing problem does not arise. `import bearssl` (all modules, SSL and
+X.509 included) also compiles clean. *Inferred:* nim-bearssl's ABI layer
+is `importc` declarations with no generic bodies, so instantiation
+cannot reach new code later. The high-level wrappers (`bearssl/rand.nim`
+and others) do have generics, and those are checked only when used.
+
+Upstream's in-tree suppression (measured by grep; not ours, and the
+battery cannot reach it): `abi/csources.nim:61` runs `nim e --hints:off
+--warnings:off … csources_patch.nims` through `gorgeEx` at compile time.
+That copies BearSSL's `inc`, `src` and `tools` into
+`<nimcache>/bearssl_<hash>/` and applies `bearssl/csources.patch` (43
+file diffs, adding typed wrappers such as `br_eax_reset_wrapper`). Nim's
+default gcc line also passes `-w`, so BearSSL's C compiles with C
+warnings off (measured, `--listCmd`; see the recipe).
+
+Lock (measured, `nimble lock`, format version 2):
+
+| Package | `url` | `vcsRevision` | `checksums.sha1` |
+|---|---|---|---|
+| bearssl 0.3.1 | `https://github.com/status-im/nim-bearssl` | `6a98e65d6860971a4b5e7672a5c5ad8a737d5ef8` | `31bd715d055f89d42e59911a8c2fb815e5d49d32` |
+| unittest2 0.3.0 | `https://github.com/status-im/nim-unittest2` | `19701632b4f287b3012a5e435a9d829b0f66c605` | `a14b3648dc8bbbaefd0b16d9567b567cc264b042` |
+| nim 2.2.14 | `https://github.com/nim-lang/Nim.git` | `44b94bcab08cc3c61c942f91d8a7d2cd3ac222b6` | `860024ec432566ac25df3895b516690b3954fde6` |
+
+BearSSL has no entry of its own. Two findings about the submodule:
+- **Fetched.** nimble's `download.nim` runs `git submodule update --init
+  --recursive --depth 1` on install (measured: both installs hold
+  `bearssl/csources/`, 464 files, 318 `.c`).
+- **Not checksummed.** nimble's `calculateDirSha1Checksum` hashes the
+  files `git ls-files` lists, and skips a path that is not a regular
+  file. `git ls-files` lists the submodule as one gitlink entry,
+  `bearssl/csources`. Re-implementing that rule in Python over a clone at
+  `6a98e65`, with the submodule *not checked out*, gives 77 files,
+  skips exactly `bearssl/csources`, and yields `31bd715d…`, the lock's
+  checksum (measured). So the C sources do not affect the checksum, and
+  a tampered or missing `csources/` would pass verification. What pins
+  their content is git: the gitlink `7bea48e` inside the locked
+  nim-bearssl commit. *Inferred* from nimble's `updateSubmodules`: a
+  failed submodule fetch is only a warning, so it would surface as a
+  missing-file C compile error, not as a lock error.
+
+`lock_restores_on_clean_nimble_dir` (Review Focus 5, measured): a new,
+empty `nimbledir-clean/`, which also holds nimble's `pkgcache`. `nimble
+setup` printed `Downloading https://github.com/status-im/nim-bearssl
+(0.3.1) using git` (and the same for unittest2), and used the system Nim
+2.2.14. Both installed `nimblemeta.json` files carry the lock's `url`
+and `vcsRevision`, and the `pkgs2` directories carry the lock's
+checksums. `bearssl/csources/` (464 files) has the same `sha256sum`
+listing in the warm and the cold install. It is also byte-identical to a
+direct checkout of `status-im/BearSSL` at `7bea48e`, less that checkout's
+two dotfiles, `.gitignore` and `build/.do_not_remove`, which nimble does
+not install. `build.sh` and `./t_webpush` then gave exit 0, with all 18
+rows PASS.
+
+No fork was needed, so no fork exists and nim-bearssl's own suite was not
+run against a patch.
+
+**Recipe for phase 5.**
+
+`jmap_client.nimble` and the lock (the exact tag; nimble resolves the
+transitive `unittest2`):
+
+```nim
+requires "bearssl == 0.3.1"
+```
+
+Then `nimble lock` and commit `nimble.lock`. Because the lock's checksum
+does not cover BearSSL's C, CI should check the submodule pin directly.
+The gate below is a proposal and was not run as a CI step;
+`nimble --nimbleDir:… path bearssl` does print the locked install
+(measured):
+
+```bash
+p=$(nimble path bearssl)                  # the locked install
+test "$(find "$p/bearssl/csources" -type f | wc -l)" = 464
+(cd "$p/bearssl/csources" && find . -type f | LC_ALL=C sort | xargs sha256sum) \
+  | sha256sum   # compare with a committed digest, made once from BearSSL@7bea48e
+```
+
+Imports: only `bearssl/abi/[bearssl_aead, bearssl_block, bearssl_ec,
+bearssl_hash, bearssl_hmac, bearssl_kdf, bearssl_rand]`. Never `import
+bearssl` or `bearssl/brssl`: they compile `abi/brssl.c`, which calls
+`malloc`/`free`. Keep `build.sh`'s check as a gate:
+
+```bash
+nm -u nimcache/@mnimcache@sbearssl_*.c.o | awk 'NF==2 {print $2}' | sort -u \
+  | grep -Ex 'malloc|calloc|realloc|free' && exit 1   # must print nothing
+```
+
+Purity rules for the crypto module:
+- Get vtables from an initialised context (`var c = default(Sha256Context);
+  sha256Init(c); c.vtable`) and the EC implementation from
+  `ecGetDefault()`. Never use a `br_*` global `var` from a `func`.
+- The compiler cannot tell which BearSSL calls are pure. Anything that
+  seeds from the OS (`prngSeederSystem`) must be placed by hand outside
+  the `noSideEffect` push.
+
+Key derivation (condensed by hand from `webpush.nim`, where each of
+these is a `func` under the L1–L3 header and compiles; `keyInfo` is
+inlined here):
+
+```nim
+func sha256Class(): ptr HashClass =
+  var ctx = default(Sha256Context)
+  sha256Init(ctx)
+  ctx.vtable                     # not addr sha256Vtable: global state
+
+func hkdf[N: static int](salt, ikm, info: openArray[byte]): array[N, byte] =
+  var hc = default(HkdfContext)
+  hkdfInit(hc, sha256Class(), ptrOf(salt), csize_t(salt.len))
+  hkdfInject(hc, ptrOf(ikm), csize_t(ikm.len))
+  hkdfFlip(hc)
+  result = default(array[N, byte])
+  discard hkdfProduce(hc, ptrOf(info), csize_t(info.len), addr result[0],
+    csize_t(N))
+
+func ecdh(point: array[65, byte], scalar: array[32, byte]):
+    Result[array[32, byte], PushDecryptError] =
+  let impl = ecGetDefault()      # br_ec_all_m31 → br_ec_p256_m64 here
+  var buf = point
+  if impl.mul(addr buf[0], 65, addr scalar[0], 32, EC_secp256r1) != 1:
+    return err(invalidPublicKey) # point not on P-256
+  var xlen = csize_t(0)
+  let xoff = int(impl.xoff(EC_secp256r1, xlen))
+  var x = default(array[32, byte])
+  for i in 0 ..< 32: x[i] = buf[xoff + i]
+  ok(x)
+
+func contentKeys(ecdhSecret: array[32, byte], uaPublic, asPublic: array[65, byte],
+    auth: array[16, byte], salt: openArray[byte]):
+    tuple[ikm: array[32, byte], cek: array[16, byte], nonce: array[12, byte]] =
+  # RFC 8291 §3.4 key_info, then RFC 8188 §2.2-§2.3
+  let keyInfo = bytesOf("WebPush: info") & @[0'u8] & @uaPublic & @asPublic
+  let ikm = hkdf[32](auth, ecdhSecret, keyInfo)
+  (ikm: ikm,
+   cek: hkdf[16](salt, ikm, bytesOf("Content-Encoding: aes128gcm") & @[0'u8]),
+   nonce: hkdf[12](salt, ikm, bytesOf("Content-Encoding: nonce") & @[0'u8]))
+```
+
+`br_hkdf` keeps PRK inside its context. The intermediates test computes
+`PRK_key` and `PRK` as HMAC-SHA-256(salt, IKM) through `br_hmac`, which
+is HKDF-Extract (RFC 5869 §2.2).
+
+Record parsing and opening (condensed by hand: `webpush.nim` names the
+offsets and splits the GCM calls into `gcmStart`/`gcmOpen`, so this
+excerpt was not compiled as shown; offsets: salt 0–15, rs 16–19, idlen
+20, keyid 21–85):
+
+```nim
+func decryptPush*(body: openArray[byte], keys: PushKeys):
+    Result[seq[byte], PushDecryptError] =
+  if body.len < 21: return err(headerTruncated)
+  if be32(body, 16) < 18: return err(recordSizeTooSmall)    # RFC 8188 §2.1
+  if int(body[20]) != 65: return err(keyIdNotP256Point)
+  if body.len < 86: return err(headerTruncated)
+  let ctLen = body.len - 86
+  if ctLen < 1 + 16: return err(recordTruncated)
+  if uint64(ctLen) > uint64(be32(body, 16)):
+    return err(multipleRecords)                             # RFC 8291 §4
+  let asPublic = toArray[65](body, 21)
+  let secret = ?ecdh(asPublic, keys.privateKey)
+  let k = contentKeys(secret, keys.p256dh, asPublic, keys.auth,
+    body.toOpenArray(0, 15))
+  var record = @(body.toOpenArray(86, body.len - 17))
+  var aes = default(AesCt64CtrKeys)
+  var gcm = default(GcmContext)
+  aesCt64CtrInit(aes, addr k.cek[0], 16)
+  gcmInit(gcm, addr aes.vtable, ghashCtmul64)   # gcm points into aes
+  gcmReset(gcm, addr k.nonce[0], 12)            # seq 0: nonce is NONCE
+  gcmFlip(gcm)                                  # empty AAD
+  gcmRun(gcm, 0, addr record[0], csize_t(record.len))
+  if gcmCheckTag(gcm, addr body[body.len - 16]) != 1:
+    return err(authenticationFailed)
+  var i = record.high                           # RFC 8188 §2: delimiter is
+  while i >= 0 and record[i] == 0: dec i        # the last non-zero octet
+  if i < 0 or record[i] != 0x02: return err(paddingDelimiterInvalid)
+  ok(record[0 ..< i])
+```
+
+Final `PushDecryptError`: `headerTruncated, recordSizeTooSmall,
+keyIdNotP256Point, invalidPublicKey, recordTruncated, multipleRecords,
+authenticationFailed, paddingDelimiterInvalid`.
+
+Key generation (a `proc`, outside the `noSideEffect` push):
+`hmacDrbgInit(rng, sha256Class(), nil, 0)`, then `prngSeederSystem(nil)`
+and the seeder on `addr rng.vtable` (nil or 0 is an error), then
+`ecKeygen(addr rng.vtable, ecGetDefault(), addr sk, addr skBuf[0],
+EC_secp256r1)` (32), `ecComputePub` (65), and
+`hmacDrbgGenerate(rng, addr auth[0], 16)`.
+
+Build commands, for the sandbox Tasks 7 and 10 reuse:
+
+```bash
+cd /workspaces/jmap-client/tmp/spikes/s4-push-crypto/sandbox
+bash build.sh && ./t_webpush          # t_webpush, decrypt_cli, static test
+./decrypt_cli appendix-a.body appendix-a.keys   # prints the watermelon line
+./decrypt_cli --generate my.keys      # prints p256dh=… and auth=… (base64url)
+```
+
+`<keys-file>` is three lines, each unpadded base64url:
+`private=` (32 octets), `p256dh=` (65) and `auth=` (16). `<body-file>`
+holds the raw HTTP body. The plaintext goes to stdout, with exit 0. An
+error prints the `PushDecryptError` name, with exit 1; usage and I/O
+errors exit 2. `nimble.paths` points at
+`tmp/spikes/s4-push-crypto/nimbledir/`.
+
+For Task 7, the C that is compiled is the *patched* copy that
+`csources.nim` writes to the nimcache, not the package directory. The
+command Nim ran for one object (`nim c -f --listCmd`; `$S4` is
+`tmp/spikes/s4-push-crypto`, `$P` the bearssl `pkgs2` directory):
+
+```bash
+gcc -c -w -fmax-errors=3 -fno-strict-aliasing -pthread -I$P/bearssl/abi \
+  -I$S4/sandbox/nimcache/bearssl_2D7DA2D6BA4A120C/csources/src/ \
+  -I$S4/sandbox/nimcache/bearssl_2D7DA2D6BA4A120C/csources/inc/ \
+  -I$S4/sandbox/nimcache/bearssl_2D7DA2D6BA4A120C/csources/tools/ \
+  -I/home/vscode/nim-2.2.14/lib -I$S4/sandbox \
+  -o …/@mnimcache@sbearssl_2D7DA2D6BA4A120C@scsources@ssrc@sec@sec_p256_m64.c.o \
+  $S4/sandbox/nimcache/bearssl_2D7DA2D6BA4A120C/csources/src/ec/ec_p256_m64.c
+```
+
+The 115 objects webpush needs: `ls
+nimcache/@mnimcache@sbearssl_*.c.o` (5 `abi`, 3 `aead`, 37 `ec`, 14
+`hash`, 2 `kdf`, 2 `mac`, 2 `rand`, 50 `symcipher`). `br_sha256` is
+among them.
+
+**Consequences for doc 18.**
+- §8 item 6: nim-bearssl's current release is v0.3.1 (2026-10-22), not
+  v0.2.7. It requires Nim ≥ 2.2.12 and brings `unittest2` into the lock
+  as a transitive dependency.
+- D34 and §5 (nim-bearssl bullet): confirmed. The exact-version pin
+  compiles clean under the battery and needs no fork. Add that
+  `nimble.lock` covers BearSSL's C only through the git gitlink in the
+  locked nim-bearssl commit. nimble's checksum skips the submodule, so
+  the phase adds its own check of `csources/` (recipe above).
+- §6.6 "BearSSL allocates nothing" and §6.9 "allocation-free": true for
+  the `bearssl/abi/*` crypto modules. False for nim-bearssl as a whole:
+  `abi/brssl.c` calls `malloc`/`free` and is compiled whenever
+  `bearssl` or `bearssl/brssl` is imported. State the import
+  restriction, and gate it with the `nm -u` check.
+- §6.1 table, "L4 crypto … pure over caller-provided randomness, except
+  the default RNG seeder": the compiler does not enforce this.
+  nim-bearssl marks every C import `noSideEffect`, the OS seeder
+  included. Purity of the BearSSL path is by inspection. The seeder's
+  placement outside `noSideEffect` is a review rule, not a compile
+  error. Conversely, BearSSL's global `var` vtables *are* rejected in a
+  `func`; reach them through contexts and `ecGetDefault()`.
+- §6.9 crypto interface: on 64-bit gcc/clang targets the default P-256
+  is `br_ec_p256_m64` (through `br_ec_all_m31`), and `br_ec_p256_m31`
+  without 128-bit integers. AES is `br_aes_ct64`, GHASH
+  `br_ghash_ctmul64`. All are constant-time by BearSSL's own
+  documentation.
+
+**Open items.**
+- Error taxonomy for phase 5: the spike's enum drops the brief's
+  `paddingNotZero` (unreachable under RFC 8188 §2) and adds
+  `recordTruncated` and `multipleRecords`. The owner should confirm the
+  set.
+- Secret hygiene: the spike does not zero the ECDH secret, IKM, CEK,
+  `PushKeys` or the BearSSL contexts after use. §6.9 requires key
+  material to be zeroed on free. A volatile wipe that the optimiser
+  cannot remove is phase 5's design; how it squares with `func` is part
+  of that.
+- RNG: `br_prng_seeder_system` uses `getentropy`, falling back to
+  `/dev/urandom` (`sysrng.c`). Which one ran on this host was not
+  measured. Systems without either need the pluggable seeder of §6.9.
+- BearSSL's C is built with Nim's default `-w`. Whether the archive
+  build in phase 1/Task 7 compiles it with warnings on, and fails on
+  them, is open.
+- `encryptPushForTest` returns an empty body when `uaPublic` is not on
+  the curve. That is fine for a test helper; a shipped sender, if one is
+  ever wanted, would return `Result`.
+
 ## S5. Live push delivery
 
 ## S6. libFuzzer over Nim
