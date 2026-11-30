@@ -1500,12 +1500,40 @@ test "$(find "$p/bearssl/csources" -type f | wc -l)" = 464
 Imports: only `bearssl/abi/[bearssl_aead, bearssl_block, bearssl_ec,
 bearssl_hash, bearssl_hmac, bearssl_kdf, bearssl_rand]`. Never `import
 bearssl` or `bearssl/brssl`: they compile `abi/brssl.c`, which calls
-`malloc`/`free`. Keep `build.sh`'s check as a gate:
+`malloc`/`free`. Gate it with this script (`gate.sh <nimcache>
+[min]`). The object names' mangled prefix depends on the nimcache path
+(measured: `@mnimcache@sbearssl_…` for `./nimcache`, but
+`@pnimcache-p_all@sbearssl_…` for `./nimcache-p_all`), so the glob
+matches only on `bearssl_`. The gate fails closed when it finds fewer
+objects than expected, rather than passing on an empty match:
 
 ```bash
-nm -u nimcache/@mnimcache@sbearssl_*.c.o | awk 'NF==2 {print $2}' | sort -u \
-  | grep -Ex 'malloc|calloc|realloc|free' && exit 1   # must print nothing
+#!/usr/bin/env bash
+set -euo pipefail
+nimcache=${1:?usage: gate.sh <nimcache-dir> [min-objects]}
+min=${2:-100}
+shopt -s nullglob
+objs=("$nimcache"/*bearssl_*.c.o)
+if (( ${#objs[@]} < min )); then
+  echo "FAIL: ${#objs[@]} BearSSL objects in $nimcache (want >= $min)"; exit 1
+fi
+hits=$(nm -u "${objs[@]}" | awk 'NF==2 {print $2}' | sort -u \
+  | grep -Ex 'malloc|calloc|realloc|free' || true)
+if [[ -n $hits ]]; then echo "FAIL: allocator refs:" $hits; exit 1; fi
+echo "PASS: ${#objs[@]} BearSSL objects, no allocator refs"
 ```
+
+The gate's own runs (measured, `tmp/spikes/s4-push-crypto/gate.sh`):
+
+| Input | Result |
+|---|---|
+| `sandbox/nimcache` (webpush build) | PASS: 115 objects, exit 0 |
+| an empty directory; a path that does not exist | FAIL: 0 objects (want >= 100), exit 1 for each |
+| the 115 objects plus a C object calling `malloc`, named `@mnimcache@sbearssl_0@scontrol.c.o` | FAIL: `allocator refs: malloc`, exit 1 |
+| `sandbox/nimcache-p_all` (`import bearssl`, `@p…` prefix) | FAIL: `allocator refs: free malloc`, exit 1 (from `abi/brssl.c`) |
+
+Set `min` from the build's real count (115 for webpush) once phase 5's
+import set is fixed.
 
 Purity rules for the crypto module:
 - Get vtables from an initialised context (`var c = default(Sha256Context);
@@ -1657,7 +1685,7 @@ among them.
   the `bearssl/abi/*` crypto modules. False for nim-bearssl as a whole:
   `abi/brssl.c` calls `malloc`/`free` and is compiled whenever
   `bearssl` or `bearssl/brssl` is imported. State the import
-  restriction, and gate it with the `nm -u` check.
+  restriction, and gate it with the fail-closed `nm -u` script.
 - §6.1 table, "L4 crypto … pure over caller-provided randomness, except
   the default RNG seeder": the compiler does not enforce this.
   nim-bearssl marks every C import `noSideEffect`, the OS seeder
