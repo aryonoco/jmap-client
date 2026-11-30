@@ -5,8 +5,9 @@ Copyright (c) 2026 Aryan Ameri
 
 # 19. Phase 0 spike results
 
-**Status:** in progress. Each spike fills its own section as it finishes;
-the owner reviews the whole document in the phase close.
+**Status:** complete. The owner reviewed the whole document at the phase
+close and ruled on every consequence for doc 18 (Owner rulings, below);
+doc 18 is amended to match. Phase 1 is next.
 
 **Date:** 2026-11-30
 
@@ -20,20 +21,59 @@ carries the exact recipe its owning phase needs.
 
 ## Summary
 
-To be filled in at the phase close.
+One row per spike. Doc 18 locations are its section and decision numbers
+as amended at the phase close.
 
-| Spike | Answer | Consequences for doc 18 |
+| Spike | Answer | Mechanism chosen | Doc 18 items affected |
+|---|---|---|---|
+| [S1a](#s1a-allocator-redirect) | Yes: every Nim runtime allocation reaches the hooks; libcurl's only when jmap's `curl_global_init_mem` is the process's first | M1: a forced-include `redirect.h` rewriting `malloc`, `calloc`, `realloc`, `free` and `strdup` to internal trampolines, with the C-side hook table sealed in `pthread_once` before `NimMain`. M2 (`--wrap`) not needed. Setters strict once, NULL or a NULL member is `JMAP_E_MISUSE` (D-05); foreign frees gated by an import lint and a generated-C symbol check (D-06) | §6.6 Allocator hooks; §6.7 Initialisation; §15 Allocator hooks; D9 shape kept (D-22) |
+| [S1b](#s1b-fatal-paths-and-signals) | Yes for out-of-memory, Defects and signals; **no** for the call-depth limit, which writes to stderr and calls `exit(1)` in every `--stackTrace:on` build | `outOfMemHook` and `unhandledExceptionHook` → C fatal handler → `abort()`, installed before `NimMain`; `-d:noSignalHandler`; default goto exceptions. Depth limit: `--stackTrace:off` in release builds, debug builds keep tracebacks and the exit path, plus per-decoder depth budgets (D-01) | §2.3; §6.6 Budgets and Fatal paths; §7.4 Symbol hygiene; §9 Process-hygiene ctests; D27; D32 |
+| [S2a](#s2a-deadlines-and-cancellation) | Deadlines yes, with `CURLOPT_QUICK_EXIT`; progress-callback cancellation no (p99 952–1,005 ms); a multi loop yes (p99 52–58 ms) | Hand-written typed `curl_easy_setopt` binding; a `curl_multi_perform` + `curl_multi_poll(…, 50 ms)` loop checking an atomic flag (D-02); libcurl ≥ 7.87.0 with a runtime `curl_version_info` check and `Requires.private` (D-08); `jmap_global_cleanup` never calls `curl_global_cleanup` (D-07) | §5 libcurl; §6.7 Cleanup; §6.8 Deadlines, Cancellation, Connection reuse; §7.4 `.pc` |
+| [S2b](#s2b-streams-and-environment) | Streaming yes (at most +2,276 KiB peak RSS for 256 MiB; threshold 8 MiB); isolation needs `CURLOPT_NOPROXY ""`; `SSLKEYLOGFILE` and OpenSSL's configuration stay process-wide | `READFUNCTION`/`WRITEFUNCTION`, with the byte budget enforced in the write callback; the 12-row per-handle option set. OpenSSL's process state documented, not changed (D-09) | §6.8 Configuration, Environment, No SIGPIPE; §8 fact 4 |
+| [S3](#s3-generator-architecture) | P, the separate generator program: nimalyzer sees its output, while a macro's expansion is invisible to it | A `gen` program importing the spec tables writes the Nim export module and the header, both committed and drift-gated; genny as reference only (D-10) | §7.3; D13 |
+| [S4](#s4-rfc-8291-on-bearssl) | Yes, yes and partly: nim-bearssl v0.3.1 compiles clean and passes every RFC 8291 Appendix A row with no fork; `nimble lock` pins the BearSSL submodule only through the gitlink, not the checksum | `requires "bearssl == 0.3.1"`; import only `bearssl/abi/*`; a fail-closed `nm -u` allocator gate; the gitlink relied on, no digest gate (D-16); the eight-variant error set (D-15); BearSSL purity by inspection (D-04) | §5 Purity and nim-bearssl; §6.1 L4 crypto; §6.6; §6.9 Encryption and Crypto interface; §8 fact 6; D34 |
+| [S5](#s5-live-push-delivery) | Only James delivers end to end, after disabling its SSRF guard and trusting the CA; Stalwart v0.15.5 cannot trust a private CA; Cyrus has no PushSubscription | A permanent `push-receiver` compose service and a James overlay, push suite local only (D-12); Stalwart delivery recorded as untestable (D-13); padded base64url keys out, both forms in (D-11); `https://` push URLs only (D-14) | §6.9 PushSubscription and Encryption; §9 Live conformance; §15 Push conformance |
+| [S6](#s6-libfuzzer-over-nim) | Yes: libFuzzer finds a planted bug in under 0.5 s; but leak detection cannot pass on Nim 2.2.14 (ARC leaks #26094, #25919), and leak-blind runs grow until they hit the RSS limit | `--app:staticlib` with `-fsanitize=fuzzer-no-link,address,undefined`, the S1b hooks with `abort()`, clang-19 + llvm-19. Crash-only gate with `-detect_leaks=0` and `ASAN_OPTIONS=detect_leaks=0` until a fixed Nim (D-03); UBSan fails closed, with a faststreams fork commit (D-17) | §5 Purity and dependencies; §8 fact 3; §9 Fuzzing; §15 Forks |
+| [S7](#s7-json-serialization-forks) | Two one-commit forks (json-serialization, serialization) for `Uninit`; faststreams, stew and results clean; shadowing works only through `config.nims` order; hooks cannot be `func`; `Opt` cannot tell absent from `null` | Fork pins by URL and commit; nim-results to be forked and `vendor/` dropped in phase 1 or 2 (D-18); decode hooks a documented `proc` exception (D-04); a three-state type where `null` has meaning (D-19); forks kept minimal (D-23) | §5 Purity and dependencies; §6.5; §8 fact 3; §12 CLAUDE.md; §15 Forks |
+| [S8](#s8-static-archive) | Yes with R1: `ld -r` + `objcopy --keep-global-symbols`; `-fPIC` mandatory; the shared library built from the same localised object | The R1 recipe and its fail-closed gates; internal C names never start with `jmap_`; no MSVC static archive, DLL only (D-20); `-w` on compiled-in C left as a known gap (D-21) | §5 Compiler settings; §6.9 Crypto interface; §7.4 Symbol hygiene and Static archive; D27; D41 |
+
+Thresholds: cancellation p99 ≤ 100 ms is met only by the multi loop
+(p99 52–58 ms), not by the progress callback (p99 952–1,005 ms), so the
+mechanism changed (D-02). Deadline overshoot ≤ 500 ms is met (about 4 ms,
+only with `CURLOPT_QUICK_EXIT`). Streaming growth ≤ 8 MiB is met
+(+2,276 KiB). No other threshold failed.
+
+### Owner rulings (Task 11)
+
+The owner ruled on 2026-11-30. All 27 factual amendments to doc 18
+(F-01 to F-27: corrections and confirmed recipe consequences with no real
+alternative) were applied. The decisions, with the option chosen:
+
+| ID | Question | Chosen |
 |---|---|---|
-| S1a | | |
-| S1b | | |
-| S2a | | |
-| S2b | | |
-| S3 | | |
-| S4 | | |
-| S5 | | |
-| S6 | | |
-| S7 | | |
-| S8 | | |
+| D-01 | Remove the call-depth exit path (S1b) | (c)+(d): `--stackTrace:off` in release builds only; debug builds keep tracebacks and the exit path at call depth 2,000; per-decoder depth budgets. §2.3 binds release builds; the debug hygiene ctest excludes the call-depth path |
+| D-02 | Driver cancellation (S2a) | (a): multi loop, poll of at most 50 ms, firing is the atomic store only |
+| D-03 | Fuzz leak gate on Nim 2.2.14 (S6) | (b): crash-only gate now (`-detect_leaks=0` and `ASAN_OPTIONS=detect_leaks=0`); leak detection restored on a Nim release with both fixes, as a tracked item |
+| D-04 | Purity at foreign boundaries (S4, S6, S7) | (a): both documented exceptions, enforced by review: decode hooks are `proc`; BearSSL purity by inspection, the seeder kept out of `noSideEffect` by hand. The L2 hook exception to CLAUDE.md's func-only rule is proposed in doc 18 §12; CLAUDE.md is not changed in phase 0 |
+| D-05 | Set-once setter semantics (S1a, S1b) | (a): strict once for both setters; NULL, or a table with a NULL member, is `JMAP_E_MISUSE` |
+| D-06 | Foreign-free gate (S1a) | (a): banned-import lint plus a banned-symbol check on the generated C |
+| D-07 | Detached resolver threads vs teardown (S2a) | (a): `jmap_global_cleanup` never calls `curl_global_cleanup`; the header documents the detached thread. This supersedes S1a's recipe line "then `curl_global_cleanup()`" |
+| D-08 | libcurl floor in pkg-config (S2a) | (a): `Requires.private`, with the runtime version check behind it |
+| D-09 | OpenSSL process-wide state (S1a, S2b) | (a): document only |
+| D-10 | Generator architecture (S3) | (a): program P, output committed and drift-gated; genny as reference only |
+| D-11 | Push key wire encoding (S5) | (a): emit padded base64url; accept padded and unpadded; James's SPKI recorded as a deviation, not supported |
+| D-12 | James SSRF guard and the permanent receiver (S5) | (a): ratified for the test container only; receiver service and James overlay adopted; push suite runs locally, not in CI; built in a later phase |
+| D-13 | Stalwart push delivery (S5) | (a): recorded as untestable here; create, `/get`, `expires` and key acceptance tested |
+| D-14 | Client-side refusal of `http://` push URLs (S5) | (a): the builder rejects them with `JMAP_E_VALIDATION` |
+| D-15 | Push decryption error set (S4) | (a): the spike's eight variants |
+| D-16 | BearSSL C sources outside the lock checksum (S4) | (b): rely on the gitlink; no digest gate |
+| D-17 | UBSan policy in fuzz gates (S6) | (a): fail closed, and fix the `NULL + 0` site in a faststreams fork commit, the third fork, created in phase 2 |
+| D-18 | `results` shadowing (S7) | (b): fork nim-results with the vendored patches, lock it by URL, drop `vendor/`; carried out in phase 1 or 2, when CLAUDE.md's "Dependencies" is updated too |
+| D-19 | Absent vs `null` in decoded responses (S7) | (a): a three-state type where the RFCs give `null` meaning |
+| D-20 | Static archive on Windows (S8) | (a): DLL only on MSVC; MinGW revisited with the multi-target work |
+| D-21 | Warnings on compiled-in C (S1a, S4, S8) | (c): leave `-w` as is, recorded as a known gap |
+| D-22 | Allocator hook shape (S1a) | (a): keep D9's shape |
+| D-23 | Upstream suppressions in the forks (S7) | (a): keep the forks minimal |
 
 ## S1a. Allocator redirect
 
@@ -97,6 +137,10 @@ was added, the plain build's `system.nim.c.o` listed `calloc free malloc
 realloc`, and under M1 the hooks saw those calls through `jmap__calloc`.
 
 **Recipe for phase 1.**
+
+Naming note (phase 0 close): the `jmap__*` C names in this recipe are
+the spike's. Doc 18 §7.4 now rules that internal C names never start with
+`jmap_`, so phase 1 renames them under an internal prefix of its choosing.
 
 Build flags, in addition to the battery:
 
@@ -264,8 +308,9 @@ Portability by design (D6). None of this was run; it is a mapping only.
   allowed. The probe let the last one win. Doc 18 says "set once".
   Rejecting a second install before first use is also possible.
 - Does a NULL table, or a table with NULL members, mean "back to libc" or
-  `JMAP_E_INVALID`? The probe treated NULL as libc and did not check
-  members.
+  an error? The probe treated NULL as libc and did not check members.
+  Ruled at the phase 0 close (D-05): both are `JMAP_E_MISUSE`, doc 18
+  §6.4's status for NULL arguments.
 - The hook shape has no `calloc` and no old size on `free`. Hosts whose
   allocators want sizes (arena or sized-free APIs) cannot get them. That
   is acceptable for D9 as written, but worth an owner glance.
@@ -481,9 +526,12 @@ proc installFatalHooks() {.exportc: "jmap__install_fatal_hooks", cdecl.} =
   unhandledExceptionHook = onUnhandled
 ```
 
-The installer is named `jmap__install_fatal_hooks` here, as in S8, so it
-falls under the internal `jmap__*` names that S8's recipe localises. The
+The installer is named `jmap__install_fatal_hooks` here, as in S8. The
 S1b probe exported it as `jmapInstallFatalHooks`; only the name differs.
+Like every `jmap__*` name in the S1a, S1b and S8 recipes it is a spike
+name: doc 18 §7.4 now rules that internal C names never start with
+`jmap_`, so phase 1 renames it under its internal prefix, which S8's
+recipe localises like any other non-export.
 
 The signatures must match `system.nim` exactly (`nimcall, tags: [], gcsafe,
 raises: []`). The hooks are written once, inside `pthread_once`, and every
@@ -587,7 +635,8 @@ option removes the depth-limit path is the owner's call (Consequences).
   `nimTestErrorFlag` → `reportUnhandledError` → the hook, with the reason
   `"internal bug check"`. That is acceptable, but not probed.
 - Whether `jmap_global_set_fatal_handler` with a NULL callback is misuse
-  (as probed) or "clear". Clearing would break set-once.
+  (as probed) or "clear". Clearing would break set-once. Ruled at the
+  phase 0 close (D-05): misuse, as the Consequences above propose.
 - Windows and macOS (D6, by design and not run). The hooks are portable
   Nim. `abort()` exists on both. On Windows, `abort()` may show the CRT
   dialog unless `_set_abort_behavior` is configured. That is a process-wide
@@ -809,7 +858,7 @@ fail differently:
     `main` runs; built lazily, `main` runs and the process dies at the
     first call instead.
   Under lazy binding the runtime check below does enforce the function
-  floor, provided the driver is created before the first `curl_multi_*`
+  floor (*inferred*: reasoned, not run), provided the driver is created before the first `curl_multi_*`
   call: `curl_version_info` exists in every libcurl, so the check runs
   and rejects anything below 7.87.0 before a missing multi function is
   ever called. Only BIND_NOW and link time fail earlier. The pkg-config
@@ -1343,7 +1392,8 @@ compile time and diagnostics.
 **Answer.** P, the separate program. Both prototypes build the
 four-function slice and the 900-spec scale-up under the battery, and
 both produce byte-identical headers whose prototypes match
-`nim c --header` exactly. M can write the header itself: `writeFile`
+`nim c --header` after dropping `const` and parameter names (Nim emits no
+`const`). M can write the header itself: `writeFile`
 works in the VM under `nim c` without `vmopsDanger`, so M is not a
 hybrid. But under `nim check` the same write is a silent no-op, and the
 build still succeeds. The decision rule chooses P unless M is strictly
@@ -1401,7 +1451,8 @@ It is not vacuous: a header with `int32_t limit`, or with
 mutants). Nim emits no `const`, so `const` cannot be checked this way.
 `c_null_paths` checks that a NULL owner gives `{NULL, 0}`, that the
 setter and free accept NULL, and that `jmap_request_add_email_query`
-with a NULL request returns `JMAP_E_NULL_ARGUMENT` and leaves
+with a NULL request returns the spike's `JMAP_E_NULL_ARGUMENT` (which
+maps to doc 18 §6.4's `JMAP_E_MISUSE`) and leaves
 `out_ref.call_index` at its sentinel `0xC0FFEE`. Only NULL paths are
 reachable from C, as the slice exports no constructors.
 
@@ -1704,8 +1755,9 @@ Constant-time implementations (measured: `nm -u` on
 `bearssl_ec.h`, `bearssl_block.h` and `bearssl_hash.h` comments: each
 is constant-time). The table names what webpush calls. Other BearSSL
 variants, among them the table-based, non-constant-time `aes_big_*`,
-`aes_small_*` and `des_tab*`, are compiled and linked too, unreferenced
-(S8, "BearSSL inventory").
+`aes_small_*` and `des_tab*`, are compiled too and unreferenced; S8
+keeps them only as dead local code in the archive (S8, "BearSSL
+inventory").
 
 | Primitive | Implementation called |
 |---|---|
@@ -2053,7 +2105,8 @@ sends `Content-Type: application/json charset=utf-8`, with no semicolon.
 Its `PushSubscription/get` response omits `notFound`. Stalwart v0.15.5
 accepts subscriptions and clamps `expires`, but it cannot deliver here,
 and it reports the clamp as `updated {id: null}`, which RFC 8620 §5.3
-does not allow (Consequences). It refuses `http://` URLs, and its push
+does not allow (*inferred*: a reading of §5.3 and §7.2.2, see
+Consequences). It refuses `http://` URLs, and its push
 client ignores the system trust store and `SSL_CERT_FILE`, so it rejects
 any private CA. Its keys must be padded base64url, which is the RFC
 form, not a deviation: RFC 8620 §7.2 cites RFC 4648, whose §3.2 makes
@@ -2592,11 +2645,18 @@ except SerializationError as e:
   err("decode: " & e.msg)
 ```
 
-Run: `./fuzz_<t> corpus/ -max_total_time=<s> -detect_leaks=1
--rss_limit_mb=2048 -artifact_prefix=./`, with the corpus seeded from
-`tests/testdata/captured/`. Exit codes seen: 77 for a crash or leak
-(libFuzzer's `-error_exitcode`), 71 for out of memory, 0 for a clean
-run. A gate passes only on exit 0.
+Run, as the owner ruled at the phase 0 close (D-03: a crash-only gate
+until the compiler carries the fixes for findings 1 and 2):
+`ASAN_OPTIONS=detect_leaks=0 ./fuzz_<t> corpus/ -max_total_time=<s>
+-detect_leaks=0 -rss_limit_mb=<high> -artifact_prefix=./`, with short
+runs and the corpus seeded from `tests/testdata/captured/`. Both leak
+switches are needed: `-detect_leaks=0` alone leaves ASan's exit-time leak
+check on, which fails the run (F). Run F's 12,288 MB lasted 600 s on a
+debug target. Once a Nim release carries both fixes, the gate goes back
+to `-detect_leaks=1 -rss_limit_mb=2048` without the `ASAN_OPTIONS`; run
+A shows that form cannot pass on Nim 2.2.14. Exit codes seen: 77 for a
+crash or leak (libFuzzer's `-error_exitcode`), 71 for out of memory, 0
+for a clean run. A gate passes only on exit 0.
 
 CI time budget. Each target builds in about 4 s cold. On this machine
 the session target runs at about 6,500 inputs a second (debug) and
@@ -2652,11 +2712,13 @@ memory (*inferred*, not measured), until the leaks are fixed.
 - The leak gate's interim, the owner's call: (a) move to a Nim release
   that carries PRs #26100 and #26347 (a compiler change, which also
   brings the 2.4 regression #26726 and S1b's matrix back into
-  question); (b) run with `-detect_leaks=0` and a high RSS limit,
-  which loses leak coverage and still ends in memory exhaustion on a
-  long run; (c) an LSan suppression file naming the two leak sites,
-  which is a suppression and so, under the project's rules, needs the
-  owner's ruling.
+  question); (b) run with `-detect_leaks=0` and
+  `ASAN_OPTIONS=detect_leaks=0` (the flag alone leaves ASan's exit-time
+  leak check on, run F) and a high RSS limit, which loses leak coverage
+  and still ends in memory exhaustion on a long run; (c) an LSan
+  suppression file naming the two leak sites, which is a suppression and
+  so, under the project's rules, needs the owner's ruling. Ruled at the
+  phase 0 close: (b) now, with (a) as a tracked item (D-03).
 - UBSan policy: recover (as briefed, where reports only print) or
   `-fno-sanitize-recover=undefined` (fail closed). The latter stops at
   finding 3 on the first empty input, unless the gate skips empty
@@ -3117,6 +3179,10 @@ local code.
 **Recipe for phase 1 (lazy initialiser, renamed entry, allowlist gate)
 and phase 4 (both products' archives).**
 
+Naming note (phase 0 close): the `jmap__*` C names in this recipe are
+the spike's. Doc 18 §7.4 now rules that internal C names never start with
+`jmap_`, so phase 1 renames them under an internal prefix of its choosing.
+
 Nim build of the core, in addition to the battery and S1a's redirect:
 
 ```
@@ -3149,30 +3215,39 @@ gcc -shared "$out/core_local.o" -Wl,--version-script=jmap.map \
 
 `jmap.map` is `JMAP_0.2 { global: jmap_*; local: *; };`.
 
-The gates, each fail-closed. `pipefail` makes an `nm` or `readelf`
-failure fail its pipeline, and `test -s` stops an empty allowlist or an
-empty symbol list from diffing equal (the spike's `build.sh` set
-`pipefail` but had no emptiness check; both are shown here):
+The gates, each fail-closed. `set -e` stops the script at the first
+failing command, `pipefail` makes an `nm` or `readelf` failure fail its
+pipeline, and `test -s` stops an empty allowlist or an empty symbol list
+from diffing equal (the spike's `build.sh` set `pipefail` but had no
+emptiness check; all three are shown here). Each check stands on its own
+line, because `set -e` ignores a failure on the left of `&&`:
 
 ```bash
-set -o pipefail
+set -e -o pipefail
 test -s allowlist.txt
 # archive_exports_only_allowlist
 nm -g --defined-only "$A" | awk 'NF==3 {print $3}' | sort -u >exports.txt
-test -s exports.txt && diff <(sort -u allowlist.txt) exports.txt
+test -s exports.txt
+diff <(sort -u allowlist.txt) exports.txt
 # shared_from_same_object
-readelf -d "$so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p'   # must equal
+readelf -d "$so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p' >soname.txt
+test "$(cat soname.txt)" = libjmap_client_core.so.0.2
 nm -D --defined-only "$so" | awk '{print $NF}' | sort -u >so.txt
 { sed 's/$/@@JMAP_0.2/' allowlist.txt; echo JMAP_0.2; } | sort -u >want.txt
-test -s so.txt && diff want.txt so.txt
+test -s so.txt
+diff want.txt so.txt
 # links_beside_other_nim_static_lib: both orders, then run
-gcc consumer.c "$A" libother.a -lpthread -o c1 && ./c1 basic
-gcc consumer.c libother.a "$A" -lpthread -o c2 && ./c2 basic
+gcc consumer.c "$A" libother.a -lpthread -o c1
+./c1 basic
+gcc consumer.c libother.a "$A" -lpthread -o c2
+./c2 basic
 # archive_inside_consumer_shared_object
 gcc -fPIC -shared plugin.c "$A" libother.a -lpthread -o libplugin.so
-gcc plugin_host.c -ldl -o plugin_host && ./plugin_host ./libplugin.so
+gcc plugin_host.c -ldl -o plugin_host
+./plugin_host ./libplugin.so
 # fully_static_executable (record warnings: none on glibc 2.41)
-gcc -static consumer.c "$A" libother.a -lpthread -o cs && ./cs basic
+gcc -static consumer.c "$A" libother.a -lpthread -o cs
+./cs basic
 ```
 
 The other static Nim library for the D41 gate is any plain `nim c

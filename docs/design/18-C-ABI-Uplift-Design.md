@@ -7,10 +7,9 @@ Copyright (c) 2026 Aryan Ameri
 
 **Date:** 2026-11-30
 
-**Status:** design settled with the owner in a brainstorming session and
-reviewed by an independent builder check, whose questions the owner then
-settled. Awaiting approval of this document. Not yet planned or
-implemented.
+**Status:** Phase 0 complete ([doc 19](19-Phase-0-Spike-Results.md));
+phase 1 next. Amended at the phase 0 close as the owner ruled on the
+spike results.
 
 **Supersedes, once approved:**
 - `17-L5-FFI-Principles.md` (rewritten in phase 8)
@@ -101,7 +100,10 @@ describes: decide the contract before it is locked.
 ### 2.3 Anti-goals: the uplift fails if any of these is true, even if it works
 
 - jmap's own code changes a signal disposition, writes to stderr, reads an
-  environment variable, or calls `exit()`.
+  environment variable, or calls `exit()`. This binds the release builds,
+  which are what ships. Debug builds keep Nim's stack traces and with them
+  one known exception: at a call depth of 2,000 they print a traceback to
+  stderr and call `exit(1)` (§6.6).
 - Any symbol other than the documented `jmap_*` API is exported or left
   global. This applies to the shared libraries and to the static archive.
 - A server, however hostile, can make the library terminate the process.
@@ -169,7 +171,7 @@ accepted by the owner.
 | D10 | Driver HTTP engine | libcurl, linked normally | Own HTTP/1.1 over BearSSL; hardened `std/httpclient` | P4: don't write HTTP. Gets TLS 1.3, HTTP/2, proxies and mTLS | owner |
 | D11 | C API shape | Typed request builder + typed results, with one-shots on top | Extensible argument structs; one function per method | Batching and back-references; fully typed and fully opaque | owner |
 | D12 | Compatibility | Break the C ABI and the Nim public API freely, with no shims; version 0.2.0 | Old API beside the new; break C only | P1's pre-1.0 window; P5 forbids parallel layers | owner |
-| D13 | Header production | Generated from declarative Nim specs; committed and snapshot-reviewed | Hand-written; hybrid | One source of truth per fact, across 500–900 functions | owner |
+| D13 | Header production | Generated from declarative Nim specs by a separate generator program (S3); header and Nim exports committed and snapshot-reviewed | Hand-written; hybrid | One source of truth per fact, across 500–900 functions | owner |
 | D14 | Error model | Diagnostics on the object the operation concerns, plus a status return | Caller-owned error out-param everywhere; per-client slot | No last-error state; builders get diagnostics. Lifetimes per D39 | owner |
 | D15 | Strings | `jmap_str_t {ptr, len}` by value; `ptr` also NUL-terminated; UTF-8 guaranteed | `const char *` + optional length; reject U+0000 | Length always present; absent and empty stay distinct | owner |
 | D16 | Status granularity | Fine-grained statuses, with detail on the error object | Coarse + sub-kind; coarse + retry advice | One `switch` answers what to do next | owner |
@@ -183,21 +185,21 @@ accepted by the owner.
 | D24 | Blob I/O | Zero-copy: the core builds requests and parses the JSON reply; bytes stream outside the core | The core buffers blobs | Embedded devices never hold a 50 MB attachment | design call |
 | D25 | EventSource | Incremental core parser; reconnect policy in the driver | Blocking listen only | Works with any loop and needs no threads | design call |
 | D26 | Budgets | Defaults from the session's own caps, plus response-size, depth, count, string and memory caps → `JMAP_E_LIMIT` | Fixed constants | Server-declared limits are the natural defaults | design call |
-| D27 | Binary hygiene | Renamed entry point, version script `JMAP_0.2`, SONAMEs, `noSignalHandler`, no stderr, no `dlopen`, pkg-config + CMake | — | Closes F1–F4 and F15 | design call |
+| D27 | Binary hygiene | Renamed entry point, version script `JMAP_0.2`, SONAMEs, `noSignalHandler`, `--stackTrace:off` in release builds, the default `--exceptions:goto` (load-bearing: `quirky` would bypass both fatal hooks), no stderr in release builds, no `dlopen`, pkg-config + CMake | — | Closes F1–F4 and F15 | design call |
 | D28 | Header affordances | C99 minimum, `bool`, `JMAP_API`, `JMAP_NODISCARD`, `JMAP_NONNULL`, `JMAP_DEPRECATED`, numeric version + runtime check, 32-bit enums asserted | — | Closes F14 | design call |
 | D29 | Threading | Mutable objects are confined to one thread at a time and movable; immutable sessions are readable from many; thread-safe only: init, the set-once settings, the cancel token | — | P24 | design call |
 | D30 | Observability | Structured per-driver trace callback, with raw bytes as one redacted event type | Raw wire tap only | An SRE needs timing, status and retries | design call |
 | D31 | One driver | One Nim driver over libcurl serves Nim and C; `std/httpclient` removed | A separate Nim transport | P5, DRY | design call |
-| D32 | Gates | Symbol allowlist, libabigail ABI diff, signal/stderr ctests, fuzz targets, header compile matrix, static-archive gate | — | Closes F15; G5 | design call |
+| D32 | Gates | Symbol allowlist, libabigail ABI diff, signal/stderr ctests, a check that `callDepthLimitReached*` is absent from the release build's system object, fuzz targets, header compile matrix, static-archive gate | — | Closes F15; G5 | design call |
 | D33 | Docs | Amend doc 14, rewrite doc 17, update CLAUDE.md, add a C quickstart | — | P27 | design call |
-| D34 | How nim-bearssl is brought in | A nimble dependency pinned to an exact version, with a committed `nimble.lock` recording commit and checksum. If our warning-as-error battery trips on its code, pin a fork commit rather than vendor | Vendored copy; pinned git submodule | P26 standard tooling. Matches the direction of tracker D4 and the `jmap_client.nimble` comment on nim-results. Upstream fixes arrive by bumping one pin | owner |
+| D34 | How nim-bearssl is brought in | A nimble dependency pinned to an exact version (v0.3.1, which compiles clean under the battery, so no fork; S4), with a committed `nimble.lock` recording commit and checksum. If our warning-as-error battery trips on its code, pin a fork commit rather than vendor | Vendored copy; pinned git submodule | P26 standard tooling. Matches the direction of tracker D4 and the `jmap_client.nimble` comment on nim-results. Upstream fixes arrive by bumping one pin | owner |
 | D35 | Session object model | Immutable sessions, replaced explicitly. Refetching or rotating credentials yields a new session; exchanges copy the fields they need when created | Shared snapshots with atomic refcounts; one mutable thread-confined session | Immutability by default; borrows never invalidated; one session readable from several threads without atomics | owner |
 | D36 | Scope of the environment and host-state anti-goals | They bind jmap's own code. The driver documents exactly what libcurl does process-wide; the core-only product meets them absolutely | Private statically linked libcurl; the host calls `curl_global_init` | Achievable with the system libcurl, while embedded and core-only users get the strict guarantee | owner |
 | D37 | Response decoding | Typed streaming decode on a fork of Status's `nim-json-serialization`, patched to compile under the project's battery; the owner upstreams the fixes later | Own decoder on `std/parsejson`; `std/json` tree + pre-scan ceiling | Measured ~8× less peak memory than a `std/json` tree; an exact memory ceiling; a maintained, fuzzed, JSONTestSuite-compliant parser | owner |
 | D38 | Malformed items | Fail per entity. The bad entity is reported as an item-level failure and the rest is delivered. Structural envelope errors still fail the response | Per method call; whole response | One bad message can't make an inbox unlistable; lenient on receive | owner |
 | D39 | Diagnostic lifetimes | Objects that complete once keep one final diagnostic; builders keep an append-only list; session-level operations return an owned `jmap_error_t` | Copy out on read; last error per object | One lifetime rule everywhere (§6.6) | owner |
 | D40 | One-shots | In the core, as composite exchanges; the driver runs them | Driver only | Driverless and event-loop builds get them too (P7 everywhere); DRY | owner |
-| D41 | Static archive | Ship one, as a single pre-linked object with every non-`jmap_*` symbol localised, gated by linking beside another static Nim library | Shared only; plain static archive | RTOS users link statically; F1 stays closed | owner |
+| D41 | Static archive | Ship one, as a single pre-linked object with every non-`jmap_*` symbol localised, gated by linking beside another static Nim library. None on MSVC, which ships the DLL only (§7.4) | Shared only; plain static archive | RTOS users link statically; F1 stays closed | owner |
 | D42 | Driverless builds | Two named products: `libjmap_client` (core + driver) and `libjmap_client_core` (no network dependencies); one header, with `JMAP_HAVE_DRIVER` from a generated `jmap_client_config.h` | One name with symbols missing; always include the driver | Honest ABI identity; embedded installs only the core | owner |
 | D43 | 32-bit | Designed for. Checked by a compile-only H20 run for a 32-bit target plus the existing narrowing audits; execution waits for the multi-target work | Run 32-bit tests now | Keeps the deferred multi-target scope deferred | design call |
 
@@ -207,30 +209,68 @@ accepted by the owner.
   `--panics:on`, `strictDefs`, `styleCheck:error` and the project's
   warning-as-error battery. Never loosen compiler or analyser settings
   (CLAUDE.md). Dependencies that trip the battery are fixed in a fork
-  (D34, D37); suppressions are not added.
+  (D34, D37); suppressions are not added. One known gap is left as it
+  is: Nim compiles every C file with `-w`, so jmap's own C (the allocator
+  trampolines) and BearSSL's C build with warnings off (doc 19 S1a, S4,
+  S8).
 - **Purity.** L1–L3 are pure: `func` only, `{.push raises: [],
   noSideEffect.}`, and `{.experimental: "strictCaseObjects".}` in every
   `src/` file. The sans-I/O core (§6.2) and the typed decoders (§6.5) are
   held to the same rules. The spike in §8 showed that a pure, non-raising
   `func` can wrap `nim-json-serialization`'s decoder, catching its
-  exceptions at the boundary.
+  exceptions at the boundary. A decode wrapper binds the decoded value
+  with `let` before `ok(…)`, never `ok(decode(…))`: Nim 2.2.14's ARC leaks
+  a raising call's in-place `result` (Nim #26094; doc 19 S6).
+
+  Two documented exceptions, enforced by review because the compiler's
+  purity check proves nothing at these foreign boundaries:
+  - **Decode hooks** are `proc` under `{.push raises: [].}` in dedicated
+    L2 hook modules, reached only through the pure wrapper. They cannot be
+    `func`, because faststreams' stream procs are not `noSideEffect`; the
+    pure wrapper compiles only because upstream wraps the read in a
+    `{.noSideEffect.}:` block (doc 19 S7).
+  - **BearSSL calls** are pure by inspection. nim-bearssl marks every C
+    import `noSideEffect`, the OS entropy seeder included, so a `func`
+    could read OS entropy and the compiler would accept it. The seeder is
+    placed outside `noSideEffect` code by hand (doc 19 S4).
 - **nimalyzer.** Its rules are never relaxed; complexity is handled by
   decomposition.
 - **Errors.** Railway-oriented, via `nim-results`; no exceptions cross a
   layer.
 - **Dependencies after the uplift:**
-  - `nim-results`: still vendored and patched until upstream ships the
-    strictCaseObjects fixes. Tracker D4 is unchanged by this design. The
-    vendored copy must shadow the upstream `results` that the
-    `nim-json-serialization` chain requires (spike S7).
-  - `nim-bearssl`: a nimble dependency, pinned exactly and locked (D34). Its
-    BearSSL C sources are compiled in.
-  - `nim-json-serialization`: a fork patched for the battery, pinned to a
-    commit and locked (D37), together with its transitive dependencies
-    `nim-serialization`, `nim-faststreams` and `nim-stew`, each forked only
-    if it too trips the battery (S7).
-  - libcurl: from the system, linked normally, in the driver product only
-    (D42).
+  - `nim-results`: forked, carrying the vendored strictCaseObjects
+    patches as a fork commit, and locked by URL like the other forks;
+    `vendor/nim-results` is dropped. One copy of the library then serves
+    jmap and the `nim-json-serialization` chain, which requires upstream
+    `results` 0.5.1. Today the vendored copy wins only because
+    `config.nims` includes `nimble.paths` before it adds
+    `vendor/nim-results` (doc 19 S7). Decided at the phase 0 close and
+    carried out in phase 1 or 2, which also updates CLAUDE.md's
+    "Dependencies"; this follows tracker D4's devendoring direction.
+  - `nim-bearssl`: v0.3.1, pinned exactly (`requires "bearssl == 0.3.1"`)
+    and locked (D34); it compiles clean under the battery, so no fork. Its
+    BearSSL C sources are compiled in. `nimble lock` pins nim-bearssl's
+    commit, whose git submodule link pins BearSSL's C; nimble's checksum
+    does not cover the submodule. jmap relies on that submodule link (a
+    SHA-1 commit pin) and adds no digest gate over the C sources. The C
+    is therefore only as trustworthy as the fetch: a missing tree surfaces
+    as a C compile error, not a lock error, and an altered one passes lock
+    verification (doc 19 S4).
+  - `nim-json-serialization` and `nim-serialization`: forked
+    (`aryonoco/…`, branch `jmap-client/battery`, one `Uninit` commit each,
+    both upstream suites passing), pinned to a commit and locked (D37).
+    `nim-faststreams` is forked too, in phase 2, with one commit fixing
+    the `NULL + 0` it computes on empty input, which the fail-closed UBSan
+    fuzz gate stops on (§9). `nim-stew` is locked unmodified from
+    status-im, and `nim-unittest2` joins the lock as a transitive
+    dependency (doc 19 S6, S7).
+  - libcurl 7.87.0 or later (`CURLOPT_QUICK_EXIT`,
+    `CURL_WRITEFUNC_ERROR`), from the system, linked normally, in the
+    driver product only (D42). Creating a driver checks
+    `curl_version_info` and fails with a typed error below 7.87.0, which
+    covers the option-only gap that linking cannot see. The floor is
+    taken from curl's documentation; it is confirmed by one run against
+    7.87.0 before phase 3 closes (doc 19 S2a).
 
   This changes CLAUDE.md's "one dependency" rule (§12).
 - **Live test servers.** Stalwart, James and Cyrus all serve plain `http://`,
@@ -253,7 +293,7 @@ accepted by the owner.
 | L3 protocol | Request builder, typed method calls and results, back-references | Pure |
 | L3c core engine (new) | Sans-I/O state machines: session bootstrap, API exchange, blob upload/download, composite one-shot exchanges, the EventSource parser, push payload decoding, autodiscovery helpers | Pure: no sockets, threads, clocks, allocator choice or environment |
 | L4 driver | Blocking executor over libcurl: performs exchanges, deadlines, cancellation, TLS/proxy configuration, trace events, EventSource listening, blob streaming | Imperative shell; driver product only (D42) |
-| L4 crypto | Pluggable crypto interface with the BearSSL default | Pure over caller-provided randomness, except the default RNG seeder |
+| L4 crypto | Pluggable crypto interface with the BearSSL default | Pure over caller-provided randomness, by inspection (§5), except the default RNG seeder |
 | L5 C ABI | Generated exports and header over L1–L4 | Boundary |
 
 The Nim public API mirrors the same split. Nim users drive the core directly,
@@ -470,6 +510,10 @@ Entity-level decode failures (D38) are also data on the response (§6.5).
 values, with no intermediate JSON tree.
 - **Forward compatibility.** Unknown properties are allowed, as JMAP
   requires.
+- **Absent versus `null`.** `Opt[T]` cannot tell an absent member from a
+  `null` one. Members where RFC 8620 or RFC 8621 give `null` a meaning
+  decode into a dedicated three-state type (absent, `null`, value) with
+  its own reader (doc 19 S7).
 - **Parser limits.** Depth, array size, object size, string length and
   number digits come from the session's budgets.
 - **Invocations.** An invocation's arguments are captured as a raw slice
@@ -508,16 +552,54 @@ Diagnostics follow D39. Every owned object is released only by its paired
   exceeded. No calibration of Nim internals is needed. Measured in §8,
   typed decoding uses 2–16× the input size where a `std/json` tree used
   18–138×.
+- **Stack depth.** Each recursive decoder has a nesting-depth budget.
+  Its depth limit times the decoder's stack frames per level stays below
+  Nim's call-depth limit of 2,000 frames in debug builds, and below the
+  stack the host gives the calling thread in release builds, so hostile
+  nesting is rejected with `JMAP_E_LIMIT` before it reaches either.
+  json-serialization's `nestedDepthLimit` (default 512) already rejects
+  deeper input; phase 2 measures the frames per level of each decoder
+  (doc 19 S1b, S6).
 - Exceeding any budget is `JMAP_E_LIMIT`.
 
 **Allocator hooks.**
 - `jmap_global_set_allocator()` installs malloc, realloc and free plus user
-  data, for the Nim runtime and for libcurl (through `curl_global_init_mem`).
-- It must be called before any other call. Afterwards it returns
-  `JMAP_E_MISUSE` and changes nothing.
-- libcurl honours the hooks only if jmap initialises libcurl first. The
-  header documents this (D36).
-- BearSSL allocates nothing.
+  data, for the Nim runtime and for libcurl itself (through
+  `curl_global_init_mem`, only when jmap initialises libcurl first). Not
+  for libcurl's dependencies (OpenSSL, nghttp2, zlib and others), which
+  allocate through libc or their own hooks.
+- The shape stays malloc, realloc and free plus user data (D9): no
+  `calloc`, which jmap synthesises, and no sizes on free, so hosts with
+  sized-free allocators track sizes themselves.
+- Each of the two setters, this one and `jmap_global_set_fatal_handler()`,
+  succeeds at most once per process. A second call, a NULL argument, or a
+  table with a NULL member returns `JMAP_E_MISUSE` and changes nothing.
+  The allocator setter must also come before any other call; afterwards
+  it fails the same way.
+- The header says, in these words (D36): "The allocator installed with
+  `jmap_global_set_allocator()` reaches libcurl only if jmap performs the
+  process's first libcurl global initialisation. If the host, or another
+  library, has already called `curl_global_init()` or
+  `curl_global_init_mem()`, libcurl keeps the allocator it was given
+  then, and jmap cannot detect this: `curl_global_init_mem()` returns
+  success either way. jmap's own allocations still use the installed
+  hooks. The hooks never cover libcurl's dependencies (its TLS library
+  and so on), which allocate through their own mechanisms."
+- BearSSL's crypto modules (`bearssl/abi/*`) allocate nothing. jmap never
+  imports `bearssl` or `bearssl/brssl`, whose `abi/brssl.c` calls
+  `malloc` and `free`; a fail-closed `nm -u` gate over the BearSSL
+  objects enforces it.
+- **Foreign frees.** jmap never frees memory that libc allocated on its
+  behalf. Under the redirect such a `free` would hand the host's
+  `free_fn` a pointer it never allocated (seen with
+  `std/os.expandFilename` freeing the result of `realpath(…, NULL)`). Two
+  gates enforce it: a banned-import lint (`std/os` and similar) and a
+  banned-symbol check on the generated C for libc functions that return
+  malloc'd buffers (`realpath`, `getline`, `getcwd`, `asprintf` and
+  similar).
+- The mechanism is a forced-include redirect of the C allocation calls to
+  internal trampolines, with the hook table sealed before the Nim runtime
+  starts (doc 19 S1a).
 - This is a documented, set-once exception to P10.
 
 **Fatal paths.** Genuinely unrecoverable conditions are a true out-of-memory
@@ -527,7 +609,29 @@ and an internal bug check. On either:
    called with a static reason string
 2. then `abort()` is called
 
-The library never calls `exit()` and never writes to stderr.
+The callback runs on the thread that hit the condition, which may be any
+host thread. It may run with the heap exhausted, so it must not allocate
+through jmap and should restrict itself to async-signal-safe work. It can
+be set before or after first use. A fatal condition raised inside the
+callback skips it and aborts. The reasons are exactly `"out of memory"`
+and `"internal bug check"`; a Defect raised while allocation is failing
+surfaces as `"out of memory"`. Signals (a nil dereference, a real stack
+overflow, a crash in a host callback) bypass the callback and reach the
+host's handlers; jmap owns no signal disposition.
+
+A release build never calls `exit()` and never writes to stderr. It is
+built with `--stackTrace:off`, which removes Nim's call-depth check, the
+one path to either that neither fatal hook dominates (doc 19 S1b). A
+debug build keeps `--stackTrace:on` for its tracebacks, and with it that
+check: at a call depth of 2,000 it prints a traceback to stderr and calls
+`exit(1)`, consulting neither hook. This is a conscious trade-off.
+Tracebacks while developing are kept, at the price of the first anti-goal
+of §2.3 holding only for release builds; the stack-depth budgets keep
+untrusted input from reaching the limit, but jmap's own deep recursion
+elsewhere could still reach it in a debug build. With stack traces off, a
+real stack overflow in a release build is a silent SIGSEGV that reaches
+the host's handlers; the same budgets keep untrusted input from causing
+one.
 
 **Secrets.** Credentials, push private keys and auth secrets are zeroed when
 freed.
@@ -535,15 +639,25 @@ freed.
 ### 6.7 Initialisation and threading (D8, D29)
 
 **Initialisation.**
-- **No init call.** Every exported entry point runs a one-time, thread-safe
-  initialisation: `pthread_once` (`InitOnceExecuteOnce` on Windows, by
-  design) around the Nim runtime entry point, renamed with
-  `--nimMainPrefix`.
+- **No init call.** Every exported entry point except the set-once
+  setters (`jmap_global_set_allocator`, `jmap_global_set_fatal_handler`)
+  runs a one-time, thread-safe initialisation: `pthread_once`
+  (`InitOnceExecuteOnce` on Windows, by design) around the Nim runtime
+  entry point, renamed with `--nimMainPrefix`. The setters never
+  initialise, because `NimMain` itself allocates; the hooks are sealed
+  and installed before `NimMain` runs (doc 19 S1a, S1b).
 - **libcurl.** In the driver product, initialisation also calls the
   reference-counted `curl_global_init` (D36).
 - **Failure** surfaces as a status from whichever call ran first.
 - **Cleanup.** `jmap_global_cleanup()` is optional and final, for leak
-  checkers at process exit.
+  checkers at process exit. It tears down jmap's runtime only and never
+  calls `curl_global_cleanup`. A name lookup abandoned under
+  `CURLOPT_QUICK_EXIT` (§6.8) leaves a detached libcurl thread running
+  until the system resolver returns, and jmap may not be the process's
+  only libcurl user. The header documents that thread, and that the host
+  must not unload libcurl or call `curl_global_cleanup` while one may be
+  alive. The cost is that leak checkers may report libcurl's global state
+  at exit (doc 19 S2a).
 
 **Threading.**
 - **Mutable objects** (requests, exchanges, responses, the driver) are
@@ -571,7 +685,8 @@ The driver is a blocking executor over libcurl. It exists only in the
   surface (P17):
   - TLS: always verified, with the CA bundle or path, client certificate and
     key (mTLS), and minimum TLS version as options
-  - proxy: an explicit URL or none
+  - proxy: an explicit URL or none, and its no-proxy list; the host's
+    `NO_PROXY` is never consulted
   - the user agent
   - connect and DNS timeouts
   - HTTP/2 preference
@@ -581,17 +696,34 @@ The driver is a blocking executor over libcurl. It exists only in the
 - **Environment (D36).** The header documents exactly which process-wide
   inputs libcurl and its TLS library still consult, because no per-handle
   option disables them:
-  - `SSLKEYLOGFILE` (verified in the system libcurl 8.14.1); when set, it
-    can make libcurl write TLS session keys to a file
-  - `CURL_SSL_BACKEND` (verified)
-  - OpenSSL's configuration file
+  - `SSLKEYLOGFILE` (verified in the system libcurl 8.14.1; read once by
+    libcurl's global initialisation, and when set it writes every TLS
+    session's secrets to that file; no option disables it)
+  - OpenSSL's configuration file (`OPENSSL_CONF`, else OpenSSL's default
+    `openssl.cnf`), loaded by the same initialisation, a missing file
+    ignored silently
+  - `CURL_SSL_BACKEND`, only in libcurl builds with several TLS backends
+  - whatever libcurl's own dependencies read when they are loaded, which
+    varies by distribution
 
-  The core-only product consults none of them.
+  The core-only product consults none of them. jmap neither suppresses
+  OpenSSL's configuration loading nor replaces OpenSSL's allocator: both
+  are process-global OpenSSL state that the host may rely on, so they are
+  documented, not changed (doc 19 S2b).
 - **Deadlines** are total wall-clock limits for the whole exchange, DNS
-  included, not per socket read (F7).
+  included, not per socket read (F7). The driver sets
+  `CURLOPT_QUICK_EXIT`, so an abandoned name lookup never holds up a
+  deadline or cancellation; the lookup's thread lives on, detached, until
+  the system resolver returns (§6.7, "Cleanup").
 - **Cancellation (D20).** `jmap_cancel_t` is an atomic flag. Firing it is
-  async-signal-safe, so a SIGTERM handler may fire it. The driver checks it
-  from libcurl's progress callback and returns `JMAP_E_CANCELLED` promptly.
+  an atomic store and nothing else, so it is async-signal-safe and a
+  SIGTERM handler may fire it. The driver runs libcurl's multi interface
+  in a loop of `curl_multi_perform` and `curl_multi_poll` with a timeout
+  of at most 50 ms, checks the token after every poll, and returns
+  `JMAP_E_CANCELLED` within that bound (p99 58 ms measured), whichever
+  thread receives the signal. libcurl's progress callback is not used for
+  this: with the easy interface it runs about once a second on an idle
+  connection (p99 952–1,005 ms; doc 19 S2a).
 - **Redirects.**
   - The driver does not let libcurl follow them; it feeds each one back to
     the exchange.
@@ -607,8 +739,9 @@ The driver is a blocking executor over libcurl. It exists only in the
   - reconnects with `Last-Event-ID` and backoff
   - chooses `closeafter` and `ping` with defaults the caller can override
   - uses the ping interval for liveness
-- **Connection reuse.** Each driver has a connection cache: a libcurl easy
-  handle with keep-alive.
+- **Connection reuse.** Each driver owns one libcurl multi handle and one
+  easy handle, reused across exchanges; the multi handle holds the
+  keep-alive cache.
 - **Trace callback.** One callback per driver receives structured events:
   - exchange start and end
   - HTTP request and response metadata
@@ -619,8 +752,11 @@ The driver is a blocking executor over libcurl. It exists only in the
 
   Raw bytes are one event type, with `Authorization` redacted. This replaces
   `jmap_set_debug_callback`.
-- **No SIGPIPE.** libcurl is set to `CURLOPT_NOSIGNAL`, and the library never
-  alters signal dispositions.
+- **No SIGPIPE.** The driver sets `CURLOPT_NOSIGNAL`, so libcurl never
+  touches signal dispositions (with it unset, libcurl sets SIGPIPE to
+  `SIG_IGN` for each transfer). libcurl 8.14.1 with OpenSSL on Linux was
+  measured sending with `MSG_NOSIGNAL` over HTTPS; other platforms and TLS
+  backends need their own check (doc 19 S2b).
 
 ### 6.9 Push (D3, D4)
 
@@ -633,17 +769,36 @@ The driver is a blocking executor over libcurl. It exists only in the
 
 **PushSubscription (RFC 8620 §7.2).** These parts are in Nim L1–L3 and in
 the C builder:
-- PushSubscription/get and /set, with `expires` and `types`
+- PushSubscription/get and /set, with `expires` and `types`. The builder
+  rejects a push `url` that does not begin with `https://`
+  (`JMAP_E_VALIDATION`), as RFC 8620 §7.2 requires. An `updated` entry of
+  `null` does not mean the `expires` was accepted as sent (Stalwart clamps
+  it and still reports `null`), so the builder docs tell clients to read
+  `expires` back with `/get`. Stalwart's report is recorded as a server
+  deviation (RFC 8620 §5.3, an *inferred* reading)
 - a `deviceClientId` helper, computed as the secure hash the RFC recommends
 - the verification flow: a PushVerification payload decoder, plus a builder
   helper that sets `verificationCode`
 - a decoder for StateChange and PushVerification bodies received by the
-  application's own HTTPS endpoint
+  application's own HTTPS endpoint. Decryption is chosen by whether the
+  subscription has keys, not by `Content-Encoding`, and the decoder does
+  not require a well-formed `Content-Type` (James's encrypted
+  PushVerification omits `Content-Encoding` and sends
+  `application/json charset=utf-8`)
 
 **Encryption (RFC 8291 over RFC 8188 aes128gcm).**
 - The library generates a P-256 key pair and a 16-byte auth secret, exports
   the `p256dh` and `auth` values for the subscription, and decrypts incoming
   payloads.
+- It exports `p256dh` (the 65-octet point) and `auth` in URL-safe base64
+  with padding (RFC 4648 §3.2, as RFC 8620 §7.2 cites); imports accept
+  padded or unpadded. James accepts `p256dh` only as an X.509
+  SubjectPublicKeyInfo, which is recorded as a server deviation and not
+  supported (doc 19 S5).
+- Decryption failures are named, one variant each: `headerTruncated`,
+  `recordSizeTooSmall`, `keyIdNotP256Point`, `invalidPublicKey`,
+  `recordTruncated`, `multipleRecords`, `authenticationFailed` and
+  `paddingDelimiterInvalid`. Every one is reachable (doc 19 S4).
 - Private key material can be exported and imported, so subscriptions
   survive restarts. It is zeroed on free. The header documents that the
   caller must store it securely.
@@ -652,7 +807,13 @@ the C builder:
 - A small table: random bytes, P-256 key generation, ECDH, HKDF-SHA-256,
   AES-128-GCM decrypt.
 - The default implementation is BearSSL via the pinned nim-bearssl
-  dependency (D34), constant-time and allocation-free.
+  dependency (D34). Its crypto modules allocate nothing (§6.6). jmap calls
+  BearSSL implementations by name: AES is `br_aes_ct64`, GHASH
+  `br_ghash_ctmul64`, and P-256 comes from `br_ec_get_default` (the only
+  default selector allowed), which is `br_ec_p256_m64` on 64-bit gcc and
+  clang targets and `br_ec_p256_m31` otherwise. All are constant-time by
+  BearSSL's documentation. A gate checks the core object for `br_*_get*`
+  references, allowlisting `br_ec_get_default` (doc 19 S4, S8).
 - An alternative (FIPS OpenSSL, Mbed TLS/PSA, a secure element) is installed
   by a per-session override or by `jmap_global_set_crypto()` (set-once). The
   phase plan chooses which, preferring per-session (P10).
@@ -788,12 +949,18 @@ error model, driver, push) are hand-written prose blocks in the generator's
 inputs and appear in the header verbatim.
 
 The generated header is committed and reviewed through H19. H18 checks the
-inventory both ways, and H20 cross-checks against `nim c --header`. The
-generator has its own tests, and its output must be deterministic.
+inventory both ways, and H20 cross-checks against `nim c --header`. H20
+learns struct-by-value types (`jmap_str_t` is returned by value, D15)
+and, because `exportc` names reach the emitted header, compares pointee
+types too. The generator has its own tests, and its output must be
+deterministic.
 
-Spike S3 (§11) chooses between a Nim macro and a separate Nim program that
-imports the spec tables, judged on nimalyzer compliance, compile time and
-error quality. This reverses CLAUDE.md's "hand-curated header" rule (§12).
+The generator is a separate Nim program that imports the spec tables
+(spike S3, doc 19). It writes the Nim export module as well as the
+header. Both are committed and drift-gated, so nimalyzer, nph and review
+see the code that is compiled; a macro was rejected because nimalyzer
+cannot see its expansion. genny's C backend is consulted as a reference
+only. This reverses CLAUDE.md's "hand-curated header" rule (§12).
 
 ### 7.4 Binary and packaging (D27, D41, D42)
 
@@ -807,7 +974,12 @@ error quality. This reverses CLAUDE.md's "hand-curated header" rule (§12).
 Each product ships:
 - a shared library
 - a static archive (D41)
-- a `.pc` file
+- a `.pc` file. The driver product's lists `libcurl >= 7.87.0` under
+  `Requires.private`, the conventional form for a dependency the consumer
+  does not include. With pkgconf 1.8.1 that floor is enforced by
+  `--exists`, `--cflags` and `--static --libs`, but not by a dynamic
+  `--libs`; the driver's runtime version check (§5) covers that case
+  (doc 19 S2a)
 - a CMake target (`jmap_client::jmap_client`, `jmap_client::core`)
 
 While pre-1.0 the SONAME carries major.minor; from 1.0 it carries major
@@ -815,18 +987,40 @@ only.
 
 **Symbol hygiene.**
 - `--nimMainPrefix` renames the runtime entry point.
-- A linker version script exports only `jmap_*`, versioned as `JMAP_0.2`,
-  and makes everything else local. A new version node is added per minor
-  release.
+- The shared library is linked from the same localised object as the
+  archive, so the version script (`JMAP_0.2`) only assigns the version
+  node; it is not what hides the internals. Internal C names never start
+  with `jmap_`, so a mistake fails the allowlist gate rather than
+  shipping. The H18 inventory generates the allowlist. A new version node
+  is added per minor release.
+- The allowlist gate on the shared library expects GNU ld's version-node
+  symbol `JMAP_0.2` (type `A`) beside the exports.
 - `-d:noSignalHandler`.
-- No code path writes to stderr.
+- `--stackTrace:off` in release builds (§6.6).
+- No code path in a release build writes to stderr or calls `exit()`. The
+  Nim runtime's remaining call sites are each dominated by `outOfMemHook`
+  or `unhandledExceptionHook`, which jmap installs before `NimMain` and
+  which never return. A debug build's call-depth limit is the one known
+  exception (§6.6).
 - No `dlopen`: libcurl is a normal `DT_NEEDED`, and BearSSL is compiled in.
 
 **Static archive (D41).** Each archive holds one pre-linked relocatable
 object (`ld -r`), with every non-`jmap_*` symbol made local (`objcopy`). A
 gate links it beside another static Nim library and runs the hygiene
-ctests. Spike S8 proves the recipe, covering thread-local storage and the
-lazy initialiser.
+ctests. Spike S8 proved the recipe (doc 19 S8), covering thread-local
+storage and the lazy initialiser. Every object in the archive is compiled
+with `-fPIC`, BearSSL's C included. Without it a consumer's shared object
+links silently and then fails to `dlopen` (static TLS). The archive's
+only dependencies are libc and, on aarch64 with GCC, libgcc's outline
+atomics, which the compiler driver links by default. With `RTLD_GLOBAL`,
+two plugins that each embed the archive share one set of `jmap_*`
+exports by ordinary ELF interposition; the header says so.
+
+There is no static archive for MSVC. Its linker has no relocatable output
+and COFF has no post-compile localisation, so an MSVC static library
+would keep every Nim runtime symbol global and collide beside another Nim
+library (*inferred*). Windows MSVC consumers get the DLL only; a
+MinGW-w64 archive is revisited with the multi-target work.
 
 **Install layout.** A `just install` recipe (with prefix and DESTDIR)
 installs:
@@ -910,13 +1104,20 @@ renaming to accommodate it (P20, P23).
    `NimDestroyGlobals`.
 3. **`nim-json-serialization` v0.5.0** (throwaway probe, 2026-11-30, under
    the project's own config).
-   - **Purity:** a pure, non-raising `func` wraps its decoder.
+   - **Purity:** a pure, non-raising `func` wraps its decoder. The
+     wrapper binds the decoded value with `let` before `ok(…)`, never
+     `ok(decode(…))`: Nim 2.2.14's ARC leaks a raising call's in-place
+     `result` (Nim #26094; doc 19 S6).
    - **Validation:** custom decode hooks validate typed values.
    - **Limits:** string-length and array-size limits are enforced.
    - **Surrogates and NUL:** escaped lone surrogates are rejected; an
      escaped U+0000 is decoded and preserved.
    - **Raw invalid UTF-8 is accepted,** so we validate it ourselves.
-   - **Unknown fields** are rejected by default, so we enable them.
+   - **Unknown fields** are rejected by default, so we enable them. The
+     library's default reader flags also accept non-RFC 8259 input
+     (comments, trailing commas); the decoder passes
+     `{allowUnknownFields}` explicitly, never `defaultJsonReaderFlags`
+     (doc 19 S7).
    - **Raw-slice capture works** for deferred invocation decoding.
    - **The compiler battery:** its code fails our `Uninit` warning-as-error,
      which is why it is forked (D37). The fork-set spike is S7.
@@ -933,13 +1134,66 @@ renaming to accommodate it (P20, P23).
      JSONTestSuite.
 4. **libcurl 8.14.1** (the system build) references `SSLKEYLOGFILE`,
    `CURL_SSL_BACKEND` and the proxy variables, and reports thread-safe
-   global initialisation.
+   global initialisation. It reads `SSLKEYLOGFILE` in `curl_global_init`;
+   `CURL_SSL_BACKEND` is read only by builds with several TLS backends,
+   and the Debian single-backend build never reads it (doc 19 S2b).
 5. **`std/json`** rejects nesting deeper than 1000 levels cleanly. That is
    moot once decoding moves off it.
-6. **nim-bearssl** (Status) is actively released (v0.2.7, March 2026) and
-   exposes P-256 ECDH, HKDF, AES-GCM and HMAC-DRBG. BearSSL itself is TLS
-   1.2-only and labelled 0.6 beta, which doesn't matter for primitives-only
-   use.
+6. **nim-bearssl** (Status) is actively released (v0.3.1, 2026-10-22;
+   requires Nim ≥ 2.2.12 and brings `unittest2` into the lock) and exposes
+   P-256 ECDH, HKDF, AES-GCM and HMAC-DRBG. It compiles clean under the
+   battery with no fork, and its primitives reproduce every RFC 8291
+   Appendix A intermediate (doc 19 S4). BearSSL itself is TLS 1.2-only and
+   labelled 0.6 beta, which doesn't matter for primitives-only use.
+7. **Phase 0** (doc 19, 2026-11-30, Linux aarch64, Nim 2.2.14 under the
+   project's battery). Each fact is measured unless doc 19 marks it
+   *inferred*.
+   - **Allocator redirect** ([S1a](19-Phase-0-Spike-Results.md#s1a-allocator-redirect)):
+     a forced-include redirect routes every Nim runtime allocation through
+     the hooks; libcurl's follow only when jmap's `curl_global_init_mem`
+     is the process's first.
+   - **Fatal paths** ([S1b](19-Phase-0-Spike-Results.md#s1b-fatal-paths-and-signals)):
+     `outOfMemHook` and `unhandledExceptionHook`, installed before
+     `NimMain`, catch out-of-memory and Defects on any thread; signals
+     reach the host's handlers. With `--stackTrace:on`, the call-depth
+     limit (2,000) writes to stderr and calls `exit(1)`, bypassing both
+     hooks; `--stackTrace:off` removes it, and `-d:nimCallDepthLimit`
+     cannot (the counter is `int16` and wraps).
+   - **Deadlines and cancellation** ([S2a](19-Phase-0-Spike-Results.md#s2a-deadlines-and-cancellation)):
+     `CURLOPT_TIMEOUT_MS` with `CURLOPT_QUICK_EXIT` bounds the whole
+     exchange, DNS included (overshoot about 4 ms). Cancellation
+     through the easy interface's progress callback has p99 952–1,005 ms;
+     a multi loop polling every 50 ms has p99 52–58 ms.
+   - **Streams and environment** ([S2b](19-Phase-0-Spike-Results.md#s2b-streams-and-environment)):
+     a 256 MiB streamed upload and download add at most 2,276 KiB of
+     peak RSS.
+     `CURLOPT_NOPROXY ""` is needed to ignore the host's `NO_PROXY`;
+     `SSLKEYLOGFILE` and OpenSSL's configuration stay process-wide.
+   - **Generator** ([S3](19-Phase-0-Spike-Results.md#s3-generator-architecture)):
+     a macro and a separate program both build 900 specs and produce the
+     same header; nimalyzer misses a defect injected into the macro's
+     expansion and reports it in the program's output.
+   - **RFC 8291 on BearSSL** ([S4](19-Phase-0-Spike-Results.md#s4-rfc-8291-on-bearssl)):
+     see fact 6. `nimble lock` pins the BearSSL submodule only through
+     nim-bearssl's gitlink, not its checksum.
+   - **Live push** ([S5](19-Phase-0-Spike-Results.md#s5-live-push-delivery)):
+     only James delivers end to end, after its SSRF guard is disabled and
+     the test CA trusted; Stalwart v0.15.5 cannot trust a private CA;
+     Cyrus 3.12.2 has no PushSubscription.
+   - **Fuzzing** ([S6](19-Phase-0-Spike-Results.md#s6-libfuzzer-over-nim)):
+     libFuzzer over Nim-generated C finds a planted bug in under 0.5 s.
+     Nim 2.2.14's ARC leaks (#26094, #25919) make a leak-detecting gate
+     fail, and faststreams computes `NULL + 0` on empty input.
+   - **Fork set** ([S7](19-Phase-0-Spike-Results.md#s7-json-serialization-forks)):
+     json-serialization and serialization need one `Uninit` commit each;
+     faststreams, stew and results compile clean. Decode hooks cannot be
+     `func`, and `Opt[T]` cannot tell absent from `null`.
+   - **Static archive** ([S8](19-Phase-0-Spike-Results.md#s8-static-archive)):
+     `ld -r` plus `objcopy --keep-global-symbols` localises every
+     non-`jmap_*` symbol, thread-local storage and the lazy initialiser
+     included; `-fPIC` is mandatory; the shared library links from the
+     same localised object. A version script's `jmap_*` glob also exports
+     internal `jmap__*` names.
 
 ## 9. Verification and proof (D19, D32)
 
@@ -948,12 +1202,12 @@ Every phase adds its own tests; the proof phase completes the set.
 | Instrument | What it proves |
 |---|---|
 | Canned C compliance suite (`ctests/`) under ASan+UBSan, zero suppressions | Contract behaviour of every function from C, for both products |
-| Process-hygiene ctests | Signal dispositions identical before and after first use; nothing written to stderr; loads beside a second Nim library (shared and static); no exported or global symbol outside the allowlist; `abort()` and the fatal callback on a forced fatal path |
+| Process-hygiene ctests | Signal dispositions identical before and after first use; nothing written to stderr and no `exit()`, deep recursion included, in release builds (debug builds run every check except the call-depth path, §6.6); loads beside a second Nim library (shared and static); no exported or global symbol outside the allowlist; `abort()` and the fatal callback on a forced fatal path |
 | Budget ctests | Lying `Content-Length`, unbounded chunked bodies, deep nesting, giant strings, huge lists and allocation amplification (empty-object floods) all yield `JMAP_E_LIMIT`, with peak heap under the configured memory budget |
 | Partial-failure ctests | One malformed entity in a list yields an item-level failure, with every other entity delivered |
 | ThreadSanitizer ctest | Concurrent reads of one immutable session from several threads |
-| Fuzzing (libFuzzer; clang added to the devcontainer) | One fuzz target each: session, response envelope, every method result, problem details, EventSource stream, push payload decode and decrypt, URL template expansion. Seeded from `tests/testdata/captured/` |
-| Live conformance | Every method and endpoint against Stalwart, James and Cyrus, with deviations recorded rather than hidden. PushSubscription delivery needs an HTTPS receiver reachable from the server containers (spike S5) |
+| Fuzzing (libFuzzer; Debian clang 19.1.7 with `libclang-rt-19-dev` and `llvm-19`, the latter for `llvm-ar` and `llvm-symbolizer`) | One fuzz target each: session, response envelope, every method result, problem details, EventSource stream, push payload decode and decrypt, URL template expansion. Seeded from `tests/testdata/captured/`. UBSan fails closed (`-fno-sanitize-recover=undefined`). Until the compiler carries the fixes for Nim #26094 and #25919, the gate is crash-only: leak detection is off (`-detect_leaks=0` and `ASAN_OPTIONS=detect_leaks=0`, because the flag alone leaves ASan's exit-time leak check on), with a high RSS limit and short runs. Restoring leak detection on a Nim release that carries both fixes is a tracked item (doc 19 S6) |
+| Live conformance | Every method and endpoint against Stalwart, James and Cyrus, with deviations recorded rather than hidden. PushSubscription delivery is tested against a `push-receiver` compose service (HTTPS, compose profile `push`) and a James image overlay that trusts the test CA and sets `webpush.prevent.server.side.request.forgery=false`, in the throwaway test container only. The push suite runs locally (`just test-integration` with the profile), not in CI, and is built in a later phase. Stalwart v0.15.5 cannot deliver here (it refuses `http://` push URLs and trusts no private CA), so its delivery is recorded as untestable and its create, `/get`, `expires` and key acceptance are tested instead (doc 19 S5) |
 | Header compile matrix | C99, C11, C17, C23 and C++11, C++17, C++20, under `-pedantic -Werror`, for both products' config headers |
 | ABI gates | The symbol allowlist (shared and static); a libabigail `abidiff` against the previous tag (libabigail added to the devcontainer); H18–H20 against the generated header, plus a compile-only 32-bit H20 run; H21 version agreement |
 | C bench (`examples/jmap-c-cli`, rewritten) | Every function used at least once; its friction recorded as findings |
@@ -984,16 +1238,16 @@ Each phase:
 
 ## 11. Spikes (phase 0)
 
-| Spike | Question | Blocks |
-|---|---|---|
-| S1 | How do we route every Nim runtime allocation through caller hooks under `-d:useMalloc` (forced-include redirect, runtime patch, or another mechanism)? Can libcurl's allocations be routed the same way when jmap initialises libcurl first? | The allocator hook (D9) |
-| S2 | libcurl from Nim: cancellation latency through the progress callback, total deadlines including DNS, streaming read/write callbacks, `CURLOPT_NOSIGNAL`, and the full list of per-handle options that isolate libcurl from the environment | The driver (D10, D20, D36) |
-| S3 | Generator architecture: a Nim macro versus a separate generator program over the spec tables, judged on nimalyzer compliance, compile time and diagnostics | Phase 4 |
-| S4 | RFC 8291 decryption with nim-bearssl against the RFC's test vectors. Does nim-bearssl, as a pinned nimble dependency, compile cleanly under the battery? Does `nimble lock` capture its BearSSL submodule? | Push crypto (D4, D34) |
-| S5 | A live PushSubscription test: an HTTPS receiver reachable from the server containers, and which servers implement §7.2 and RFC 8291 encryption | Push conformance |
-| S6 | libFuzzer over Nim-generated C, with clang in the devcontainer and `-fsanitize=fuzzer-no-link` on the Nim objects | The fuzz gate |
-| S7 | The fork set for `nim-json-serialization` and its transitive dependencies under the full battery: which packages need patches, what the minimal upstreamable patches are, and how the vendored `nim-results` shadows upstream `results` inside `nimble.lock` | Phase 2 (D37) |
-| S8 | Static archive recipe: `ld -r` plus symbol localisation over Nim objects, with thread-local storage, the lazy initialiser and the BearSSL sources; linking beside another static Nim library | D41 |
+| Spike | Question | Blocks | Result (doc 19) |
+|---|---|---|---|
+| S1 | How do we route every Nim runtime allocation through caller hooks under `-d:useMalloc` (forced-include redirect, runtime patch, or another mechanism)? Can libcurl's allocations be routed the same way when jmap initialises libcurl first? | The allocator hook (D9) | Yes, by a forced-include redirect; libcurl's allocations follow only when jmap initialises libcurl first ([S1a](19-Phase-0-Spike-Results.md#s1a-allocator-redirect)). Both fatal hooks work; the debug call-depth exit does not reach them ([S1b](19-Phase-0-Spike-Results.md#s1b-fatal-paths-and-signals)) |
+| S2 | libcurl from Nim: cancellation latency through the progress callback, total deadlines including DNS, streaming read/write callbacks, `CURLOPT_NOSIGNAL`, and the full list of per-handle options that isolate libcurl from the environment | The driver (D10, D20, D36) | Deadlines yes, with `CURLOPT_QUICK_EXIT`; the progress callback is too slow, a multi loop meets the bound ([S2a](19-Phase-0-Spike-Results.md#s2a-deadlines-and-cancellation)). Streaming yes; isolation needs `CURLOPT_NOPROXY ""` ([S2b](19-Phase-0-Spike-Results.md#s2b-streams-and-environment)) |
+| S3 | Generator architecture: a Nim macro versus a separate generator program over the spec tables, judged on nimalyzer compliance, compile time and diagnostics | Phase 4 | A separate generator program ([S3](19-Phase-0-Spike-Results.md#s3-generator-architecture)) |
+| S4 | RFC 8291 decryption with nim-bearssl against the RFC's test vectors. Does nim-bearssl, as a pinned nimble dependency, compile cleanly under the battery? Does `nimble lock` capture its BearSSL submodule? | Push crypto (D4, D34) | Yes, yes, partly: v0.3.1, no fork; the submodule is pinned by its gitlink only ([S4](19-Phase-0-Spike-Results.md#s4-rfc-8291-on-bearssl)) |
+| S5 | A live PushSubscription test: an HTTPS receiver reachable from the server containers, and which servers implement §7.2 and RFC 8291 encryption | Push conformance | James only, after test-only changes; Stalwart cannot trust a private CA; Cyrus has none ([S5](19-Phase-0-Spike-Results.md#s5-live-push-delivery)) |
+| S6 | libFuzzer over Nim-generated C, with clang in the devcontainer and `-fsanitize=fuzzer-no-link` on the Nim objects | The fuzz gate | Works; leak detection cannot pass on Nim 2.2.14 ([S6](19-Phase-0-Spike-Results.md#s6-libfuzzer-over-nim)) |
+| S7 | The fork set for `nim-json-serialization` and its transitive dependencies under the full battery: which packages need patches, what the minimal upstreamable patches are, and how the vendored `nim-results` shadows upstream `results` inside `nimble.lock` | Phase 2 (D37) | Two one-commit forks; shadowing works only by `config.nims` order ([S7](19-Phase-0-Spike-Results.md#s7-json-serialization-forks)) |
+| S8 | Static archive recipe: `ld -r` plus symbol localisation over Nim objects, with thread-local storage, the lazy initialiser and the BearSSL sources; linking beside another static Nim library | D41 | Yes: `ld -r` plus `objcopy --keep-global-symbols`, `-fPIC` mandatory ([S8](19-Phase-0-Spike-Results.md#s8-static-archive)) |
 
 ## 12. Principle and policy amendments
 
@@ -1018,7 +1272,13 @@ These are recorded as dated amendments in the documents named, following doc
   authoritative until then.
 - **CLAUDE.md:**
   - the header is generated, not hand-curated
-  - the dependency list is as in §5, with the fork-pin policy (D34, D37)
+  - the dependency list is as in §5, with the fork-pin policy (D34, D37):
+    `nim-results` becomes a locked fork and `vendor/` is dropped, so
+    "Dependencies" changes when phase 1 or 2 carries that out
+  - proposed: the func-only rule for L1–L3 gains the L2 decode-hook
+    exception of §5 (hooks are `proc` under `{.push raises: [].}` in
+    dedicated hook modules, reached only through a pure wrapper).
+    CLAUDE.md is not changed in phase 0
   - the C ABI section is rewritten for two products and the static archive
   - the snapshot-lock table gains the allowlist and H21
 - **`docs/TODO/l5-c-abi-deferred-items.md`.** Mark the items this design
@@ -1066,16 +1326,27 @@ These are settled within the constraints above, in the phase plans:
 - **Size.** This rebuilds L2's decode half, L4 and L5, and grows the C
   surface roughly five- to ninefold. Phasing keeps every merge reviewable,
   and the generator keeps the surface consistent.
-- **Forks.** `nim-json-serialization`, and possibly some of its dependencies,
-  are carried as forks until the owner upstreams the fixes. Each fork pin is
-  a single commit, and the patches are kept minimal and upstreamable (S7).
-- **Allocator hooks.** If S1 finds no robust way to redirect the Nim
-  runtime's allocations, D9 falls back to its second option: budgets, the
-  fatal callback and `abort()`, without hooks. The owner is consulted before
-  that fallback is taken.
+- **Forks.** `nim-json-serialization` and `nim-serialization` (confirmed,
+  doc 19 S7), `nim-faststreams` (created in phase 2, for the UBSan fix of
+  §9) and `nim-results` (§5) are carried as forks until the owner
+  upstreams the fixes. Each fork pin is a single commit, and the patches
+  are kept minimal and upstreamable. Upstream's own in-tree suppressions
+  (`{.noSideEffect.}:` blocks, `warning[…]: off` pushes) are left in the
+  forks, which patch only what the battery trips; so suppressions exist
+  in the dependency closure, out of the battery's reach.
+- **Allocator hooks.** S1 found a robust mechanism (the forced-include
+  redirect; doc 19 S1a), so D9's fallback is not taken.
 - **Push conformance.** Server support for PushSubscription and RFC 8291
   varies. Servers without support are recorded as deviations, and the
-  decryption path is proven by the RFC vectors regardless.
+  decryption path is proven by the RFC vectors regardless. Stalwart's
+  delivery is recorded as untestable in this environment (§9).
+- **Debug-build exit path.** Debug builds keep Nim's stack traces, so a
+  call depth of 2,000 still writes to stderr and calls `exit(1)` there
+  (§2.3, §6.6).
+- **Fuzzing without leak detection.** Until the compiler carries the
+  fixes for Nim #26094 and #25919, the fuzz gate cannot see leaks (§9).
+- **Warnings off in compiled-in C.** jmap's own C and BearSSL's C build
+  with `-w` (§5).
 - **`_t` suffix.** POSIX reserves it. Accepted for collision-free naming
   (D17).
 - **libcurl process-wide behaviour.** Documented, not prevented, in the
