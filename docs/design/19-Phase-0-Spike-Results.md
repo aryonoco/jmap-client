@@ -945,10 +945,15 @@ of at most 2,276 KiB (threshold 8 MiB). A write callback that returns
 core's own byte budget can be enforced in the callback, at most one
 callback's worth (16 KiB at most) over the budget.
 `CURLOPT_MAXFILESIZE_LARGE` also stops a chunked body mid-stream with 63,
-but only from libcurl 8.4.0. `CURLOPT_NOSIGNAL=1`: with SIGPIPE at
-`SIG_DFL`, a peer that resets mid-upload costs a transfer error (52 over
-HTTP, 55 or 56 over HTTPS), never the process, and no signal disposition
-changes across `curl_global_init` and every transfer. Redirects: with
+but only from libcurl 8.4.0. SIGPIPE: with SIGPIPE at `SIG_DFL`, a peer
+that resets mid-upload costs a transfer error (52 over HTTP, 55 or 56
+over HTTPS), never the process, whatever `CURLOPT_NOSIGNAL` says: this
+build sends with `MSG_NOSIGNAL` either way. What `NOSIGNAL=1` buys is the
+disposition table: with `NOSIGNAL=0` libcurl sets SIGPIPE to `SIG_IGN`
+for the length of each transfer and restores it afterwards; with
+`NOSIGNAL=1` no `sigaction` entry and no calling-thread mask changes
+across `curl_global_init`, every transfer, or mid-transfer. Redirects:
+with
 `FOLLOWLOCATION=0` libcurl hands back the 302 and its target. Environment:
 the brief's candidate option set is not enough. libcurl still reads
 `no_proxy`/`NO_PROXY` on every transfer, and `NO_PROXY` overrides even an
@@ -990,12 +995,14 @@ earlier two (with fewer extra rows) agree within the ranges given.
 | `chunked_cap`, libcurl's cap (`/chunked-forever`, 1 KiB chunks every 10 ms, `MAXFILESIZE_LARGE=1048576`) | rc 7 | rc **63** (`FILESIZE_EXCEEDED`) mid-stream; exactly 1,048,576 B delivered; 11.4 s |
 | `chunked_cap`, the core's budget path (no libcurl cap; counting callback, budget 1,048,576) | FAIL: rc 7 | PASS: rc 23; 1,049,600 B delivered = budget + one 1,024 B call |
 | control: raw `write()` (no `MSG_NOSIGNAL`) of an 8 MiB POST to `/close-early`, SIGPIPE `SIG_DFL` (extra, child process) | exit 2 (no server) | killed by SIGPIPE (shell status 141): the endpoint does provoke it |
-| `no_sigpipe` (http): POST 8 MiB to `/close-early`, `NOSIGNAL=1`, 10 runs | FAIL: rc 7 | PASS: survived; rc **52** (`GOT_NOTHING`) every run |
+| `no_sigpipe` (http): POST 8 MiB to `/close-early`, `NOSIGNAL=1`, 10 runs | FAIL: rc 7 | PASS: survived; rc **52** (`GOT_NOTHING`) every run, so no send ever failed: this row does not exercise EPIPE |
 | `no_sigpipe` (https), 10 runs | FAIL: rc 7 | PASS: survived; rc **55** (`SEND_ERROR`) or **56** (`RECV_ERROR`), by timing |
+| control: the same POST with `NOSIGNAL=0` and with `NOSIGNAL=1`, HTTP and HTTPS, 10 runs each, in child processes (extra, fix round 1) | | all four children exit 0, never killed: HTTP rc 52; HTTPS rc 55 or 56, under both settings. SIGPIPE's handler read from inside the read callback: **`SIG_IGN` with `NOSIGNAL=0`**, `SIG_DFL` with `NOSIGNAL=1`; `SIG_DFL` again after the transfer in both |
+| control: `strace -f -e trace=sendto,sendmsg,write`, one HTTPS run per setting (extra, fix round 1) | | every `sendto` carries `MSG_NOSIGNAL` under both settings; one fails `EPIPE` in each run, and no SIGPIPE is delivered |
 | `redirect_not_followed` (`/redirect?to=https://localhost:18443/sink`, `FOLLOWLOCATION=0`) | FAIL: rc 7 | PASS: rc 0, HTTP 302, `CURLINFO_REDIRECT_URL` = the target |
 | … `file:///etc/hostname` with `PROTOCOLS_STR "https,http"` | PASS: rc 1 | PASS: rc 1 (`UNSUPPORTED_PROTOCOL`) |
 | control: `file:///etc/hostname` without `PROTOCOLS_STR` (extra) | rc 0, 12 B | rc 0, 12 B read |
-| `signal_dispositions_unchanged` (handler, flags and mask by `sigismember`, signals 1–64; before `curl_global_init`, after it, after every transfer above, and from inside the HTTP download's write callback at 64 MiB) | FAIL: no mid-transfer snapshot | PASS: no difference in any snapshot |
+| `signal_dispositions_unchanged` (the process-wide `sigaction` table: handler, flags and mask by `sigismember`, signals 1–64; plus the calling thread's `pthread_sigmask`; before `curl_global_init`, after it, after every transfer above, and from inside the HTTP and the HTTPS download's write callback at 64 MiB) | FAIL: no mid-transfer snapshot | PASS: no difference in any snapshot (the calling-thread mask and the HTTPS mid-transfer snapshot were added in fix round 1) |
 | `environment_isolation` (final option set; see below) | FAIL: no getenv log (shim missing) | PASS: two GETs of `/big?mib=1` succeed, 1,048,576 B each; proxy trap counted **0**; 0 getenv calls per handle or per transfer |
 
 `environment_isolation` runs the probe as a child through `env -i`, so
@@ -1093,7 +1100,7 @@ owns; every row stays set even when the config leaves it at its default.
 | `CURLOPT_SSL_VERIFYPEER`, `CURLOPT_SSL_VERIFYHOST` | 1, 2 | Always verified (§6.8) |
 | `CURLOPT_SSLVERSION` | `CURL_SSLVERSION_TLSv1_2` (6) or the config's minimum | |
 | `CURLOPT_USERAGENT` | the config's, or jmap's | |
-| `CURLOPT_NOSIGNAL` | 1 | No SIGPIPE, no `alarm()` |
+| `CURLOPT_NOSIGNAL` | 1 | libcurl leaves SIGPIPE's disposition alone (with 0 it is `SIG_IGN` during each transfer); no `alarm()` |
 | `CURLOPT_COOKIEFILE`, `CURLOPT_HSTS`, `CURLOPT_ALTSVC` | never set | No cookie, HSTS or Alt-Svc files |
 
 `CURLOPT_REDIR_PROTOCOLS_STR` is moot with `FOLLOWLOCATION=0`. Minimum
@@ -1239,9 +1246,20 @@ return code, handler address, `sa_flags` and `sigismember` over 1–64 of
   libcurl's own dependencies read when they are loaded, which varies by
   distribution." "`CURL_SSL_BACKEND` (verified)" is wrong for the
   measured build: it is never read there.
-- §6.8 "No SIGPIPE": confirmed with SIGPIPE at `SIG_DFL` over HTTP and
-  HTTPS, and G4's "signal dispositions" holds for the driver product: no
-  disposition changes, even mid-transfer.
+- §6.8 "No SIGPIPE" (`CURLOPT_NOSIGNAL`): the outcome holds (no SIGPIPE
+  was delivered over HTTPS with SIGPIPE at `SIG_DFL`), but the measured
+  reason is libcurl's `MSG_NOSIGNAL`, used under both settings, not
+  `NOSIGNAL`. `NOSIGNAL=1` is still needed: with `NOSIGNAL=0` libcurl
+  sets SIGPIPE to `SIG_IGN` process-wide during every transfer, which G4
+  forbids. Proposed wording: "The driver sets `CURLOPT_NOSIGNAL`, so
+  libcurl never touches signal dispositions; on Linux libcurl sends with
+  `MSG_NOSIGNAL`." Platforms without `MSG_NOSIGNAL` (macOS uses
+  `SO_NOSIGPIPE`; inferred, not run) need their own check.
+- G4 "signal dispositions", driver product: holds for the process-wide
+  `sigaction` table and the calling thread's mask, measured before and
+  after init, after transfers and mid-transfer (HTTP and HTTPS), with
+  `NOSIGNAL=1`. The masks of libcurl's resolver threads were not
+  measured (Open items).
 - §6.8 "Redirects": confirmed. `FOLLOWLOCATION=0` returns the 3xx with
   `CURLINFO_REDIRECT_URL`; `PROTOCOLS_STR` stops non-HTTP schemes.
 - §6.6 budgets ("Exceeding any budget is `JMAP_E_LIMIT`"): holds for
@@ -1269,6 +1287,11 @@ return code, handler address, `sa_flags` and `sigismember` over 1–64 of
   least list the files; the variables would need a glibc-level trace.
 - HTTP `/close-early` surfaced as 52, not 55 or 56: the driver's
   transport-error mapping must treat 52, 55 and 56 alike.
+- Signal masks of threads libcurl creates (the threaded resolver) were
+  not measured. S2a's `other_thread` rows rely on their inheriting the
+  driver thread's mask, and behaved accordingly. Whether libcurl changes
+  the mask inside them needs a probe that reads
+  `/proc/self/task/*/status` (`SigBlk`) during a stalled lookup.
 
 ## S3. Generator architecture
 
