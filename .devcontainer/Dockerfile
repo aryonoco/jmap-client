@@ -2,11 +2,19 @@ FROM mcr.microsoft.com/devcontainers/base:2-trixie
 
 # Stable apt cache layer — rarely-changing packages form a cached layer
 # libmagic1 is for reuse: python-magic cannot detect file encodings without it.
+# clang-19 and libclang-rt-19-dev carry libFuzzer and the sanitiser runtimes
+# for fuzzing the Nim-generated C; llvm-19 provides llvm-symbolizer, without
+# which crash reports name no functions, and llvm-ar, which Nim's clang
+# profile calls by that bare name to build a static library.
+# libcurl4-openssl-dev and pkgconf are the driver's libcurl headers and the
+# pkg-config it is found through; the base image happens to carry them, but
+# nothing pins that, so they are listed here.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        build-essential gcc fzf fd-find jq curl wget xz-utils tree libssl-dev \
        ripgrep bat shellcheck shfmt git-delta python3 sd \
-       eza du-dust hyperfine tokei bubblewrap socat ccache libmagic1 \
+       eza du-dust hyperfine tokei bubblewrap socat ccache libmagic1 strace \
+       clang-19 libclang-rt-19-dev llvm-19 libcurl4-openssl-dev pkgconf \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
