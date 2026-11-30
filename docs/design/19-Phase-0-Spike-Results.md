@@ -748,6 +748,38 @@ Call-site checking by `typecheck-gcc.h` needs the driver module to carry
 `{.localPassC: "-O2 -Wsystem-headers -Werror=attribute-warning".}` (not
 probed as a gate; the warning itself was observed).
 
+Minimum libcurl: **7.87.0**. Only 8.14.1 was measured. The floor is the
+latest "introduced" version among what the recipe uses, from curl's
+`docs/libcurl/symbols-in-versions` at tag `curl-8_14_1` and, for the two
+functions, the "Availability" line of their manual pages:
+
+| Used | Added in |
+|---|---|
+| `CURLOPT_QUICK_EXIT` | 7.87.0 (sets the floor) |
+| `CURLVERSION_ELEVENTH` (the probe's `curl_version_info` age) | 7.87.0 |
+| `CURLOPT_PROTOCOLS_STR`, `CURLOPT_REDIR_PROTOCOLS_STR` (in the binding) | 7.85.0 |
+| `CURL_VERSION_THREADSAFE` | 7.84.0 |
+| `curl_multi_wakeup` (only if adopted; `CURLM_WAKEUP_FAILURE` likewise) | 7.68.0 |
+| `curl_multi_poll` | 7.66.0 |
+| `CURLOPT_XFERINFOFUNCTION`, `CURLOPT_XFERINFODATA` | 7.32.0 |
+| `CURLOPT_TIMEOUT_MS`, `CURLOPT_CONNECTTIMEOUT_MS` | 7.16.2 |
+| `CURLOPT_NOSIGNAL` | 7.10 |
+
+An older libcurl does not fail to link: `curl_easy_setopt` returns
+`CURLE_UNKNOWN_OPTION` (48) for `CURLOPT_QUICK_EXIT`, and the deadline
+then silently overshoots on a stalled lookup. So the driver checks the
+version once, when the driver is created, and checks every `setopt`
+return instead of discarding it:
+
+```nim
+let v = curl_version_info(cint(0))  # CURLVERSION_FIRST: every release fills version_num
+if v.isNil or v.version_num < 0x075700'u32:   # 7.87.0
+  return err(driverUnsupportedLibcurl)
+```
+
+S2b's environment options may raise the floor; the phase must take the
+maximum over both lists.
+
 Per-handle options for deadlines and cancellation (S2b adds the
 environment list):
 
@@ -814,6 +846,14 @@ stall_dns.c -ldl`.
   handle holds the keep-alive cache."
 - §6.8 "No SIGPIPE" (`CURLOPT_NOSIGNAL`): confirmed; the threaded resolver
   makes it free for DNS timeouts.
+- §5 "Dependencies after the uplift" ("libcurl: from the system, linked
+  normally, in the driver product only") states no version. Proposed:
+  "libcurl 7.87.0 or later (`CURLOPT_QUICK_EXIT`), checked with
+  `curl_version_info` when a driver is created, which fails with a typed
+  error below it." The same floor belongs in the pkg-config and CMake
+  requirements (D27, F4: `Requires.private: libcurl >= 7.87.0`) so a
+  packager sees it at build time, not first use. Raise it if S2b adds a
+  newer option.
 
 **Open items.**
 - `curl_multi_wakeup` from the token. It cuts the latency from 50 ms to
@@ -828,6 +868,12 @@ stall_dns.c -ldl`.
   decides what jmap's teardown does about it (S1a already found that jmap
   may not be the process's only libcurl user), and the header should
   document it. It also inherits the driver thread's signal mask.
+- The floor is taken from curl's documentation, not measured: only
+  8.14.1 ran. In particular, `QUICK_EXIT` detaching a live resolver
+  thread was read in 8.14.1's `asyn-thrdd.c`; the oldest supported
+  release's resolver code (`asyn-thread.c` before the rename) should be
+  checked or run once (the same `deadline_covers_dns` row) before the
+  floor is final.
 - Only the threaded resolver was measured. A c-ares build (other
   distributions, Windows or macOS packaging) needs the same three DNS rows
   rerun. A TLS handshake stall was not measured separately: the multi loop
