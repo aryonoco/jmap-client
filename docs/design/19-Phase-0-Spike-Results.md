@@ -2056,3 +2056,255 @@ proc readValue*(r: var JsonReader, v: var UnsignedInt)
   were opened.
 
 ## S8. Static archive
+
+**Question.** Static archive recipe: `ld -r` plus symbol localisation over
+Nim objects, with thread-local storage, the lazy initialiser and the
+BearSSL sources; linking beside another static Nim library.
+
+**Answer.** Yes, with recipe R1: build with `--app:staticlib
+--nimMainPrefix:jmap -fPIC` and S1's redirect, prelink the whole archive
+with `ld -r`, localise every symbol but the allowlist with `objcopy
+--keep-global-symbols`, and re-archive the one object. The archive then
+defines exactly the four allowlisted symbols. It links beside a plain Nim
+static library in both orders, inside a `dlopen`ed plugin, and into a
+fully static executable, with no linker warning. Under a 64-thread race
+the lazy initialiser runs once, `{.threadvar.}` is per thread (in the
+plugin too), and BearSSL's SHA-256 inside the archive gives the FIPS
+180-2 answer. The shared library built from the same localised object
+carries SONAME `libjmap_client_core.so.0.2` and exports only the four
+symbols at `JMAP_0.2`. Two things are not optional. `-fPIC` is required
+even for the archive: without it the plugin links with no diagnostic,
+then `dlopen` fails. And the shared library must be built from the
+localised object, because the version script's `jmap_*` glob also
+matches internal `jmap__*` names. The plain `--app:staticlib` archive
+fails as predicted (F1 in static form): 186 extra global symbols and 31
+to 37 multiple definitions beside the other Nim library.
+
+**Evidence.** Linux aarch64; Nim 2.2.14 under the repository
+`config.nims` battery (`--mm:arc --threads:on --panics:on`; measured: the
+build log lists `/workspaces/jmap-client/config.nims` among the used
+config files, with no warning); gcc 14.2.0 (Debian 14.2.0-19); GNU
+binutils 2.44 (`ld`, `objcopy`, `ar`, `nm`, `readelf`); glibc 2.41;
+nim-bearssl v0.3.1 through S4's `nimble.paths`. The core imports only
+`bearssl/abi/bearssl_hash`. The C programs are built with `gcc -std=c11
+-Wall -Wextra -Werror -g`. Each consumer check runs in a fresh process, so
+every one starts with an uninitialised runtime. RED: `bash build.sh
+plain`. GREEN: `bash build.sh r1` (debug) and `NIMFLAGS=-d:release bash
+build.sh r1`. Mutants: `NIMFLAGS=-d:<mutant> bash build.sh r1`. Every row
+is measured unless marked *inferred*.
+
+| Test | Plain `--app:staticlib` (RED) | R1, debug and `-d:release` (identical) |
+|---|---|---|
+| `archive_exports_only_allowlist` (`nm -g --defined-only` on the archive, diffed against `allowlist.txt`) | FAIL: 186 extra, among them `NimMain`, `NimMainInner`, `PreMain`, `NimDestroyGlobals`, every `jmap__*` trampoline and `br_sha256_init`/`_out`/`_IV` | PASS: exactly the 4 names |
+| `links_beside_other_nim_static_lib` (`consumer.c` with both archives, both orders; must print `42 7`) | FAIL: core first, 31 multiple definitions; other first, 37. Among them `NimMain`, `PreMain`, `NimDestroyGlobals` and content-hashed type info such as `NTIv2__d7gUV8ThVi6IVJRtV5tVSg_` | PASS: both orders print `42 7` |
+| `lazy_init_once_under_race` (64 threads behind a barrier make their first call; 3 processes) | not run: no link | PASS, 3 of 3: count 0 before, 1 after; all 64 answers 42 |
+| `tls_per_thread` (8 threads held at a barrier; each id read twice) | not run | PASS: 8 distinct ids, each stable |
+| `bearssl_inside_archive` (`sha256("abc")`) | not run | PASS: `ba7816bf…f20015ad` |
+| `archive_inside_consumer_shared_object` (`libplugin.so` = `plugin.c` + both archives, `-shared`; `plugin_host` `dlopen`s it with `RTLD_NOW \| RTLD_LOCAL`) | FAIL: the plugin does not link (multiple definitions) | PASS: prints `42 7`; 8 distinct, stable TLS ids inside the plugin; init count 1 |
+| `fully_static_executable` (`gcc -static`, then the `basic`, `race`, `tls`, `sha` and `hygiene` modes) | FAIL: 31 multiple definitions | PASS: prints `42 7`; every mode passes; **0 linker warnings** |
+| `hygiene_in_static_link` (S1b's checks in a `fork()`ed child: `sigaction` snapshot of every signal before the first call and after calling all four exports, and the child's stderr on a pipe) | not run | PASS: 0 disposition differences, 0 stderr bytes, exit 0, in debug and `-d:release` |
+| `hygiene_control_other_nim_detected` (an extra test: the same child also calls otherlib's `NimMain`; the check must fail) | not run | Detected: 6 differences (signals 2, 4, 6, 8, 11, 13), as in S1b's control |
+| `hygiene_control_stderr_detected` (an extra test: the child writes 16 bytes to stderr; the check must fail) | not run | Detected: 16 stderr bytes. This tests the harness, not the library |
+| `shared_from_same_object` (`gcc -shared` over the object inside the archive, with `jmap.map` and the SONAME; `readelf -d`, `nm -D --defined-only`) | FAIL: the SONAME is right, but 8 internal symbols are exported at `JMAP_0.2`: `jmap__calloc`, `jmap__fatal`, `jmap__free`, `jmap__init_runs`, `jmap__lazy_init`, `jmap__malloc`, `jmap__realloc` and `jmap__strdup` | PASS: SONAME `libjmap_client_core.so.0.2`; exactly the 4 names `@@JMAP_0.2`, plus `A JMAP_0.2` (see below). A consumer linked against the `.so` prints `42 7` and passes the race |
+| `no_libc_allocator_refs` (an extra test: S1a's per-object `nm -u` check over the 26 nimcache objects, the BearSSL ones included) | PASS | PASS |
+| Mutant `-d:spikeRacyInit` (a plain flag instead of `pthread_once`) | | `lazy_init_once_under_race` FAILs in all 3 runs: count 64 |
+| Mutant `-d:spikeTlsMutant` (the slot is a process global) | | `tls_per_thread` FAILs: 1 distinct of 8. The plugin check FAILs too |
+| Mutant `-d:spikeShaMutant` (hashes one byte short) | | `bearssl_inside_archive` FAILs: `fb8e20fc…55620603` |
+| Ad hoc: R1 **without** `--passC:-fPIC` | | The plugin links with exit 0 and **no diagnostic**. `dlopen` then fails: `cannot allocate memory in static TLS block`. The object (debug) carries 58 `R_AARCH64_TLSLE_*` and 48 `R_AARCH64_TLSIE_*` relocations; with `-fPIC` it has 212 `R_AARCH64_TLSDESC_*` (53 sites) and neither |
+
+`nm -D` also lists `0000000000000000 A JMAP_0.2`. That is GNU ld's
+symbol for the version node itself, not an export, so the gate expects
+it explicitly. The R1 TLS rows are not vacuous: the TLS mutant fails
+them. The ids are each thread's `{.threadvar.}` address. In the plugin,
+TLS is reached through `TLSDESC` (dynamic TLS). Nim compiles C with
+`-w`, so BearSSL is still built with warnings off (S4's open item).
+
+Facts about the R1 object (`core_local.o`, measured with `nm`,
+`readelf`):
+- Symbol classes: 4 `T` (the allowlist), 16 `U`, and the rest local (291
+  `t`, 60 `r`, 45 `d`, 24 `b`). No weak, common or unique symbols.
+- Undefined: `abort calloc exit fflush free fwrite malloc memcpy memset
+  pthread_once realloc stderr strlen`, plus GCC's aarch64 outline atomics
+  `__aarch64_cas4_acq_rel`, `__aarch64_ldadd4_acq_rel` and
+  `__aarch64_swp1_acq_rel`, which come from libgcc. `exit`, `fwrite`,
+  `fflush` and `stderr` are S1b's hook-dominated sites. The shared
+  library links with `-Wl,--no-undefined` and no `-l` flag, and its only
+  `DT_NEEDED` is `libc.so.6`.
+- `jmapNimMain`, the hooks (`outOfMemHook__system_u2929`,
+  `unhandledExceptionHook__system_u2932`) and every `jmap__*` name are
+  local. So jmap's fatal hooks are separate from any other Nim runtime
+  in the process (*inferred* from the symbol table; not exercised).
+- TLS: the core's `.tbss` is 0x50 (80) bytes. otherlib's, with Nim's own
+  allocator, is 0x2ad8 (10,968) bytes. The plugin's TLS segment is
+  0x2b30. The no-PIC failure above is that whole segment being forced
+  into static TLS (*inferred* from the error and the relocation types).
+- `callDepthLimitReached` is defined (locally) in the debug archive and
+  absent from the `-d:release` one, as in S1b. The hygiene rows pass in
+  debug only because the probe does not recurse.
+- Sizes: debug archive 134,912 bytes, `.so` 158,192; `-d:release`
+  archive 90,608, `.so` 84,888; static consumer 968,344.
+
+BearSSL inventory. In this archive (`bearssl_hash` only), the core's
+object references exactly `br_sha224_update`, `br_sha256_init` and
+`br_sha256_out` (`br_sha256_update` is a macro for the SHA-224 one). The
+archive holds no symcipher object at all: no AES, DES, ChaCha20 or
+Poly1305. Its only `_get` selectors are `br_ghash_pclmul_get` and
+`br_ghash_pwr8_get`, both local and unreferenced. So "named
+implementations only" holds here (measured). For S4's webpush import set
+(measured on S4's nimcache, not rebuilt as an archive): 50 symcipher
+objects are compiled, among them the table-based `aes_big_*`,
+`aes_small_*` and `des_tab*`. webpush references `br_aes_ct64_ctr_init`
+and `br_ghash_ctmul64` by name, and none of the non-constant-time ones.
+But it does call one default selector, `br_ec_get_default`. That returns
+`br_ec_all_m31`, whose P-256 is `br_ec_p256_m64` on this target. Per
+BearSSL's documentation every EC implementation is constant-time
+(*inferred*, as in S4). R1 keeps all of it in the object, because `ld -r`
+does no section garbage collection, so the unused variants ship as dead,
+local code.
+
+**Recipe for phase 1 (lazy initialiser, renamed entry, allowlist gate)
+and phase 4 (both products' archives).**
+
+Nim build of the core, in addition to the battery and S1a's redirect:
+
+```
+--app:staticlib --noMain --nimMainPrefix:jmap -d:useMalloc
+-d:noSignalHandler --passC:-fPIC --passC:"-include <abs>/redirect.h"
+```
+
+`-fPIC` covers every C file Nim compiles, BearSSL included (measured: 26
+of 26 commands). The C runtime file is S1a's `trampolines.c` with S1b's
+fatal handler, compiled through `{.compile("trampolines.c",
+"-DJMAP_ALLOC_TRAMPOLINES").}`. Its `run_init` is
+`seal_hooks(); jmap__install_fatal_hooks(); jmapNimMain();` inside
+`pthread_once`. Internal C names may stay global in the source. R1 makes
+them local.
+
+The R1 steps (from `build.sh`; `allowlist.txt` holds one name per line):
+
+```bash
+nim c "${core_flags[@]}" --nimMainPrefix:jmap \
+  --nimcache:"$out/nc-core" -o:"$out/libcore_raw.a" corelib.nim
+ld -r --whole-archive "$out/libcore_raw.a" -o "$out/core_prelinked.o"
+objcopy --keep-global-symbols=allowlist.txt \
+  "$out/core_prelinked.o" "$out/core_local.o"
+ar rcs "$out/libjmap_client_core.a" "$out/core_local.o"
+# The shared library comes from the same localised object.
+gcc -shared "$out/core_local.o" -Wl,--version-script=jmap.map \
+  -Wl,-soname,libjmap_client_core.so.0.2 -Wl,--no-undefined \
+  -o "$out/libjmap_client_core.so.0.2"
+```
+
+`jmap.map` is `JMAP_0.2 { global: jmap_*; local: *; };`.
+
+The gates, each fail-closed (a missing or empty input fails the diff):
+
+```bash
+# archive_exports_only_allowlist
+nm -g --defined-only "$A" | awk 'NF==3 {print $3}' | sort -u >exports.txt
+diff <(sort -u allowlist.txt) exports.txt
+# shared_from_same_object
+readelf -d "$so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p'   # must equal
+nm -D --defined-only "$so" | awk '{print $NF}' | sort -u >so.txt
+{ sed 's/$/@@JMAP_0.2/' allowlist.txt; echo JMAP_0.2; } | sort -u >want.txt
+diff want.txt so.txt
+# links_beside_other_nim_static_lib: both orders, then run
+gcc consumer.c "$A" libother.a -lpthread -o c1 && ./c1 basic
+gcc consumer.c libother.a "$A" -lpthread -o c2 && ./c2 basic
+# archive_inside_consumer_shared_object
+gcc -fPIC -shared plugin.c "$A" libother.a -lpthread -o libplugin.so
+gcc plugin_host.c -ldl -o plugin_host && ./plugin_host ./libplugin.so
+# fully_static_executable (record warnings: none on glibc 2.41)
+gcc -static consumer.c "$A" libother.a -lpthread -o cs && ./cs basic
+```
+
+The other static Nim library for the D41 gate is any plain `nim c
+--app:staticlib --passC:-fPIC` build with a `{.threadvar.}` and an
+allocating export. otherlib was:
+
+```nim
+{.push raises: [].}
+var width {.threadvar.}: int
+proc other_answer(): cint {.exportc, dynlib, cdecl.} =
+  if width == 0:
+    width = 7
+  let s = newString(width)
+  result = cint(s.len)
+```
+
+Consumer-side checks to keep as ctests: the race (64 threads released by
+a `pthread_barrier_t`, count 0 before and 1 after), TLS (8 threads held
+at a barrier so no TLS block is reused, each id read twice), S1b's
+signal and stderr hygiene in a `fork()`ed child, and its control, which
+calls the other library's `NimMain` and must report 6 differences. The
+init count is read without initialising, so the "0 before" half is
+meaningful. In the real ABI that probe export is not needed; a test-only
+build can keep it.
+
+Portability by design (D6). Not run; a mapping only.
+- **macOS:** `ld -r -exported_symbols_list syms.txt` produces the one
+  object, with the names spelt `_jmap_…`. Other globals become private
+  externs, which `-r` output turns non-external unless
+  `-keep_private_externs` is given (*inferred* from the ld64 manual).
+  `libtool -static` or `ar` packs it. The version script and SONAME have
+  no Mach-O form; the dylib uses `-exported_symbols_list` and
+  `-install_name`.
+- **Windows, MSVC:** `lib.exe` only collects objects; `link.exe` has no
+  relocatable (`-r`) output, and COFF has no step that makes an external
+  symbol local after compilation. So an MSVC static library cannot be
+  localised. It keeps every Nim runtime symbol external, and two Nim
+  libraries collide exactly as in the plain rows above (*inferred*).
+  See Open items.
+
+**Consequences for doc 18.**
+- §7.4 "Static archive (D41)": confirmed. Proposed additions: "Every
+  object in the archive is compiled with `-fPIC`, BearSSL's C included.
+  Without it a consumer's shared object links silently and then fails to
+  `dlopen` (static TLS). The archive's only dependencies are libc and,
+  on aarch64 with GCC, libgcc's outline atomics, which the compiler
+  driver links by default."
+- §7.4 "Symbol hygiene": the version script's `jmap_*` glob also matches
+  internal `jmap__*` names (measured: 8 leaked from an unlocalised
+  object). Proposed: "The shared library is linked from the same
+  localised object as the archive, so the version script only assigns
+  the node; it is not what hides the internals." Alternatively, list the
+  exports in the version script explicitly. Either way, internal C names
+  should not start with `jmap_`, so that a mistake fails the allowlist
+  gate rather than shipping. The H18 inventory can generate the
+  allowlist.
+- §7.4 / D27 gate wording: `nm -D` on the shared library lists the
+  version-node symbol `JMAP_0.2` (type `A`) besides the exports. The
+  phase 1 allowlist gate should expect it, not treat it as a leak.
+- D41, "Static archive": the `-d:release` vs debug question from S1b
+  carries over unchanged. The archive in debug contains
+  `callDepthLimitReached`.
+- §6.9 / D34, BearSSL: the archive keeps every compiled BearSSL variant
+  (no `--gc-sections` under `ld -r`). That includes the non-constant-time
+  `aes_big`, `aes_small` and `des_tab` once the symcipher module is
+  imported. They are local and unreferenced, so safety rests on calling
+  named implementations. Proposed rule: "jmap calls BearSSL
+  implementations by name. The only default selector allowed is
+  `br_ec_get_default`, whose every implementation is constant-time." A
+  gate can check the core module's object for `br_*_get*` references.
+
+**Open items.**
+- Windows (for Task 11): D41 cannot be met with MSVC's toolchain. The
+  choices are: (a) no static archive on MSVC, shipping the DLL only;
+  (b) a MinGW-w64 build using GNU `ld -r` and `objcopy`, which binutils
+  supports for PE/COFF but which was not run; (c) an MSVC static library
+  that is documented as not linkable beside another Nim library. The
+  owner should pick one and amend D41's Windows row.
+- `ld -r` keeps dead code: the debug archive is 134,912 bytes and
+  release 90,608 for four functions. Whether to reduce it, for example
+  `-ffunction-sections` with a consumer-side `--gc-sections`, is a
+  phase 4 size question. It would not remove unused BearSSL variants
+  from the archive itself.
+- clang as the consumer's linker was not run. clang's compiler-rt also
+  provides the `__aarch64_*` outline atomics (*inferred*). A ctest
+  matrix entry would confirm it.
+- The plugin row used `RTLD_LOCAL`. `RTLD_GLOBAL` with two plugins that
+  each embed the archive was not run. With every internal symbol local
+  and only the four exports global, the second plugin's `jmap_*` would
+  bind to the first one's (*inferred*). That is ordinary ELF
+  interposition, but the C header should mention it.
+- BearSSL's C stays compiled with Nim's `-w` (S4's open item, unchanged).
