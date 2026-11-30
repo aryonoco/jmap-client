@@ -278,7 +278,9 @@ followed by `abort()`, with nothing written to stderr and no `exit()`, on
 any thread? And does `-d:noSignalHandler` leave every signal disposition
 untouched?
 
-**Answer.** Yes, both. Under `--mm:arc --panics:on -d:useMalloc` and the
+**Answer.** Yes for the two hookable paths and for signals. No for the
+whole runtime: one more path writes to stderr and exits, and no hook can
+reach it. Under `--mm:arc --panics:on -d:useMalloc` and the
 default goto exceptions, the two hooks intercept both fatal paths before
 the runtime writes or exits. A true out-of-memory (a NULL from the
 allocator) goes `allocImpl` → `raiseOutOfMem` → `outOfMemHook`. Every
@@ -294,9 +296,18 @@ globals, not `{.threadvar.}` (only `localRaiseHook` is). So one
 installation in the lazy initialiser covers foreign host threads.
 `-d:noSignalHandler` removes every `signal()` call. The probe found zero
 disposition changes, and the same probe found six against a control
-build without the flag. The `exit`, `fwrite`, `fflush` and `stderr`
-references remain in `system.nim`'s object, but every caller is dominated
-by one of the two hooks.
+build without the flag. The exception is the call-depth limit. In any
+build with `--stackTrace:on`, which is Nim's default unless `-d:release`
+or `-d:danger` is given, so it includes the repository's `just build`,
+every Nim proc's `nimFrame` calls `callDepthLimitReached` at 2,000 nested
+frames. That proc writes a stack trace and `Error: call depth limit
+reached` to stderr and calls `exit(1)`. Neither hook is consulted, and a
+recursive parser reaches it from untrusted nested input. A `-d:release`
+build does not contain it. Every other `exit` and stderr call site in
+`system.nim` runs only after one of the two hooks, which never return.
+Because both kinds of call site use the same four imported symbols, an
+`nm` gate cannot tell them apart. The candidate removals are measured below
+and left to the owner.
 
 **Evidence.** Same toolchain as S1a: Linux aarch64; Nim 2.2.14 under the
 repository `config.nims` battery (`--mm:arc --threads:on --panics:on`,
@@ -315,7 +326,7 @@ no hooks). GREEN: `bash build.sh m1 && ./t_fatal`, then the same with
 `libspike_sig.so`, which is identical except that `-d:noSignalHandler` is
 dropped. S1a's `t_alloc` still passes (0 failed) in every build.
 
-| Test | RED (no hooks) | GREEN (debug and `-d:release`, identical) |
+| Test | RED (no hooks) | GREEN (debug and `-d:release`; identical unless the row says otherwise) |
 |---|---|---|
 | `oom_calls_handler_then_abort` (`spike_set_fail_after(100)` before the first call, then `spike_alloc_work(100000)`) | FAIL: exit 1, no marker, stderr 14 bytes `out of memory\n` | PASS: SIGABRT, marker `F:out of memory`, stderr 0 bytes |
 | `oom_after_init_calls_handler_then_abort` (an extra test: initialise first, then arm and work) | FAIL: exit 1, stderr `out of memory\n` | PASS: SIGABRT, `F:out of memory`, 0 bytes |
@@ -325,6 +336,8 @@ dropped. S1a's `t_alloc` still passes (0 failed) in every build.
 | `fatal_handler_set_once` (an extra test: two calls to `spike_set_fatal_handler`) | PASS: `0`, then `-1` (C-side, independent of the hooks) | PASS: `0`, then `-1` |
 | `signal_dispositions_unchanged` (`sigaction` snapshot of signals 1 to `NSIG-1`, without SIGKILL and SIGSTOP, before the first call and after two `spike_alloc_work(1000)` calls) | PASS: 0 differences (S1a's build already had `-d:noSignalHandler`) | PASS: 0 differences, stderr 0 bytes |
 | `signal_control_detects_f2` (the same comparison, linked against the build without `-d:noSignalHandler`) | PASS: 6 differences | PASS: 6 differences: 2 SIGINT, 4 SIGILL, 6 SIGABRT, 8 SIGFPE, 11 SIGSEGV (Nim's `signalHandler`) and 13 SIGPIPE (`SIG_IGN`). SIGBUS is not touched on Linux, because `ansi_c` declares `SIGBUS` only for macOS and Haiku, where Nim would also install a handler for it |
+| `defect_during_oom_reports_oom` (an extra test, added in fix round 1: initialise, `spike_set_fail_after(0)`, then `spike_trigger_defect()`, whose array is on the stack, so the first failing allocation is the runtime's IndexDefect object or message) | not run (added later) | PASS: SIGABRT, marker `F:out of memory`, 0 bytes |
+| `deep_recursion_no_exit_or_stderr` (fix round 1: `spike_recurse(3000)`, about 3,000 Nim frames of roughly 64 bytes of locals each, far inside the 8 MiB stack; must return) | not run (added later) | **Debug: FAIL**: exit 1, stderr 8,995 bytes (Nim traceback, then `Error: call depth limit reached in a debug build (2000 function calls)`). `-d:release`: PASS: returns, 0 bytes. This test stays red in the default debug build until phase 1 picks an option below |
 | OOM inside `spikeNimMain` (an ad hoc check: `spike_set_fail_after(0)`, then `spike_alloc_work(0)`, with a `backtrace()` handler) | | The probe's `NimMain` makes no trampoline allocation. The first failure was `initTable` inside `work`, so the hook was not exercised inside `NimMain` itself. It is installed before `NimMain` anyway (see the recipe), and the defect tests show that `NimMain` does not reset it |
 
 The handler sees static strings only. The defect's message, built by
@@ -334,12 +347,48 @@ raw struct. glibc fills only the kernel's 8 bytes of the 128-byte
 `sigset_t`, so a `memcmp` of the mask reported all 60 signals as changed in
 the first RED run.
 
-Static exit and stderr audit, from the `-d:release` build. Every object was
-checked with `nm -u` for `exit`, `_exit`, `_Exit`, `abort`, `fwrite`,
+Call-depth option matrix (fix round 1). A non-sanitised driver
+(`t_depth.c`, which calls `spike_recurse(n)` and prints the result) was
+used, because ASan's own SEGV handler would report a real overflow on
+stderr. Each variant is the M1 library with the extra flags shown. The
+default stack is 8 MiB (`ulimit -s` 8192). Status 139 is SIGSEGV. Depth
+1,999 already trips the limit, because `spike_recurse` and the outermost
+`descend` add frames.
+
+| Build | Depth 1,999 / 2,000 / 3,000 | Depth 50,000 | Depth 10,000,000 | With `ulimit -s 1048576`, depth 70,000 |
+|---|---|---|---|---|
+| Debug (Nim default `--stackTrace:on`) | exit 1, stderr 8,995 B | exit 1, 8,995 B | exit 1, 8,995 B | |
+| `-d:release` (`nim.cfg` sets `stacktrace:off`) | returns, 0 B | returns, 0 B | 139, 0 B | returns, 0 B |
+| `-d:release --stackTrace:on` | exit 1, 4,427 B | exit 1 | exit 1 | |
+| Debug `--stackTrace:off` | returns, 0 B | returns, 0 B | 139, 0 B | returns, 0 B |
+| Debug `-d:nimCallDepthLimit=32767` | returns, 0 B | exit 1, 8,997 B | exit 1 | |
+| Debug `-d:nimCallDepthLimit=100000` | does not compile: `excpt.nim(613, 21) Error: cannot convert 100000 to int16` | | | |
+| Debug `-d:nimCallDepthLimit=-1` | returns, 0 B | 139, 0 B (real overflow) | 139, 0 B | exit 1, 8,994 B |
+
+`TFrame.calldepth` is an `int16`, incremented with overflow checks off. So
+the limit is at most 32,767, and any value, including -1, is reached after
+wraparound (65,535 frames for -1) when the thread's stack is large enough.
+`-d:nimCallDepthLimit` therefore only moves the path and never removes
+it. `--stackTrace:off` removes `nimFrame` and `callDepthLimitReached`
+entirely. `nm` on `@psystem.nim.c.o` shows `T callDepthLimitReached__system_u3744`
+in the debug and `-d:release --stackTrace:on` builds, and no such symbol
+in the `-d:release` or debug `--stackTrace:off` builds. With the limit
+gone, a real overflow is a SIGSEGV with nothing written, the same class as
+a nil dereference (see Open items).
+
+Static exit and stderr audit. Every object of the `-d:release` and debug
+builds was checked with `nm -u` for `exit`, `_exit`, `_Exit`, `abort`, `fwrite`,
 `fputs`, `fputc`, `fprintf`, `vfprintf`, `printf`, `puts`, `putchar`,
 `write`, `perror`, `fflush`, `stderr`, `stdout`, `signal` and `sigaction`
-(plus the `_chk` variants). The debug build has the same set. The control
-build adds `signal`.
+(plus the `_chk` variants). The debug build imports the same four symbols
+from the same object, but it has one more caller (the `callDepthLimitReached`
+row). The control build adds `signal`. In fix round 1, every caller of
+`exit`, `showErrorMessage*`, `writeStackTrace`, `rawWriteStackTrace`,
+`writeToStdErr`, `rawWrite*`, `fwrite`, `stderr` and
+`reportUnhandledError*` in the generated C of both builds was listed,
+function by function. The rows below are complete for this probe's module
+set. `rawWriteStackTrace` in `raiseExceptionEx` writes into the exception's
+trace string, not to stderr.
 
 | Object | Symbol | Caller in the generated C (`@psystem.nim.c`) | Classification |
 |---|---|---|---|
@@ -349,9 +398,17 @@ build adds `signal`.
 | `@psystem.nim.c.o` | `exit` | `raiseExceptionAux` (the `nimPanics` Defect branch, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
 | `@psystem.nim.c.o` | `exit` | `raiseDefect` (a Defect caught by a bare `except`, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
 | `@psystem.nim.c.o` | `exit` | `nimTestErrorFlag` (emitted at the end of each module's init in `NimMain`, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
+| `@psystem.nim.c.o` (debug, or any `--stackTrace:on` build) | `exit`, and `stderr`/`fwrite`/`fflush` through `showErrorMessage2` | `callDepthLimitReached` (`writeStackTrace`, `showErrorMessage2(msg)`, `rawQuit(1)`). It is called from `nimFrame`, which is inlined into every Nim proc of every object (`alloclib`, `hashes`, `tables`, `os`, `std/assertions`, `std/oserrors`, `system/dollars`, `system/exceptions`, `system`) | **Reachable, so phase 1 must remove it.** No hook is consulted. Absent from `-d:release` |
 | `@mtrampolines.c.o` | `abort` | `spike_fatal` | Intended: the one exit from the library |
 | every other object (`alloclib`, `hashes`, `math`, `os`, `tables`, `times`, `std/*`) | none | | None found |
-| | | | Reachable, so phase 1 must remove it: none. libc-internal: none |
+| | | | Reachable, so phase 1 must remove it: `callDepthLimitReached` (debug and `--stackTrace:on` builds). libc-internal: none |
+
+The `nm -u` symbol set is identical whether `callDepthLimitReached` is
+present or not, because it shares its four symbols with the hook-dominated
+call sites. An imported-symbol gate cannot see this path. Proving the
+absence of exit and stderr needs dominance per call site, or at least a
+check on the defining symbol (`callDepthLimitReached*` in `nm` of the
+system object).
 
 **Recipe for phase 1.**
 
@@ -420,12 +477,16 @@ reader runs after some export's `lazy_init`. So `pthread_once` provides the
 happens-before ordering, and no atomics are needed on the Nim side.
 
 Hygiene ctests to keep (phase 1, §9 "Process-hygiene ctests"): the six
-brief tests above, run under `fork()` with stderr on a pipe. Use
+brief tests above, plus `defect_during_oom_reports_oom` and
+`deep_recursion_no_exit_or_stderr`, run under `fork()` with stderr on a
+pipe, against every build flavour the ctests use (debug included). Use
 `sigismember` for mask comparison. Keep the control build so the signal
-test is shown to detect F2. A static gate over the `nm -u` output of every
-Nim object should allow exactly `exit`, `fwrite`, `fflush` and `stderr`,
-in `system.nim`'s object only, with the dominance argument above as the
-justification. Any new reference in any other object fails the gate.
+test is shown to detect F2. A static gate cannot rest on `nm -u` alone (see
+the audit). It needs a per-call-site list of `exit` and stderr callers in
+the generated C, each with the hook that dominates it, plus a check that
+no unlisted caller exists. A cheaper partial gate is the absence of
+`callDepthLimitReached*` from the system object's defined symbols. Which
+option removes the depth-limit path is the owner's call (Consequences).
 
 **Consequences for doc 18.**
 - §6.6, "Fatal paths". Confirmed as written. Proposed additions: "The
@@ -437,27 +498,66 @@ justification. Any new reference in any other object fails the gate.
   skips it and aborts." The reasons are exactly `"out of memory"` and
   `"internal bug check"`. A Defect raised while allocation is failing
   surfaces as `"out of memory"`, because the exception object itself
-  cannot be allocated.
+  cannot be allocated (probed: `defect_during_oom_reports_oom`).
 - §2.3 and §8 "Symbol hygiene" ("calls `exit()`", "No code path writes to
-  stderr"). The runtime keeps the code: `system.nim`'s object still imports
-  `exit`, `fwrite`, `fflush` and `stderr`. Proposed wording: "No reachable
-  code path writes to stderr or calls `exit()`. The Nim runtime's remaining
-  references are dominated by `outOfMemHook` and `unhandledExceptionHook`,
-  which jmap installs before `NimMain` and which never return." The D32
-  gate list gains the `nm -u` audit with that four-symbol allowance.
+  stderr"). These are violated today by `callDepthLimitReached` in every
+  `--stackTrace:on` build, including the repository's debug `just build`
+  that the ctests use. Nested untrusted input reaches it through any
+  recursive decoder. The runtime also keeps hook-dominated code:
+  `system.nim`'s object still imports `exit`, `fwrite`, `fflush` and
+  `stderr`. Proposed wording, once an option below is chosen: "No
+  reachable code path writes to stderr or calls `exit()`. The Nim
+  runtime's remaining call sites are each dominated by `outOfMemHook` or
+  `unhandledExceptionHook`, which jmap installs before `NimMain` and which
+  never return. The call-depth limit is removed by <chosen option>." For
+  D32, an `nm -u` allowance of those four symbols is **not** sufficient,
+  because it passes with the depth-limit path present. The gate must
+  enumerate call sites (see the recipe).
+- Options for removing the depth-limit path, measured above, for the
+  owner. None is chosen here, and no repository setting was changed.
+  - **(a) `--stackTrace:off` in every build that is shipped or tested.**
+    This removes `nimFrame` and `callDepthLimitReached` (no symbol). Deep
+    recursion then returns or ends in SIGSEGV, with nothing written.
+    `-d:release` already does this through `nim.cfg`. For debug builds,
+    the cost is Nim tracebacks: Defect traces and `getStackTrace()` become
+    empty. The fatal hook discards the message anyway. `config.nims` does
+    not set `stackTrace`. `jmap_client.nimble`'s debug block sets
+    `--stackTrace:on`, but `nim c` does not read it. Whether turning a
+    debug aid off counts as "loosening compiler settings" under CLAUDE.md
+    is for the owner to rule.
+  - **(b) `-d:nimCallDepthLimit=<n>`.** This does not remove the path. `n`
+    is at most 32,767 (`int16`), and because of wraparound every value is
+    reached with a large enough stack (`-1` at 65,535 frames).
+  - **(c) Release-only shipping with debug builds exempt.** This leaves the
+    violation in every debug build, including the one the hygiene ctests
+    would run against.
+  - **(d) A nesting-depth budget in every recursive decoder, below the
+    limit.** This is a candidate outside the two listed hooks, so it is
+    not probed. It closes the untrusted-input route only. jmap's own deep
+    recursion elsewhere could still reach the limit, and the code stays in
+    the binary.
 - D27 (binary hygiene) should record `--exceptions:goto` (the default) as
   load-bearing, for the reason in the recipe.
 - No change for thread-local hooks: the plan's Task 11 item "S1b, if the
   hooks are thread-local" does not arise.
 
 **Open items.**
-- A nil dereference, a stack overflow, or a crash in a host callback is not
-  a Nim Defect, and no hook sees it. A nil `ref` field read under the
+- Hook-bypassing fatal classes, which §6.6 should list:
+  1. **The call-depth limit** (`--stackTrace:on` builds only): stderr,
+     then `exit(1)`, with no hook. Phase 1 must remove it by one of the
+     options in Consequences. Until then it breaks §2.3.
+  2. **Signals:** a nil dereference, a real stack overflow (with the
+     depth limit absent), or a crash in a host callback. None is a Nim
+     Defect, and no hook sees it. A nil `ref` field read under the
   battery with `-d:noSignalHandler` ended in a plain SIGSEGV (status 139)
-  in both debug and `-d:release` (an ad hoc `nilprobe.nim`). The host's
-  handlers see that signal.
-  That matches §2.3 (jmap owns no signal dispositions), but it is a third
-  "fatal" class outside the callback. The header should say so.
+  in both debug and `-d:release` (an ad hoc `nilprobe.nim`). A depth of
+  10,000,000 in the `-d:release` matrix row ended the same way. The host's
+  handlers see that signal. That matches §2.3 (jmap owns no signal
+  dispositions), but it is outside the callback, and the header should say
+  so.
+- The audit covers this probe's module set only. Phase 1 must rerun the
+  per-call-site listing on the real library, whose `std/json`, libcurl
+  glue and other modules may add callers.
 - A `CatchableError` escaping an export cannot happen under `raises: []`.
   One escaping a module's top-level code during `NimMain` reaches
   `nimTestErrorFlag` → `reportUnhandledError` → the hook, with the reason
