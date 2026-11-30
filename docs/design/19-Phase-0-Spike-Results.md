@@ -65,6 +65,9 @@ battery (`--mm:arc --threads:on --panics:on`); gcc 14.2.0; GNU binutils
 `fork()`ed child. Commands: `bash build.sh plain && ./t_alloc` (RED) and
 `bash build.sh m1 && ./t_alloc` (GREEN), plus three more GREEN runs with
 `NIMFLAGS=-d:release`.
+`jmap__calloc` was also tested under two mutants, each built with
+`bash build.sh m1` after removing the overflow check or the `memset` from
+the trampoline.
 
 | Test | Plain build (no redirect) | M1 (debug and `-d:release`, identical) |
 |---|---|---|
@@ -75,13 +78,20 @@ battery (`--mm:arc --threads:on --panics:on`); gcc 14.2.0; GNU binutils
 | `curl_allocations_routed` (install, `spike_curl_init()`, then easy init, `CURLOPT_URL` and cleanup) | PASS: 12 hook calls. This path does not depend on the Nim redirect | PASS: 12 hook calls |
 | `host_initialised_curl_first` (the host calls `curl_global_init` before the install) | `curl_global_init` = 0; `spike_curl_init` = 0; hook delta 0 | Same: `spike_curl_init` returns 0 (`CURLE_OK`) and the hook delta is 0 |
 | `foreign_free_mismatch` (an extra test, beyond the brief; uses pointer-tracking hooks) | 0 foreign frees, because nothing is redirected | **1 foreign free**: `expandFilename` frees `realpath(name, NULL)`'s libc buffer, and the redirect sends it to the host's `free_fn` |
+| `calloc_semantics` (an extra test: calls `jmap__calloc` directly with the counting hooks sealed) | PASS. The trampoline is present in both builds, so the plain build cannot fail it; the RED runs are the two mutants below | PASS: `jmap__calloc(SIZE_MAX/2, 4)` returns NULL with 0 `malloc_fn` calls. `jmap__calloc(16, 8)` makes exactly 1 `malloc_fn` call, of size 128, and all 128 bytes are zero. `jmap__calloc(0, 8)` returns non-NULL through a size-1 `malloc_fn` call |
+| `nim_alloc0_routed` (an extra test: a Nim export calls `alloc0(4096)`, `allocShared0(4096)` and `create(int64, 4096)`, checks that all three are zeroed, then frees them) | FAIL: zeroed, but 0 `malloc_fn` and 0 `free_fn` calls (libc `calloc` directly) | PASS: zeroed; 3 `malloc_fn` and 3 `free_fn` calls |
+| Mutant: overflow check removed from `jmap__calloc` | | `calloc_semantics` FAILs: the wrapped product `0xfffffffffffffffc` reaches `malloc_fn`, and ASan aborts on the size |
+| Mutant: `memset` removed from `jmap__calloc` | | 3 FAILs. In `calloc_semantics` and `nim_alloc0_routed`, `zeroed=0` (ASan's `0xbe` malloc fill). `curl_allocations_routed` SEGVs on address `0xbebebebebebebeae`, so libcurl relies on `jmap__calloc` zeroing as well |
 
 The final `libspike.so` imports `malloc`, `calloc`, `realloc` and `free`
 from glibc only for `trampolines.c.o`. No `strdup`, `strndup`,
 `posix_memalign`, `aligned_alloc`, `memalign`, `valloc`, `pvalloc` or
 `reallocarray` reference exists in any Nim object. Under `-d:useMalloc`,
-the plain build never references `calloc` either: `alloc0` reaches
-`c_calloc`, but this probe's code never instantiated it.
+Nim references `calloc` only when something instantiates `alloc0Impl`
+(`alloc0`, `allocShared0` or `create`). In the first plain build there was
+no such call and no `calloc` reference. Once `nim_alloc0_routed`'s export
+was added, the plain build's `system.nim.c.o` listed `calloc free malloc
+realloc`, and under M1 the hooks saw those calls through `jmap__calloc`.
 
 **Recipe for phase 1.**
 
