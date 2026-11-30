@@ -17,7 +17,7 @@ on:
 jobs:
   reuse:
     name: REUSE Compliance
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,14 +27,14 @@ jobs:
 
   ci:
     name: Format, Lint, Analyse, Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install mise
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
 
       # Before the grep below trusts mise.toml, confirm the other three
       # sites agree with it — otherwise CI silently builds and tests a
@@ -85,10 +85,10 @@ jobs:
 
       # nph is built from source via nimble: upstream's GitHub release for
       # aarch64 contains the x86_64 binary, so mise cannot reliably provide
-      # it. Mirrors .devcontainer/scripts/post-create.sh — keep versions in
-      # sync.
+      # it. The version is mise.toml's NPH_VERSION, which mise-action
+      # exports, as `just setup` reads it in the devcontainer.
       - name: Install nph
-        run: nimble install nph@0.7.0 --accept
+        run: nimble install "nph@${NPH_VERSION:?}" --accept
 
       - name: Verify toolchain
         run: |
@@ -97,6 +97,8 @@ jobs:
           nph --version
           just --version
 
+      # PCRE1 for nimalyzer. Ubuntu 26.04 and Debian Trixie both dropped
+      # pcre3, so this is Bookworm's final build, as in the Dockerfile.
       - name: Install PCRE1
         run: |
           curl -sLO http://deb.debian.org/debian/pool/main/p/pcre3/libpcre3_8.39-15_amd64.deb
@@ -110,12 +112,11 @@ jobs:
           nimble setup
           rm -rf ~/.nimble/pkgs2/nim-*
 
-      # Pinned because src/ carries {.ruleOff.} pragmas placed around
-      # specific 0.12.2 rule bugs, and CLAUDE.md forbids relaxing rules to
-      # suit the analyser. Mirrors .devcontainer/scripts/post-create.sh —
-      # keep versions in sync.
+      # Pinned (mise.toml's NIMALYZER_VERSION) because src/ carries
+      # {.ruleOff.} pragmas placed around specific 0.12.2 rule bugs, and
+      # CLAUDE.md forbids relaxing rules to suit the analyser.
       - name: Install nimalyzer
-        run: nimble install nimalyzer@0.12.2 --accept
+        run: nimble install "nimalyzer@${NIMALYZER_VERSION:?}" --accept
 
       - name: Check formatting
         run: just fmt-check
