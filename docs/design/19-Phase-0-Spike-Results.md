@@ -771,18 +771,20 @@ fail differently:
   are plain symbol references. Against an older libcurl, a plain
   `gcc -shared` build of jmap still links (undefined symbols are allowed in
   a shared object); it fails with an undefined reference at the consumer's
-  executable link, or at jmap's own link if built with `-Wl,-z,defs`. If
-  the installed `.so` is downgraded after the build, a `-z now` (BIND_NOW)
-  library fails to load before any jmap code runs; only under lazy binding
-  would the check below run first. These are not enforced by the runtime
-  check; the pkg-config and CMake requirement enforces them only for some
-  queries (Consequences).
+  executable link, or at jmap's own link if built with `-Wl,-z,defs`
+  (measured with gcc against a stub `libcurl.so` lacking `curl_multi_poll`:
+  rc 0, rc 1 and rc 1 respectively). If the installed `.so` is
+  downgraded after the build, a `-z now` (BIND_NOW) library fails to load
+  before any jmap code runs; only under lazy binding would the check below
+  run first. These are not enforced by the runtime
+  check; the pkg-config requirement enforces them only for some queries
+  (Consequences).
 - **Options** (`CURLOPT_QUICK_EXIT` 7.87.0) are only numbers passed to
   `curl_easy_setopt`, so an older libcurl from 7.68.0 (7.66.0 if the
-  driver does not use `curl_multi_wakeup`) up to 7.86 links and loads. By the documented contract it then returns
-  `CURLE_UNKNOWN_OPTION` (48) for the option (inferred; no older libcurl
-  was run), and the deadline would silently overshoot on a stalled
-  lookup. The runtime check covers this path: the driver checks the
+  driver does not use `curl_multi_wakeup`) up to 7.86.x links and loads.
+  By the documented contract it then returns `CURLE_UNKNOWN_OPTION` (48)
+  for the option (inferred; no older libcurl was run), and the deadline
+  would silently overshoot on a stalled lookup. The runtime check covers this path: the driver checks the
   version once, when the driver is created, and checks every `setopt`
   return instead of discarding it:
 
@@ -878,17 +880,20 @@ stall_dns.c -ldl`.
   | `--cflags` | rc 1 | rc 1 |
   | `--static --libs` | rc 1 | rc 1 |
   | `--libs` | **rc 0** | rc 1 |
+  | `--atleast-version=0.0` | **rc 0** | **rc 0** |
 
-  So `Requires.private` enforces the floor only for consumers that run
-  `--exists`, `--atleast-version`, `--cflags` or `--static`; a dynamic
-  consumer asking only for `--libs` gets no error, and then fails (or
-  not) as the Functions bullet above describes. Options: (a) keep
+  `--atleast-version` compares only the named module's own version and
+  never resolves its requirements, under either form. So
+  `Requires.private` enforces the floor only for consumers that run
+  `--exists`, `--cflags` or `--static`; a dynamic consumer asking only
+  for `--libs` gets no error, and then fails (or not) as the Functions
+  bullet above describes. Options: (a) keep
   `Requires.private: libcurl >= 7.87.0`, the conventional form for a
   dependency the consumer does not include, and document the caveat;
-  (b) use public `Requires:`, so every query enforces the floor, at the
-  cost of adding `-lcurl` to every dynamic consumer's link line (and
-  libcurl's cflags to theirs), although the jmap header exposes no
-  libcurl type. The CMake package's behaviour was not probed.
+  (b) use public `Requires:`, so every query except `--atleast-version`
+  enforces the floor, at the cost of adding `-lcurl` to every dynamic
+  consumer's link line (and libcurl's cflags to theirs), although the
+  jmap header exposes no libcurl type. The CMake package's behaviour was not probed.
 
 **Open items.**
 - `curl_multi_wakeup` from the token. It cuts the latency from 50 ms to
