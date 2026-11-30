@@ -1,11 +1,12 @@
 FROM mcr.microsoft.com/devcontainers/base:2-trixie
 
 # Stable apt cache layer — rarely-changing packages form a cached layer
+# libmagic1 is for reuse: python-magic cannot detect file encodings without it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        build-essential gcc fzf fd-find jq curl wget xz-utils tree libssl-dev \
        ripgrep bat shellcheck shfmt git-delta python3 sd \
-       eza du-dust hyperfine tokei bubblewrap socat ccache \
+       eza du-dust hyperfine tokei bubblewrap socat ccache libmagic1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
@@ -27,10 +28,25 @@ RUN mkdir -p /home/vscode/.nimble \
              /home/vscode/.local/share/mise/state \
              /home/vscode/.config/gh \
              /home/vscode/.claude \
+             /home/vscode/.cache/uv \
+             /home/vscode/.cache/ccache \
+             /home/vscode/.local/bin \
+             /home/vscode/.local/share/claude \
+             /home/vscode/.local/share/opencode \
+             /home/vscode/.config/opencode \
+             /home/vscode/.opencode \
+             /home/vscode/.bun \
+             /home/vscode/.pi \
+             /home/vscode/.agents \
     && chown -R vscode:vscode /home/vscode/.nimble \
                                /home/vscode/.local \
                                /home/vscode/.config \
+                               /home/vscode/.cache \
                                /home/vscode/.claude \
+                               /home/vscode/.opencode \
+                               /home/vscode/.bun \
+                               /home/vscode/.pi \
+                               /home/vscode/.agents \
     && chmod 700 /home/vscode/.claude
 
 # Antidote (zsh plugin manager) — pinned tag for reproducibility

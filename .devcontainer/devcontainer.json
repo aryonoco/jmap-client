@@ -48,6 +48,66 @@
       "target": "/home/vscode/.claude",
       "type": "volume"
     },
+    // Testament writes gigabytes of C and objects under nimcache/. On the
+    // macOS bind mount every one of those writes crosses virtiofs, so the
+    // directory gets a volume of its own that masks the host copy.
+    {
+      "source": "jmc-nimcache-${devcontainerId}",
+      "target": "/workspaces/jmap-client/nimcache",
+      "type": "volume"
+    },
+    // Tool state that should survive a rebuild: caches, and the agents'
+    // self-updating installs and their configuration.
+    {
+      "source": "jmc-uv-${devcontainerId}",
+      "target": "/home/vscode/.cache/uv",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-ccache-${devcontainerId}",
+      "target": "/home/vscode/.cache/ccache",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-local-bin-${devcontainerId}",
+      "target": "/home/vscode/.local/bin",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-claude-versions-${devcontainerId}",
+      "target": "/home/vscode/.local/share/claude",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-opencode-${devcontainerId}",
+      "target": "/home/vscode/.opencode",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-opencode-config-${devcontainerId}",
+      "target": "/home/vscode/.config/opencode",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-opencode-data-${devcontainerId}",
+      "target": "/home/vscode/.local/share/opencode",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-bun-${devcontainerId}",
+      "target": "/home/vscode/.bun",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-pi-${devcontainerId}",
+      "target": "/home/vscode/.pi",
+      "type": "volume"
+    },
+    {
+      "source": "jmc-agents-${devcontainerId}",
+      "target": "/home/vscode/.agents",
+      "type": "volume"
+    },
     {
       "source": "${localEnv:HOME}${localEnv:USERPROFILE}/.ssh",
       "target": "/home/vscode/.ssh",
@@ -60,6 +120,15 @@
     "MISE_STATE_DIR": "/home/vscode/.local/share/mise/state",
     "MISE_TRUSTED_CONFIG_PATHS": "/workspaces",
     "MISE_YES": "1",
+    // Scripts read the workspace from here instead of hard-coding it, and
+    // JMC_DEVCONTAINER is the one signal that says "inside this container"
+    // regardless of which devcontainer client started it.
+    "JMC_WORKSPACE": "${containerWorkspaceFolder}",
+    "JMC_DEVCONTAINER": "1",
+    // The uv cache volume and the environments it fills are on different
+    // filesystems, so hard links cannot work.
+    "UV_LINK_MODE": "copy",
+    "CCACHE_DIR": "/home/vscode/.cache/ccache",
     // Claude Code resolves its global config file to
     // $CLAUDE_CONFIG_DIR/.claude.json rather than $HOME/.claude.json.
     // Pointing it at the mounted directory is what brings MCP config and

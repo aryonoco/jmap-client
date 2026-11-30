@@ -7,7 +7,8 @@ echo "=========================================="
 echo ""
 
 echo "Configuring shell..."
-DEVCONTAINER_DIR="/workspaces/jmap-client/.devcontainer"
+WORKSPACE="${JMC_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+DEVCONTAINER_DIR="${WORKSPACE}/.devcontainer"
 
 cp "${DEVCONTAINER_DIR}/config/zshrc" /home/vscode/.zshrc
 cp "${DEVCONTAINER_DIR}/config/zsh_plugins.txt" /home/vscode/.zsh_plugins.txt
@@ -16,7 +17,7 @@ echo "  Done"
 
 echo ""
 echo "Installing tools via mise..."
-cd /workspaces/jmap-client
+cd "${WORKSPACE}"
 mise install --yes
 export PATH="/home/vscode/.local/share/mise/shims:${PATH}"
 echo "  Done"

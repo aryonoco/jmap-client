@@ -148,6 +148,11 @@ test-verbose:
     testament --verbose all
     @echo "All tests passed"
 
+# Run the devcontainer script tests (not part of `ci`, which mirrors
+# .github/workflows/ci.yml)
+test-devcontainer:
+    bash .devcontainer/tests/run.sh
+
 # Run specific test file
 test-file file:
     @echo "Running test: {{ file }}"
@@ -720,7 +725,10 @@ docs:
 # Clean all build artifacts
 clean:
     @echo "Cleaning build artifacts..."
-    rm -rf bin/ nimcache/ htmldocs/ testresults/
+    rm -rf bin/ htmldocs/ testresults/
+    @# nimcache/ is a volume mount point in the devcontainer and cannot be
+    @# removed there, so empty it instead.
+    find nimcache -mindepth 1 -delete 2>/dev/null || true
     rm -f core.*
     rm -f testresults.html outputGotten.txt
     rm -f tests/megatest tests/megatest.nim

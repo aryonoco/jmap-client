@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# The devcontainer image builds with the repository root (..) as its
+# context. The Dockerfile has no COPY of the tree, so this is a guard
+# against a future `COPY .` sweeping in build output, secrets and agent
+# state, not a speed fix.
+.git
+nimcache
+bin
+testresults
+vendor
+.nim-reference
+.env
+.env.*
+htmldocs
+node_modules
+.claude
+.remember
+.superpowers
+.chat
