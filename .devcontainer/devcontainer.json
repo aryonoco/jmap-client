@@ -91,7 +91,6 @@
         "eamodio.gitlens",
         "mhutchie.git-graph",
         "usernamehw.errorlens",
-        "streetsidesoftware.code-spell-checker",
         "github.vscode-github-actions",
 
         "EditorConfig.EditorConfig",
@@ -201,43 +200,7 @@
           "editor.tabSize": 2
         },
 
-        "errorLens.enabledDiagnosticLevels": ["error", "warning"],
-
-        "cSpell.language": "en-GB",
-        "cSpell.dictionaries": [
-          "softwareTerms",
-          "networking-terms",
-          "computing-acronyms",
-          "coding-compound-terms",
-          "software-tools",
-          "web-services",
-          "bash",
-          "shellscript",
-          "docker",
-          "git",
-          "cpp",
-          "makefile",
-          "filetypes",
-          "public-licenses",
-          "fullstack"
-        ],
-        "cSpell.enabledFileTypes": {
-          "nim": true,
-          "markdown": true,
-          "yaml": true,
-          "json": true,
-          "shellscript": true,
-          "toml": true,
-          "c": true
-        },
-        "cSpell.customDictionaries": {
-          "project-words": {
-            "name": "project-words",
-            "path": "${workspaceFolder}/project-words.txt",
-            "addWords": true,
-            "scope": "workspace"
-          }
-        }
+        "errorLens.enabledDiagnosticLevels": ["error", "warning"]
       }
     }
   },

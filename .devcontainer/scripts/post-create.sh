@@ -76,7 +76,7 @@ echo "  Done"
 echo ""
 echo "Verifying CLI tool availability..."
 failed=0
-for cmd in nim nimble nph nimlangserver nimalyzer just cspell reuse \
+for cmd in nim nimble nph nimlangserver nimalyzer just reuse \
            clang-format rg bat delta shellcheck shfmt sd python3 \
            eza dust hyperfine tokei bwrap socat \
            yq sg watchexec docker; do

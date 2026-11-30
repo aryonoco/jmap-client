@@ -26,7 +26,6 @@ versions:
     @echo "  nimlangserver: $(nimlangserver --version 2>/dev/null | head -1 || echo 'not installed')"
     @echo "  nimalyzer:     $(nimble dump nimalyzer 2>/dev/null | grep '^version:' | sed 's/version: *//;s/"//g' || echo 'not installed')"
     @echo "  just:          $(just --version)"
-    @echo "  cspell:        $(cspell --version 2>/dev/null || echo 'not installed')"
     @echo "  reuse:         $(reuse --version 2>/dev/null || echo 'not installed')"
     @echo ""
     @echo "CLI utilities:"
