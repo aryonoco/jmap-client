@@ -1723,6 +1723,326 @@ among them.
 
 ## S6. libFuzzer over Nim
 
+**Question.** libFuzzer over Nim-generated C, with clang in the
+devcontainer and `-fsanitize=fuzzer-no-link` on the Nim objects.
+
+**Answer.** Yes, it works. A Nim static library whose objects are built
+with `-fsanitize=fuzzer-no-link,address,undefined` finds a bug guarded
+by four byte compares in under half a second. That held for ten seeds
+out of ten. The same target built without coverage on the Nim objects
+ran 149.8 million inputs in 120 s and found nothing. S1b's
+`unhandledExceptionHook`, reduced to `abort()`, turns a Defect into
+SIGABRT. libFuzzer reports that as a deadly signal, with a symbolised
+stack that names the Nim procs. Without the hook, the Defect is a
+stderr trace and then `exit`, which libFuzzer reports as "fuzz target
+exited". The decode target found two leak classes in under a second.
+Both are Nim 2.2.14 compiler defects in how ARC handles a raising call,
+and neither is a bug in json-serialization. Together they make a
+leak-checking gate fail at once on this compiler, and they make a
+leak-blind campaign run out of memory within minutes. Two crash-only
+campaigns, with leak detection off and the memory limit raised to
+12 GiB, ran the full 600 s each: 4.5 million inputs (debug) and 9.9
+million (`-d:release`). Neither found a crash, a Defect, a memory
+error or a timeout. The deep-nesting path that S1b feared
+(`callDepthLimitReached`) was not reached. With `nestedDepthLimit` at
+its default of 512, the deepest input `decodeSession` accepts uses
+about 530 of Nim's 2,000 frames (measured for nested arrays inside a
+capability value).
+
+**Evidence.** All rows are measured unless marked *inferred*. Host:
+Linux aarch64, 18 cores, 31 GiB. Toolchain: Debian `clang-19`,
+`libclang-rt-19-dev` and `llvm-19`, all `1:19.1.7-3+b1` (clang
+19.1.7); Nim 2.2.14 under the repository `config.nims` battery
+(`--mm:arc --threads:on --panics:on`, goto exceptions, `boundChecks:on`
+forced). `llvm-19` is needed for two things: `llvm-symbolizer`, without
+which stacks are bare addresses, and `llvm-ar`, which Nim's clang
+profile calls by that bare name when it builds a static library (the
+name is hard-coded in `extccomp.nim`, with no config key). The build
+puts `/usr/lib/llvm-19/bin` on `PATH` for both. The probe workspace is
+`tmp/spikes/s6-fuzz/`.
+
+The planted target. `fuzz_one` views the input as an `openArray[byte]`
+and, if `len >= 4` and the bytes are `J`, `M`, `A`, `P` (four nested
+`if`s), reads `a[a.len]`. The read goes through an `openArray`, so the
+bounds check is emitted; indexing a `ptr UncheckedArray` would not be
+checked at all. Each acceptance check is a script assertion that fails
+closed: a missing log, artefact or frame counts as FAIL. The RED and
+control columns show the checks failing.
+
+| Test | RED: no hooks (`-d:s6NoFatalHooks`) | GREEN: hooks installed | Control: Nim objects without `fuzzer-no-link` |
+|---|---|---|---|
+| `planted_bug_found` (`-max_total_time=120 -seed=1`, empty corpus; exit is non-zero and a `crash-*` file starts with `JMAP`) | PASS (exit 77, `JMAP]`; the bug is found either way) | **PASS**: exit 77 after 56,278 inputs, 390 ms; artefact `JMAP]` | **FAIL, as intended**: exit 0, 149,788,742 runs in 121 s (1.24 M exec/s), `cov: 1 ft: 2`, no artefact |
+| `defect_reported_as_crash`: `ERROR: libFuzzer: deadly signal` | FAIL: `Error: unhandled exception: index 5 not in 0 .. 4 [IndexDefect]` on stderr, then `ERROR: libFuzzer: fuzz target exited` | **PASS** | FAIL (no crash) |
+| … an `abort` frame in the stack | FAIL | **PASS**: `abort` ← `onUnhandled` ← `reportUnhandledError` ← `raiseExceptionAux` ← `sysFatal` ← `raiseIndexError2` ← `readPastEnd__planted_u2` ← `plantedCheck__planted_u8` ← `fuzz_one` ← `LLVMFuzzerTestOneInput` | FAIL |
+| … the Nim proc symbolised (`readPastEnd__planted_u<n>` at `@mplanted.nim.c:<line>`) | PASS (the `exit` stack shows it too) | **PASS** | FAIL |
+| … replaying the artefact with `-handle_abrt=0` ends in signal 6 (status 134) | FAIL: 77 (the `exit` path) | **PASS**: 134 | FAIL (no artefact) |
+| … nothing written by Nim to stderr | FAIL | **PASS** | PASS |
+
+Further planted rows. With `-d:release` (stack traces off), GREEN
+passes every check: 56,273 inputs, 253 ms. Over seeds 1 to 10, every
+run found the bug: 9,666 to 91,892 inputs, 178 to 409 ms. The
+instrumented library has 2,616 inline 8-bit counters (1,503 with
+`-d:release`); the control has 2, which are the harness's own. With
+`--lineDir:on`, frames name `planted.nim:11`, not the generated C; the
+check above then fails, because it matches the `.c` file name. A
+phase gate should match the proc name only.
+
+The decode target. `decode_target.nim` imports Task 5's `jmapdecode`
+and calls `decodeSession(s, defaultJsonReaderConf)` on a copy of the
+input. The packages are the S7 lock's (the `json_serialization` and
+`serialization` forks at `49fa64d` and `e3f2831`, then faststreams,
+stew and unittest2), passed as `--path` from the sandbox's
+`nimble.paths`, with `--noNimblePath`. The lock's upstream `results`
+entry is left out, so the vendored copy, which the repository-root
+`config.nims` adds, is the only one. Gate (`--processing:filenames
+--listFullPaths:on`, then exactly one `/results.nim [Processing]`
+line, outside `json_serialization/pkg/`, ending in
+`/vendor/nim-results/results.nim`): it **passes** on the fuzz build
+and **fails** on S7's in-repo `sandbox/t_decode.nim`, which processes
+`…/pkgs2/results-0.5.1-a9c011f…/results.nim`. Adding the upstream
+`--path` back on the command line did not displace the vendored copy,
+because command-line paths are applied before the configuration files
+(*inferred*, consistent with S7's ordering rule). The seed corpus is the
+six `tests/testdata/captured/*session*.json` files, 3,794 to 8,673
+bytes.
+
+| Run (all with `-max_total_time=600`) | Build | Outcome |
+|---|---|---|
+| A: the brief's command, `./fuzz_decode corpus/ -detect_leaks=1 -rss_limit_mb=2048` | debug | Leak after 211 ms (exit 77). `INITED cov: 2887 ft: 3928`. Finding 1 |
+| B: as A, `decodeSession` replaced by the let-bound wrapper below | debug | Leak after 242 ms. `INITED cov: 2950 ft: 3991`. Finding 2 |
+| C: as B | `-d:release` | Leak after 222 ms (44 B from `scanString`). `INITED cov: 1982 ft: 2629`. Finding 2 |
+| D: as A with `-detect_leaks=0` | debug | `out-of-memory (used: 2055Mb; limit: 2048Mb)` after 272 s and 1,777,878 inputs (about 6,560 exec/s). Last `cov: 5719 ft: 27307`, corpus 1,093. Live heap at the stop: 1.37 GB in 6.9 M chunks, all in the leak contexts of findings 1 and 2. The `oom-*` artefact leaks 7,440 B when replayed alone; it is not an out-of-memory input |
+| E: as D | `-d:release` | Out of memory after 143 s and 2,155,092 inputs (15,176 exec/s). Last `cov: 3933 ft: 18543`, corpus 1,027 |
+| F: as D with `-rss_limit_mb=12288` (a later flag overrides the earlier one) | debug | Ran the full time: `Done 4507595 runs in 601 second(s)`, 7,500 exec/s. Final `cov: 5999 ft: 29587`, corpus 1,367 (1,907 KB), RSS 5,323 MB. No deadly signal, ASan error, timeout or `fuzz target exited`. Exit 1 afterwards: ASan's own exit-time leak check, which `-detect_leaks=0` does not switch off, reported 3.66 GB leaked in 18.9 M allocations and wrote an empty `crash-*` artefact |
+| G: as F | `-d:release` | Ran the full time: `Done 9899618 runs in 601 second(s)`, 16,471 exec/s. Final `cov: 4123 ft: 20241`, corpus 1,386, RSS 10,120 MB. No crash of any kind. The exit-time leak check then pushed RSS to 12,441 MB, and libFuzzer reported out of memory (exit 71, empty `oom-*` artefact) |
+
+The leak reports of F and G allocate only in `lexer.scanString`,
+`scanInt` and `scanNumber`, `parser.parseAsString` and
+`addEscapedJson`, `escapeJsonUnquoted`, and the table storage of an
+in-place result (`initTable`, `rawInsert`, `enlarge`). That is, only
+in findings 1 and 2. The attribution of the scanners other than
+`scanString` to finding 2 is *inferred* from their shape (a string
+built, then a raise).
+
+`cov:` counts are not comparable across builds. The debug build has
+more edges, *inferred* to be `nimFrame` and stack-trace bookkeeping.
+
+Finding 1: a raising call's object `result`, constructed in place
+inside the `ok` branch of a `Result`, is never destroyed. Triage:
+**Nim compiler (ARC), not json-serialization and not the probe type.**
+`jmapdecode.decodeAs` is `try: ok(Json.decode(…)) except …: err(…)`.
+The generated C passes `&Result.vResultPrivate` straight to the decode
+proc as its hidden result pointer, after setting the discriminator to
+`ok`. When the decode raises after storing a table, the `except`
+branch sets the discriminator to `false` and stores the error string,
+without destroying the half-built `SessionLite`. A small input is
+`{"apiUrl":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":5}` (43 B
+leaked: `apiUrl` is stored, then `state` fails). A 36-line Nim
+program with no json-serialization, a plain case object `Res(isOk:
+true, v: build())` in a `try` expression, where `build` returns an
+object of 9 strings (big enough to return through a pointer) and
+raises after filling one, leaks 73 B under ASan. Binding the call
+first (`let d = build(); Res(isOk: true, v: d)`) does not leak. The
+same shape through nim-results' `ok(build())` leaks too, but not when
+the object holds one string, which is returned by value. This matches
+Nim issue #26094 ("memory leak on exception unwinding — raising proc's `result`
+is never destroyed"), whose documented workaround is the same `let`
+binding. The fix is PR #26100, merged to devel on 2026-09-02
+(*external*, not tried here).
+
+Finding 2: a raising proc's `string` result is leaked. Triage: **Nim
+compiler (ARC)**, reached inside json-serialization's own code, so a
+decode wrapper cannot avoid it. With finding 1 worked around (run B),
+an unterminated string such as `{"capabilities":{"x":"abc` leaks the
+partial string allocated by `lexer.scanString` under
+`parser.parseString`; in run D's heap the same class shows under
+`parseAsString`/`addEscapedJson`, building a `JsonString`. A Nim
+program with no dependencies, `proc scan(): string = result =
+newString(64); raise …`, called as `v = scan()` from a proc that a
+`try` encloses, leaks 73 B, with or without a `let` binding. This
+matches Nim issue #25919 ("String `result` memory leak when exception
+is raised"), fixed by PR #26347 (merged 2026-10-07, cherry-picked as
+`9cddc6a`; *external*: whether a 2.2.x release carries it was not
+checked).
+
+Finding 3 (UBSan, recoverable): `runtime error: applying zero offset to
+null pointer` in faststreams' `unsafeMemoryInput`, on the empty input.
+Triage: **Nim code generation** for `toOpenArray(s, 0, s.len - 1)` on
+an empty string, whose data pointer is NULL; the generated C computes
+`NULL + 0`, which C17 leaves undefined. It is reached through
+faststreams (a json-serialization dependency), not through jmap code.
+With the brief's flags UBSan recovers, so it prints once and the run
+continues. Harmless on every compiler we use (*inferred*), but a
+`-fno-sanitize-recover=undefined` gate would stop on it at the first
+empty input.
+
+Deep nesting (directed inputs, debug build, `{"capabilities":{"x":` +
+*n* × `[` + `1` + *n* × `]` + `}}`). At *n* = 100, 300, 510 to 513 and
+2,000, in arrays and in objects, the decoder returns: no
+`call depth limit` message and exit 0. A build with
+`-d:nimCallDepthLimit=40` trips first at *n* = 24 (all of 5 to 23
+pass); builds with limits of 1,000 and 1,500 do not trip at any *n*
+tried up to 512. Fixed depth is at least about ten frames (the call
+chain from the harness to the first `readValue`), so a trip at 24
+levels under a limit of 40 means one Nim frame per nesting level on
+top of about 16 fixed frames (*inferred*). The reader's
+`nestedDepthLimit` (default 512) rejects deeper input (S7's
+`depthLimitEnforced`), so the deepest accepted input needs about 530
+frames, a headroom of about 1,470 below Nim's 2,000 (*inferred*). A typed decode of nested objects will
+cost more frames per level, so the headroom must be measured again in
+phase 2. The fuzzer did not reach the depth limit in any run.
+
+Build time, measured cold (no ccache, empty nimcache): 1.4 s for the
+planted target and 3.8 s for the decode target (36 C files).
+
+**Recipe for phase 2** (decode targets) **and phase 7** (CI form).
+
+Install (now in `.devcontainer/Dockerfile`): `clang-19
+libclang-rt-19-dev llvm-19`. libFuzzer is
+`/usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.fuzzer-aarch64.a`.
+
+`build.sh <target>`, as run:
+
+```bash
+export PATH="/usr/lib/llvm-19/bin:$PATH"      # llvm-ar and llvm-symbolizer
+san="address,undefined"
+nim c --noNimblePath --cc:clang --clang.exe:clang-19 --clang.linkerexe:clang-19 \
+  --app:staticlib --noMain --nimMainPrefix:fuzz -d:useMalloc -d:noSignalHandler \
+  --passC:"-fsanitize=fuzzer-no-link,$san -g -O1" $NIMFLAGS $PATHS \
+  --nimcache:"nimcache_$target" -o:"lib$target.a" "$src"
+clang-19 -fsanitize=fuzzer,$san -g -O1 harness.c "lib$target.a" -lm -lpthread \
+  -o "fuzz_$target"
+```
+
+`-d:noSignalHandler` is added to the brief's flags. It is S1a's
+setting, so the fuzz build matches the shipped build, and without it
+Nim's `NimMain` would install its own SIGSEGV and SIGABRT handlers
+beside libFuzzer's. Bounds checks stay on in every build:
+`config.nims` forces `boundChecks:on`, and the release build has no
+`-d:danger`. In phase 2, `$PATHS` comes from the repository's own
+`nimble.paths`, whose order already puts the vendored `results` first
+(S7). Keep the results-copy gate above.
+
+`harness.c`:
+
+```c
+#include <stddef.h>
+#include <stdint.h>
+extern void fuzz_install_hooks(void);
+extern void fuzzNimMain(void);
+extern int fuzz_one(const uint8_t *data, size_t len);
+
+int LLVMFuzzerInitialize(int *argc, char ***argv) {
+    (void)argc; (void)argv;
+    fuzz_install_hooks();   /* before NimMain, which may already allocate */
+    fuzzNimMain();
+    return 0;
+}
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    (void)fuzz_one(data, size);
+    return 0;               /* libFuzzer reserves non-zero returns */
+}
+```
+
+The Nim side (S1b's hooks, with `abort()` for the fatal callback):
+
+```nim
+proc cAbort() {.importc: "abort", header: "<stdlib.h>", noreturn,
+                raises: [], tags: [].}
+proc onOutOfMem() {.nimcall, tags: [], gcsafe, raises: [].} = cAbort()
+proc onUnhandled(e: ref Exception) {.nimcall, tags: [], gcsafe,
+                                     raises: [].} = cAbort()
+proc fuzz_install_hooks() {.exportc, cdecl.} =
+  outOfMemHook = onOutOfMem
+  unhandledExceptionHook = onUnhandled
+
+proc fuzz_one(data: ptr UncheckedArray[byte], len: csize_t): cint
+    {.exportc, cdecl.} =
+  let n = int(len)
+  var s = newString(n)          # the decoder takes a string it owns
+  if n > 0: copyMem(addr s[0], data, n)
+  discard decodeSession(s, defaultJsonReaderConf)
+  0
+```
+
+The leak-free shape for every decode wrapper, until the compiler has
+both fixes: bind before wrapping.
+
+```nim
+try:
+  let v = Json.decode(s, SessionLite, flags = jmapReaderFlags, conf = conf)
+  ok(v)                          # not ok(Json.decode(...)): finding 1
+except SerializationError as e:
+  err("decode: " & e.msg)
+```
+
+Run: `./fuzz_<t> corpus/ -max_total_time=<s> -detect_leaks=1
+-rss_limit_mb=2048 -artifact_prefix=./`, with the corpus seeded from
+`tests/testdata/captured/`. Exit codes seen: 77 for a crash or leak
+(libFuzzer's `-error_exitcode`), 71 for out of memory, 0 for a clean
+run. A gate passes only on exit 0.
+
+CI time budget. Each target builds in about 4 s cold. On this machine
+the session target runs at about 6,500 inputs a second (debug) and
+15,000 (release) per core, and finds both leak classes in under a
+second. Every crash in this spike was found in under half a second
+of fuzzing. A PR gate of 60 to 120 s per target, plus about 4 s to
+build, is therefore enough for regressions of the planted kind. Doc
+18 §9 names seven kinds of target, and "every method result" alone is
+several. At 120 s each, with one target per core, *N* targets cost
+about 2 minutes of wall time on *N* cores and 2*N* CPU-minutes. Longer
+campaigns (600 s or more) belong in a nightly job (*inferred*: one
+600 s run per build is all that was measured). On Nim 2.2.14,
+leak detection must stay off for any of this to pass, and RSS then
+grows by about 0.5 to 1 GB a minute per target (D to G). That
+rules out runs of more than a few minutes in 2 GiB CI runners until
+the leaks are fixed.
+
+**Consequences for doc 18.**
+- §9, fuzzing row, and D32: a fuzz gate with leak detection on cannot
+  pass on Nim 2.2.14. Every decode target that has an object or string
+  result and can fail part-way leaks on that path (findings 1 and 2).
+  A gate with leak detection off runs out of memory within minutes,
+  because the leaks accumulate. Proposed addition: "The fuzz gate runs
+  with leak detection on. It needs a Nim with the fixes for #26094 and
+  #25919, or else <the owner's chosen interim>." The interim options
+  are under Open items.
+- §5 (*Purity* and the decode boundary) and §8 item 3: the decode
+  wrapper must bind the decoded value with `let` before `ok(…)`, not
+  construct it in place (finding 1). This is a rule for phase 2's
+  wrappers, and a reviewable pattern.
+- D37's rationale ("a maintained, fuzzed … parser"): confirmed as far
+  as this spike goes. Every finding triaged to the Nim compiler or to
+  Nim code generation; none to json-serialization's own logic, and
+  two 600 s crash-only campaigns (14.4 million inputs in all) found no
+  crash.
+- §6.6 / S1b's open item on the depth limit: `decodeSession` does not
+  reach `callDepthLimitReached` while `nestedDepthLimit` is 512. That
+  settles the untrusted-input route for this target only. It does not
+  replace S1b's options.
+- §9 fuzzing row: add `llvm-19` beside clang (for `llvm-ar` and
+  `llvm-symbolizer`), and name the toolchain (Debian's clang 19.1.7).
+
+**Open items.**
+- The leak gate's interim, the owner's call: (a) move to a Nim release
+  that carries PRs #26100 and #26347 (a compiler change, which also
+  brings the 2.4 regression #26726 and S1b's matrix back into
+  question); (b) run with `-detect_leaks=0` and a high RSS limit,
+  which loses leak coverage and still ends in memory exhaustion on a
+  long run; (c) an LSan suppression file naming the two leak sites,
+  which is a suppression and so, under the project's rules, needs the
+  owner's ruling.
+- UBSan policy: recover (as briefed, where reports only print) or
+  `-fno-sanitize-recover=undefined` (fail closed). The latter stops at
+  finding 3 on the first empty input, unless the gate skips empty
+  input or faststreams avoids `toOpenArray` on an empty string.
+- The decode target here is `SessionLite`, with `JsonString` values.
+  Phase 2's typed decoders recurse more deeply per level, so the
+  call-depth headroom must be re-measured per target.
+- Corpus storage, and whether the gate runs a fixed time or a fixed
+  number of inputs.
+- Only Linux aarch64 was run.
+
 ## S7. json-serialization forks
 
 **Question.** The fork set for `nim-json-serialization` and its transitive
