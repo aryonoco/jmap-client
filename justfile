@@ -47,6 +47,10 @@ setup:
     nimble refresh
     nimble install -d --accept
     nimble setup
+    @# Versions come from mise.toml [env]; the guard turns a shell without
+    @# mise's environment into a clear error instead of an unpinned install.
+    nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
     @echo "Dependencies installed"
 
 # Update all dependencies
@@ -495,41 +499,47 @@ freeze-module-paths:
      } | sort -u > tests/wire_contract/module-paths.txt
     @echo "Snapshot regenerated. Review the diff before committing."
 
-# The Nim version is written in four places that nothing reconciles:
-# mise.toml's NIM_VERSION (which CI greps to decide what to build), the
-# Dockerfile ARG and the Compose build arg (which decide what the
-# devcontainer gets), and the nimble `requires` floor (which decides what
-# a consumer must have). They drifted apart silently before this gate
-# existed — a bump landing in three of the four leaves developers and CI
-# on different compilers, or the declared floor below the only compiler
-# anyone has tested.
+# The Nim version has one registry, mise.toml's NIM_VERSION (which CI
+# greps to decide what to build), and one copy, the nimble `requires`
+# floor (which decides what a consumer must have). The devcontainer image
+# no longer holds a copy: initialize.sh reads the registry into
+# .devcontainer/.env, the Compose build arg reads that, and the Dockerfile
+# ARG has no default. They drifted apart silently before this gate
+# existed, so it checks both that the floor matches the registry and
+# that the two image-build sites still read it rather than a literal
+# that could drift again.
 lint-nim-version:
     #!/usr/bin/env bash
     set -euo pipefail
-    declare -A found=(
-      [mise.toml]="$(sed -n 's/^NIM_VERSION = "\(.*\)"$/\1/p' mise.toml)"
-      [.devcontainer/Dockerfile]="$(sed -n 's/^ARG NIM_VERSION=\(.*\)$/\1/p' .devcontainer/Dockerfile)"
-      [.devcontainer/docker-compose.yml]="$(sed -n 's/^ *NIM_VERSION: "\(.*\)"$/\1/p' .devcontainer/docker-compose.yml)"
-      [jmap_client.nimble]="$(sed -n 's/^requires "nim >= \(.*\)"$/\1/p' jmap_client.nimble)"
-    )
     echo "Running Nim version drift lint..."
     status=0
-    for file in "${!found[@]}"; do
-        if [ -z "${found[$file]}" ]; then
-            echo "  ERROR: no Nim version found in $file" >&2
-            status=1
-        fi
-    done
+    expected="$(sed -n 's/^NIM_VERSION = "\(.*\)"$/\1/p' mise.toml)"
+    floor="$(sed -n 's/^requires "nim >= \(.*\)"$/\1/p' jmap_client.nimble)"
+    if [ -z "$expected" ]; then
+        echo "  ERROR: mise.toml has no NIM_VERSION" >&2
+        exit 1
+    fi
+    if [ -z "$floor" ]; then
+        echo "  ERROR: jmap_client.nimble has no nim requires floor" >&2
+        status=1
+    elif [ "$floor" != "$expected" ]; then
+        echo "  ERROR: jmap_client.nimble says $floor, mise.toml says $expected" >&2
+        status=1
+    fi
+    if ! grep -qx 'ARG NIM_VERSION' .devcontainer/Dockerfile; then
+        echo "  ERROR: .devcontainer/Dockerfile must declare ARG NIM_VERSION with no default" >&2
+        status=1
+    fi
+    if ! grep -qE '^ *NIM_VERSION: \$\{NIM_VERSION:\?' .devcontainer/docker-compose.yml; then
+        echo "  ERROR: .devcontainer/docker-compose.yml must pass NIM_VERSION: \${NIM_VERSION:?...}" >&2
+        status=1
+    fi
+    if ! grep -q 'mise.toml' .devcontainer/scripts/initialize.sh; then
+        echo "  ERROR: .devcontainer/scripts/initialize.sh no longer reads mise.toml" >&2
+        status=1
+    fi
     [ "$status" -eq 0 ] || exit 1
-    expected="${found[mise.toml]}"
-    for file in "${!found[@]}"; do
-        if [ "${found[$file]}" != "$expected" ]; then
-            echo "  ERROR: $file says ${found[$file]}, mise.toml says $expected" >&2
-            status=1
-        fi
-    done
-    [ "$status" -eq 0 ] || exit 1
-    echo "Nim version drift lint passed (all four sites agree on $expected)"
+    echo "Nim version drift lint passed (mise.toml and the nimble floor agree on $expected; image build reads the registry)"
 
 # H13 module-path lock lint. Backs A10a/A10b (P1, P5, P6, P20,
 # P23). Bidirectional comparison: top-level .nim files under

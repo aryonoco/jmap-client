@@ -54,7 +54,9 @@ RUN git clone --depth=1 --branch v2.3.0 https://github.com/mattmc3/antidote.git 
     && chown -R vscode:vscode /home/vscode/.antidote
 
 # Install Nim from source (only tool that requires source build)
-ARG NIM_VERSION=2.2.10
+# No default: the version comes from mise.toml through initialize.sh and
+# compose, so a missing value fails the build instead of picking a stale one.
+ARG NIM_VERSION
 USER vscode
 WORKDIR /home/vscode
 RUN curl -LO "https://nim-lang.org/download/nim-${NIM_VERSION}.tar.xz" \

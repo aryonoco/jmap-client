@@ -15,7 +15,7 @@ services:
       context: ..
       dockerfile: .devcontainer/Dockerfile
       args:
-        NIM_VERSION: "2.2.10"
+        NIM_VERSION: ${NIM_VERSION:?NIM_VERSION unset - run .devcontainer/scripts/initialize.sh}
     networks:
       - jmap-net
     volumes:

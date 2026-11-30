@@ -22,38 +22,6 @@ mise install --yes
 export PATH="/home/vscode/.local/share/mise/shims:${PATH}"
 echo "  Done"
 
-echo ""
-echo "Installing Python tools via uv..."
-# --force: the launcher in ~/.local/bin is on a volume and outlives the
-# tool environment, which is rebuilt with the container.
-uv tool install --force reuse==6.2.0
-echo "  Done"
-
-# Pinned rather than floating: src/ carries {.ruleOff.} pragmas placed to
-# work around specific 0.12.2 rule bugs (hasDoc on `ref NamedType`,
-# varUplevel on typeless ObjConstr), and CLAUDE.md forbids relaxing rules
-# to accommodate the analyser. An unpinned install can therefore turn a
-# nimalyzer release into a source-restructuring exercise, arriving
-# unannounced on whichever machine rebuilds first. Keep in sync with
-# .github/workflows/ci.yml.
-echo ""
-echo "Installing nimalyzer via nimble..."
-nimble install nimalyzer@0.12.2 --accept
-echo "  Done"
-
-# nph is built from source rather than fetched from GitHub releases:
-# upstream's "nph-linux_arm64.tar.gz" actually contains the x86_64 binary
-# (verified across v0.5–v0.7), so mise's GitHub-asset backend installs an
-# x86 binary on aarch64 hosts that fails with "Dynamic loader not found:
-# /lib64/ld-linux-x86-64.so.2" the first time `just fmt-check` runs.
-# Building via nimble against the in-image Nim produces a host-native
-# binary on both amd64 and arm64. Version pinned to match what mise.toml
-# previously selected.
-echo ""
-echo "Installing nph via nimble (host-native build)..."
-nimble install nph@0.7.0 --accept
-echo "  Done"
-
 # One environment for every shell, login or not, zsh or bash: PATH that
 # Debian's /etc/profile would reset, the SSH agent choice and the repo .env.
 echo ""
@@ -65,7 +33,7 @@ echo "  Done"
 
 echo ""
 echo "Running project setup..."
-just setup
+mise exec -- just setup
 echo "  Done"
 
 echo ""
