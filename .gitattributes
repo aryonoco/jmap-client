@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# Scripts and config run inside a Linux container from a checkout that
+# may live on any host, so line endings are LF everywhere.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.so binary
+*.a binary
+.devcontainer/james-conf/keystore binary

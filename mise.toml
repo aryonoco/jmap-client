@@ -1,22 +1,14 @@
 [tools]
 # -- Nim ecosystem -------------------------------------------------------
-# nph is installed via nimble in .devcontainer/scripts/post-create.sh because
-# upstream's GitHub releases mis-publish the same x86_64 binary under both
-# nph-linux_x64.tar.gz and nph-linux_arm64.tar.gz (verified empirically on
-# v0.5–v0.7). Mise selects by asset name, so on aarch64 hosts it installs
-# an x86 binary that crashes with "Dynamic loader not found:
-# /lib64/ld-linux-x86-64.so.2" the first time `just fmt-check` runs.
-# Building from source via nimble against the in-image Nim emits a binary
-# matching the host architecture on both amd64 and arm64. Pin the version
-# in post-create.sh.
-"github:nim-lang/langserver" = { version = "1.14.0", exe = "nimlangserver" }
+"github:nim-lang/langserver" = "1.18.0"
 
-# -- Project tooling (build, lint, spell, licence) ------------------------
-just = "1.58.0"
-"github:terror/just-lsp" = "0.6.2"
-node = "24"
-"npm:cspell" = "10.1.1"
-uv = "0.12.7"
+# -- Project tooling (build, lint, licence) -------------------------------
+just = "1.59.0"
+"github:terror/just-lsp" = "0.12.0"
+# Pi (see .devcontainer/scripts/install-agents.sh) runs on Node.
+node = "26"
+uv = "0.13.10"
+"pipx:reuse" = "6.3.0"
 # From PyPI rather than apt so the devcontainer and the CI runner get a
 # byte-identical binary: clang-format's output is not stable across major
 # versions and the distro packages diverge by one. mise's pipx backend
@@ -24,7 +16,7 @@ uv = "0.12.7"
 # dependency, not by preference. Pinned for the same reason as the rest of
 # this section — `just fmt-c-check` fails the build on a diff, so a float
 # would turn an upstream release into a repo-wide reformat.
-"pipx:clang-format" = "23.1.0"
+"pipx:clang-format" = "23.1.5"
 
 # -- CLI utilities (not in Debian repos) ----------------------------------
 # Major-line floats: these resolve to the newest release in the line on
@@ -35,7 +27,29 @@ ast-grep = "0.45"
 watchexec = "2"
 
 [env]
-NIM_VERSION = "2.2.10"
+# The version registry: versions mise cannot install itself. Consumers
+# read these rather than holding copies.
+#
+# Read by initialize.sh into .devcontainer/.env for the image build, and
+# by `just lint-nim-version` against the nimble floor.
+NIM_VERSION = "2.2.14"
+# Read by `just setup`, which builds nimalyzer with nimble. Pinned rather
+# than floating: src/ carries {.ruleOff.} pragmas placed to work around
+# specific 0.12.2 rule bugs (hasDoc on `ref NamedType`, varUplevel on
+# typeless ObjConstr), and CLAUDE.md forbids relaxing rules to accommodate
+# the analyser. An unpinned install can therefore turn a nimalyzer release
+# into a source-restructuring exercise, arriving unannounced on whichever
+# machine rebuilds first.
+NIMALYZER_VERSION = "0.12.2"
+# Read by `just setup`, which builds nph with nimble because upstream's
+# GitHub releases mis-publish the same x86_64 binary under both
+# nph-linux_x64.tar.gz and nph-linux_arm64.tar.gz (verified empirically on
+# v0.5–v0.7). Mise selects by asset name, so on aarch64 hosts it would
+# install an x86 binary that crashes with "Dynamic loader not found:
+# /lib64/ld-linux-x86-64.so.2" the first time `just fmt-check` runs.
+# Building from source against the in-image Nim emits a binary matching
+# the host architecture on both amd64 and arm64.
+NPH_VERSION = "0.7.0"
 USE_BUILTIN_RIPGREP = "0"
 # Point Docker at a credential-helper-free config. The VS Code Dev Containers
 # extension writes a `credsStore` into ~/.docker/config.json naming a shim that

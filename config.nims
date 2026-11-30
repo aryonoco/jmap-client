@@ -59,6 +59,8 @@ system.switch("warningAsError", "ImplicitDefaultValue")
 system.switch("warning", "ObservableStores:on")
 system.switch("warningAsError", "ObservableStores")
 system.switch("warningAsError", "CaseTransition")
+# Nim 2.2.14+: a user-defined `>`/`>=` that could be a `<`/`<=`
+system.switch("warningAsError", "InvalidCmpOp")
 
 # --- Type safety ---
 system.switch("warningAsError", "CStringConv")
@@ -178,13 +180,14 @@ system.switch("assertions", "on")
 
 # --- Warnings NOT promoted to errors ---
 #
-#   ResultUsed — compiler bug, still present in Nim 2.2.10 (the
-#     `hasWarn(c.config, warnResultUsed)` site in compiler/semexprs.nim):
-#     the warning fires inside the `of skVar, skLet, skResult, skForVar:`
-#     branch with no guard on `s.kind == skResult`, so it triggers on every
-#     variable access, not just the implicit `result` variable. Non-functional
-#     until the compiler is patched. Cited by symbol rather than line number,
-#     which moved between 2.2.8 and 2.2.10 without the bug changing.
+#   ResultUsed — through Nim 2.2.10 the `hasWarn(c.config, warnResultUsed)`
+#     site in compiler/semexprs.nim sat inside the
+#     `of skVar, skLet, skResult, skForVar:` branch with no guard on
+#     `s.kind == skResult`, so it fired on every variable access. Nim 2.2.14
+#     adds that guard (and a second site for bare `return`), so the warning
+#     now means what it says. It stays off only because adopting it is a
+#     separate decision from upgrading the compiler, as with
+#     ImplicitRangeConversion below.
 #
 #   ImplicitRangeConversion — detects implicit narrowing conversions to
 #     range types (int -> Natural, int -> Positive, etc.). Under 2.2.8 this

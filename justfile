@@ -18,38 +18,30 @@ default:
 
 # Show version information for all tools
 versions:
-    @echo "jmap-client Development Environment:"
-    @echo "======================================"
-    @echo "  Nim:           $(nim --version 2>/dev/null | head -1 | cut -d' ' -f4 || echo 'not installed')"
-    @echo "  Nimble:        $(nimble --version 2>/dev/null | head -1 | cut -d' ' -f2 || echo 'not installed')"
-    @echo "  nph:           $(nph --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  nimlangserver: $(nimlangserver --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  nimalyzer:     $(nimble dump nimalyzer 2>/dev/null | grep '^version:' | sed 's/version: *//;s/"//g' || echo 'not installed')"
-    @echo "  just:          $(just --version)"
-    @echo "  cspell:        $(cspell --version 2>/dev/null || echo 'not installed')"
-    @echo "  reuse:         $(reuse --version 2>/dev/null || echo 'not installed')"
-    @echo ""
-    @echo "CLI utilities:"
-    @echo "  ripgrep:       $(rg --version 2>/dev/null | head -1 || echo 'not installed')"
-    @echo "  shellcheck:    $(shellcheck --version 2>/dev/null | sed -n '2p' || echo 'not installed')"
-    @echo "  Python:        $(python3 --version 2>/dev/null || echo 'not installed')"
-    @echo "  delta:         $(delta --version 2>/dev/null || echo 'not installed')"
+    @bash .devcontainer/scripts/doctor.sh --versions-only
+
+# Check the dev environment: required tools fail, optional agents warn
+doctor:
+    @bash .devcontainer/scripts/doctor.sh
 
 # =============================================================================
 # SETUP
 # =============================================================================
 
-# Install git hooks (safe to run repeatedly)
-install-hooks:
-    @git config core.hooksPath .githooks
-    @echo "Git hooks installed (core.hooksPath → .githooks/)"
-
 # Install project dependencies
-setup: install-hooks
+setup:
+    @# Older clones still point core.hooksPath at the deleted .githooks/;
+    @# exit 5 ("not set") is the normal case and is ignored.
+    -git config --unset core.hooksPath
     @echo "Installing project dependencies..."
     nimble refresh
     nimble install -d --accept
     nimble setup
+    @# Versions come from mise.toml [env]; the guard turns a shell without
+    @# mise's environment into a clear error instead of an unpinned install.
+    nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    bash .devcontainer/scripts/setup-agents.sh
     @echo "Dependencies installed"
 
 # Update all dependencies
@@ -150,6 +142,11 @@ test-verbose:
     @echo "Running tests (verbose)..."
     testament --verbose all
     @echo "All tests passed"
+
+# Run the devcontainer script tests (not part of `ci`, which mirrors
+# .github/workflows/ci.yml)
+test-devcontainer:
+    bash .devcontainer/tests/run.sh
 
 # Run specific test file
 test-file file:
@@ -493,41 +490,47 @@ freeze-module-paths:
      } | sort -u > tests/wire_contract/module-paths.txt
     @echo "Snapshot regenerated. Review the diff before committing."
 
-# The Nim version is written in four places that nothing reconciles:
-# mise.toml's NIM_VERSION (which CI greps to decide what to build), the
-# Dockerfile ARG and the Compose build arg (which decide what the
-# devcontainer gets), and the nimble `requires` floor (which decides what
-# a consumer must have). They drifted apart silently before this gate
-# existed — a bump landing in three of the four leaves developers and CI
-# on different compilers, or the declared floor below the only compiler
-# anyone has tested.
+# The Nim version has one registry, mise.toml's NIM_VERSION (which CI
+# greps to decide what to build), and one copy, the nimble `requires`
+# floor (which decides what a consumer must have). The devcontainer image
+# no longer holds a copy: initialize.sh reads the registry into
+# .devcontainer/.env, the Compose build arg reads that, and the Dockerfile
+# ARG has no default. They drifted apart silently before this gate
+# existed, so it checks both that the floor matches the registry and
+# that the two image-build sites still read it rather than a literal
+# that could drift again.
 lint-nim-version:
     #!/usr/bin/env bash
     set -euo pipefail
-    declare -A found=(
-      [mise.toml]="$(sed -n 's/^NIM_VERSION = "\(.*\)"$/\1/p' mise.toml)"
-      [.devcontainer/Dockerfile]="$(sed -n 's/^ARG NIM_VERSION=\(.*\)$/\1/p' .devcontainer/Dockerfile)"
-      [.devcontainer/docker-compose.yml]="$(sed -n 's/^ *NIM_VERSION: "\(.*\)"$/\1/p' .devcontainer/docker-compose.yml)"
-      [jmap_client.nimble]="$(sed -n 's/^requires "nim >= \(.*\)"$/\1/p' jmap_client.nimble)"
-    )
     echo "Running Nim version drift lint..."
     status=0
-    for file in "${!found[@]}"; do
-        if [ -z "${found[$file]}" ]; then
-            echo "  ERROR: no Nim version found in $file" >&2
-            status=1
-        fi
-    done
+    expected="$(sed -n 's/^NIM_VERSION = "\(.*\)"$/\1/p' mise.toml)"
+    floor="$(sed -n 's/^requires "nim >= \(.*\)"$/\1/p' jmap_client.nimble)"
+    if [ -z "$expected" ]; then
+        echo "  ERROR: mise.toml has no NIM_VERSION" >&2
+        exit 1
+    fi
+    if [ -z "$floor" ]; then
+        echo "  ERROR: jmap_client.nimble has no nim requires floor" >&2
+        status=1
+    elif [ "$floor" != "$expected" ]; then
+        echo "  ERROR: jmap_client.nimble says $floor, mise.toml says $expected" >&2
+        status=1
+    fi
+    if ! grep -qx 'ARG NIM_VERSION' .devcontainer/Dockerfile; then
+        echo "  ERROR: .devcontainer/Dockerfile must declare ARG NIM_VERSION with no default" >&2
+        status=1
+    fi
+    if ! grep -qE '^ *NIM_VERSION: \$\{NIM_VERSION:\?' .devcontainer/docker-compose.yml; then
+        echo "  ERROR: .devcontainer/docker-compose.yml must pass NIM_VERSION: \${NIM_VERSION:?...}" >&2
+        status=1
+    fi
+    if ! grep -q 'mise.toml' .devcontainer/scripts/initialize.sh; then
+        echo "  ERROR: .devcontainer/scripts/initialize.sh no longer reads mise.toml" >&2
+        status=1
+    fi
     [ "$status" -eq 0 ] || exit 1
-    expected="${found[mise.toml]}"
-    for file in "${!found[@]}"; do
-        if [ "${found[$file]}" != "$expected" ]; then
-            echo "  ERROR: $file says ${found[$file]}, mise.toml says $expected" >&2
-            status=1
-        fi
-    done
-    [ "$status" -eq 0 ] || exit 1
-    echo "Nim version drift lint passed (all four sites agree on $expected)"
+    echo "Nim version drift lint passed (mise.toml and the nimble floor agree on $expected; image build reads the registry)"
 
 # H13 module-path lock lint. Backs A10a/A10b (P1, P5, P6, P20,
 # P23). Bidirectional comparison: top-level .nim files under
@@ -723,7 +726,10 @@ docs:
 # Clean all build artifacts
 clean:
     @echo "Cleaning build artifacts..."
-    rm -rf bin/ nimcache/ htmldocs/ testresults/
+    rm -rf bin/ htmldocs/ testresults/
+    @# nimcache/ is a volume mount point in the devcontainer and cannot be
+    @# removed there, so empty it instead.
+    find nimcache -mindepth 1 -delete 2>/dev/null || true
     rm -f core.*
     rm -f testresults.html outputGotten.txt
     rm -f tests/megatest tests/megatest.nim

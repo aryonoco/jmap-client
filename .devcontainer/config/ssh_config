@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# ~/.ssh is the host's directory mounted read-only, so ssh cannot record
+# new host keys there. Record them in container-local state instead, and
+# trust GitHub through the keys pinned in the image.
+UserKnownHostsFile ~/.local/state/ssh/known_hosts
+GlobalKnownHostsFile /etc/ssh/ssh_known_hosts

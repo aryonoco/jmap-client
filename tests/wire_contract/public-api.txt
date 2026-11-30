@@ -535,7 +535,7 @@ func addEmailCopyAndDestroy (b: sink RequestBuilder, fromAccountId: AccountId, a
 func addEmailGet (b: sink RequestBuilder, accountId: AccountId, ids: Opt[Referencable[seq[Id]]] = Opt.none(Referencable[seq[Id]]), bodyFetchOptions: EmailBodyFetchOptions = default(EmailBodyFetchOptions)): (RequestBuilder, ResponseHandle[GetResponse[Email]])
 func addEmailQuery (b: sink RequestBuilder, accountId: AccountId, filter: Opt[Filter[EmailFilterCondition]] = Opt.none(Filter[EmailFilterCondition]), sort: Opt[seq[EmailComparator]] = Opt.none(seq[EmailComparator]), queryParams: QueryParams = QueryParams(), collapseThreads: bool = false): (RequestBuilder, ResponseHandle[QueryResponse[Email]])
 func addEmailQueryChanges (b: sink RequestBuilder, accountId: AccountId, sinceQueryState: JmapState, filter: Opt[Filter[EmailFilterCondition]] = Opt.none(Filter[EmailFilterCondition]), sort: Opt[seq[EmailComparator]] = Opt.none(seq[EmailComparator]), maxChanges: Opt[MaxChanges] = Opt.none(MaxChanges), upToId: Opt[Id] = Opt.none(Id), calculateTotal: bool = false, collapseThreads: bool = false): (RequestBuilder, ResponseHandle[QueryChangesResponse[Email]])
-func addEmailQueryWithThreads (b: sink RequestBuilder, accountId: AccountId, filter: Filter[EmailFilterCondition], sort: seq[EmailComparator] = @[], queryParams: QueryParams = QueryParams(), collapseThreads: bool = true, displayProperties: NonEmptySeq[EmailGetProperty] = DefaultDisplayProperties, displayBodyFetchOptions: EmailBodyFetchOptions = EmailBodyFetchOptions(fetchBodyValues: bvsAll, maxBodyValueBytes: Opt[T](oResultPrivate: true, vResultPrivate: value(parseUnsignedInt(256))))): (RequestBuilder, EmailQueryThreadChain)
+func addEmailQueryWithThreads (b: sink RequestBuilder, accountId: AccountId, filter: Filter[EmailFilterCondition], sort: seq[EmailComparator] = @[], queryParams: QueryParams = QueryParams(), collapseThreads: bool = true, displayProperties: NonEmptySeq[EmailGetProperty] = DefaultDisplayProperties, displayBodyFetchOptions: EmailBodyFetchOptions = EmailBodyFetchOptions(fetchBodyValues: bvsAll, maxBodyValueBytes: ( Opt[T](oResultPrivate: true, vResultPrivate: value(parseUnsignedInt(256)))))): (RequestBuilder, EmailQueryThreadChain)
 func addEmailSet (b: sink RequestBuilder, accountId: AccountId, ifInState: Opt[JmapState] = Opt.none(JmapState), create: Opt[Table[CreationId, EmailBlueprint]] = Opt.none(Table[CreationId, EmailBlueprint]), update: Opt[NonEmptyEmailUpdates] = Opt.none(NonEmptyEmailUpdates), destroy: Opt[Referencable[seq[Id]]] = Opt.none(Referencable[seq[Id]])): (RequestBuilder, ResponseHandle[SetResponse[EmailCreatedItem, PartialEmail]])
 func addMailboxChanges (b: sink RequestBuilder, accountId: AccountId, sinceState: JmapState, maxChanges: Opt[MaxChanges] = Opt.none(MaxChanges)): (RequestBuilder, ResponseHandle[MailboxChangesResponse])
 func addMailboxGet (b: sink RequestBuilder, accountId: AccountId, ids: Opt[Referencable[seq[Id]]] = Opt.none(Referencable[seq[Id]])): (RequestBuilder, ResponseHandle[GetResponse[Mailbox]])
@@ -1512,6 +1512,7 @@ func < (a, b: MaxChanges): bool
 func < (a, b: MtPriority): bool
 func < (a, b: UnsignedInt): bool
 func < (a: Idx, b: int): bool
+func < (a: int, b: Idx): bool
 func <= (a, b: HoldForSeconds): bool
 func <= (a, b: Idx): bool
 func <= (a, b: JmapInt): bool
@@ -1519,6 +1520,7 @@ func <= (a, b: MaxChanges): bool
 func <= (a, b: MtPriority): bool
 func <= (a, b: UnsignedInt): bool
 func <= (a: Idx, b: int): bool
+func <= (a: int, b: Idx): bool
 func == (a, b: AccountId): bool
 func == (a, b: ApiUrl): bool
 func == (a, b: BlobId): bool
@@ -1562,8 +1564,6 @@ func == (a, b: SubjectCode): bool
 func == (a, b: UTCDate): bool
 func == (a, b: UnsignedInt): bool
 func == (a: Idx, b: int): bool
-func > (a: Idx, b: int): bool
-func >= (a: Idx, b: int): bool
 const Base64UrlChars : set[char]
 type Idx
 type ValidationError

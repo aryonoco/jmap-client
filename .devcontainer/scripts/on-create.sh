@@ -17,11 +17,16 @@ sudo chown -R vscode:vscode \
 # the volume is pre-seeded instead.
 sudo chown vscode:vscode /home/vscode/.claude 2>/dev/null || true
 
+# nimcache is a volume inside the workspace. The image cannot pre-own its
+# mount point because the workspace bind mount masks it, so a new volume
+# arrives root-owned. Non-recursive for the same reason as .claude.
+workspace="${JMC_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+sudo chown vscode:vscode "${workspace}/nimcache" 2>/dev/null || true
+
 # A freshly created named volume is empty; mise expects its state directory.
 mkdir -p /home/vscode/.local/share/mise/state
 mkdir -p /home/vscode/.nimble
 
 # Restrict credential directories to owner-only access.
-chmod 700 /home/vscode/.ssh 2>/dev/null || true
 chmod 700 /home/vscode/.config/gh 2>/dev/null || true
 chmod 700 /home/vscode/.claude 2>/dev/null || true

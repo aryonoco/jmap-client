@@ -11,7 +11,7 @@ Early development.
 
 ## Building
 
-Requires Nim >= 2.2.0. Development environment provided via devcontainer.
+Requires Nim >= 2.2.14. Development environment provided via devcontainer.
 
 ```bash
 just build          # Build shared library (.so/.dylib/.dll)

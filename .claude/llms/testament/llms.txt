@@ -1,6 +1,6 @@
 # Testament — Section Index
-# Source: .claude/llms/testament/llms-full.txt (1101 lines)
-# Concatenated from Nim 2.2.8 sources in .nim-reference/
+# Source: .claude/llms/testament/llms-full.txt (1105 lines)
+# Concatenated from Nim 2.2.14 sources in .nim-reference/
 
 ## doc/testament.md — Upstream Documentation (lines 7–398)
 
@@ -22,7 +22,7 @@
 - Cmd variable interpolation ($target, $options, $file, $filedir): lines 280–296
 - Unit test examples (reject, ccodecheck, exitcode, output, js, compile): lines 299–398
 
-## testament/specs.nim — Spec Parser (lines 404–928)
+## testament/specs.nim — Spec Parser (lines 404–932)
 
 ### Type Definitions
 - TTestAction enum (run, compile, reject): lines 434–437
@@ -44,21 +44,21 @@
 
 ### Parsing
 - parseTargets: lines 704–712
-- initSpec, isCurrentBatch: lines 714–721
-- parseSpec (main parser — every valid key and handler): lines 723–928
+- initSpec, isCurrentBatch: lines 714–725
+- parseSpec (main parser — every valid key and handler): lines 727–932
 
-## testament/lib/stdtest/testutils.nim — Test Utilities (lines 934–1059)
+## testament/lib/stdtest/testutils.nim — Test Utilities (lines 938–1063)
 
-- flakyAssert template (flaky test handling): lines 941–963
-- greedyOrderedSubsetLines (nimout matching algorithm): lines 968–993
-- enableRemoteNetworking template: lines 995–1000
-- disableSSLTesting template: lines 1002–1005
-- whenRuntimeJs, whenVMorJs templates: lines 1007–1029
-- accept/reject templates (compiles check): lines 1031–1035
-- disableVm template: lines 1037–1039
-- assertAll macro (VM-compatible assertions): lines 1041–1059
+- flakyAssert template (flaky test handling): lines 945–967
+- greedyOrderedSubsetLines (nimout matching algorithm): lines 972–997
+- enableRemoteNetworking template: lines 999–1004
+- disableSSLTesting template: lines 1006–1009
+- whenRuntimeJs, whenVMorJs templates: lines 1011–1033
+- accept/reject templates (compiles check): lines 1035–1039
+- disableVm template: lines 1041–1043
+- assertAll macro (VM-compatible assertions): lines 1045–1063
 
-## testament/lib/stdtest/unittest_light.nim — Lightweight Assertions (lines 1065–1101)
+## testament/lib/stdtest/unittest_light.nim — Lightweight Assertions (lines 1069–1105)
 
-- mismatch proc (diagnostic diff output): lines 1068–1097
-- assertEquals proc (assert with diagnostics): lines 1099–1101
+- mismatch proc (diagnostic diff output): lines 1072–1101
+- assertEquals proc (assert with diagnostics): lines 1103–1105
