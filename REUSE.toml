@@ -13,7 +13,6 @@ path = [
   "tests/**",
   "*.nimble",
   "config.nims",
-  "nimble.paths",
   ".devcontainer/**",
   ".github/**",
   "justfile",
