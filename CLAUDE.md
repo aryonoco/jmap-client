@@ -56,7 +56,7 @@ You are running in the  devcontainer. Tooling is managed by `mise.toml` - single
 ## Commands
 
 - `just` - Show all available commands
-- `just setup` - Install dependencies and git hooks (`core.hooksPath` → `.githooks/`)
+- `just setup` - Install project dependencies (and, inside the devcontainer, agents and MCP config)
 - `just build` / `just build-release` - Build `bin/libjmap_client.so`
 - `just test` - Run fast suite (skips slow files in `tests/testament_skip.txt`); agents should use this for validation and leave `just test-full` (runs everything) for the user.
 - `just test-file <path>` - Run a single testament file

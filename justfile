@@ -39,13 +39,11 @@ versions:
 # SETUP
 # =============================================================================
 
-# Install git hooks (safe to run repeatedly)
-install-hooks:
-    @git config core.hooksPath .githooks
-    @echo "Git hooks installed (core.hooksPath → .githooks/)"
-
 # Install project dependencies
-setup: install-hooks
+setup:
+    @# Older clones still point core.hooksPath at the deleted .githooks/;
+    @# exit 5 ("not set") is the normal case and is ignored.
+    -git config --unset core.hooksPath
     @echo "Installing project dependencies..."
     nimble refresh
     nimble install -d --accept
