@@ -78,4 +78,9 @@ USER root
 # audit had no sources to read.
 RUN ln -s /home/vscode/nim /.nim-reference
 
+# Host git settings, filtered by initialize.sh on the host. Git ignores an
+# include whose file is missing, so the image works before the first
+# initializeCommand has run.
+RUN git config --system include.path /workspaces/jmap-client/.devcontainer/host.gitconfig
+
 WORKDIR /workspaces/jmap-client

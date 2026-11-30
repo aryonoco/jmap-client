@@ -143,6 +143,9 @@
     "VISUAL": "nano"
   },
 
+  // Runs on the host before the container exists: it writes the filtered
+  // host git config and the .env that compose reads NIM_VERSION from.
+  "initializeCommand": "bash .devcontainer/scripts/initialize.sh",
   "onCreateCommand": "bash .devcontainer/scripts/on-create.sh",
   "postCreateCommand": "bash .devcontainer/scripts/post-create.sh",
   "postStartCommand": "bash .devcontainer/scripts/post-start.sh",
