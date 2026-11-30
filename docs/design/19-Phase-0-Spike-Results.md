@@ -270,6 +270,206 @@ Portability by design (D6). None of this was run; it is a mapping only.
 
 ## S1b. Fatal paths and signals
 
+**Question.** S1b has no row of its own in doc 18 §11. This plan split it
+from S1 because phase 1's fatal callback (§6.6, "Fatal paths"; F2 and F3)
+depends on it. The question it answers is: can Nim's `outOfMemHook` and
+`unhandledExceptionHook` send every runtime fatal path to a host callback
+followed by `abort()`, with nothing written to stderr and no `exit()`, on
+any thread? And does `-d:noSignalHandler` leave every signal disposition
+untouched?
+
+**Answer.** Yes, both. Under `--mm:arc --panics:on -d:useMalloc` and the
+default goto exceptions, the two hooks intercept both fatal paths before
+the runtime writes or exits. A true out-of-memory (a NULL from the
+allocator) goes `allocImpl` → `raiseOutOfMem` → `outOfMemHook`. Every
+Defect goes through `unhandledExceptionHook`, IndexDefect included. Its
+path is `raiseIndexError2` → `sysFatal` (`fatal.nim`'s goto/setjmp branch,
+which is a plain `raise`) → `raiseExceptionEx` → `raiseExceptionAux`. Under
+`nimPanics` that calls `reportUnhandledError(e)` before anything else, and
+`reportUnhandledError` calls the hook first, then
+`reportUnhandledErrorAux` (stderr), then `rawQuit(1)` (`exit`). A hook that
+never returns therefore suppresses both the stderr write and the `exit`.
+No Defect path reaches `rawQuit` directly. Both hooks are ordinary process
+globals, not `{.threadvar.}` (only `localRaiseHook` is). So one
+installation in the lazy initialiser covers foreign host threads.
+`-d:noSignalHandler` removes every `signal()` call. The probe found zero
+disposition changes, and the same probe found six against a control
+build without the flag. The `exit`, `fwrite`, `fflush` and `stderr`
+references remain in `system.nim`'s object, but every caller is dominated
+by one of the two hooks.
+
+**Evidence.** Same toolchain as S1a: Linux aarch64; Nim 2.2.14 under the
+repository `config.nims` battery (`--mm:arc --threads:on --panics:on`,
+goto exceptions); gcc 14.2.0 (Debian 14.2.0-19); glibc 2.41. The library is
+S1a's M1 build (`--app:lib --noMain -d:useMalloc -d:noSignalHandler
+--nimMainPrefix:spike`, forced `redirect.h`). The probe `t_fatal.c` was
+compiled with `gcc -std=c11 -Wall -Wextra -Werror
+-fsanitize=address,undefined`. Every case ran in a `fork()`ed child whose
+stderr was a pipe, with a second pipe as the handler's marker channel. The
+parent drained both pipes, then called `waitpid`. Out-of-memory was
+injected with `spike_set_fail_after(n)`: every trampoline acquisition after
+the first *n* returns NULL. RED: `NIMFLAGS=-d:spikeNoFatalHooks bash
+build.sh m1 && ./t_fatal` (Task 1's runtime, with the exports present but
+no hooks). GREEN: `bash build.sh m1 && ./t_fatal`, then the same with
+`NIMFLAGS=-d:release`. The control is `./t_fatal_sig`, linked against
+`libspike_sig.so`, which is identical except that `-d:noSignalHandler` is
+dropped. S1a's `t_alloc` still passes (0 failed) in every build.
+
+| Test | RED (no hooks) | GREEN (debug and `-d:release`, identical) |
+|---|---|---|
+| `oom_calls_handler_then_abort` (`spike_set_fail_after(100)` before the first call, then `spike_alloc_work(100000)`) | FAIL: exit 1, no marker, stderr 14 bytes `out of memory\n` | PASS: SIGABRT, marker `F:out of memory`, stderr 0 bytes |
+| `oom_after_init_calls_handler_then_abort` (an extra test: initialise first, then arm and work) | FAIL: exit 1, stderr `out of memory\n` | PASS: SIGABRT, `F:out of memory`, 0 bytes |
+| `defect_calls_handler_then_abort` (`spike_trigger_defect()`: `xs[xs.len]` on a 3-element seq) | FAIL: exit 1, stderr 3,186 bytes (stack trace, then `Error: unhandled exception: index 3 not in 0 .. 2 [IndexDefect]`) | PASS: SIGABRT, `F:internal bug check`, 0 bytes |
+| `no_handler_still_aborts_silently` (OOM and defect, no handler) | FAIL: exit 1 for both, stderr 14 and 3,197 bytes | PASS: SIGABRT for both, no marker, 0 bytes |
+| `hooks_fire_on_foreign_thread` (initialise on the main thread, set the handler, then trigger the defect on a new `pthread`) | FAIL: exit 1, stderr 2,825 bytes | PASS: SIGABRT, `F:internal bug check`, 0 bytes. The hooks are not thread-local |
+| `fatal_handler_set_once` (an extra test: two calls to `spike_set_fatal_handler`) | PASS: `0`, then `-1` (C-side, independent of the hooks) | PASS: `0`, then `-1` |
+| `signal_dispositions_unchanged` (`sigaction` snapshot of signals 1 to `NSIG-1`, without SIGKILL and SIGSTOP, before the first call and after two `spike_alloc_work(1000)` calls) | PASS: 0 differences (S1a's build already had `-d:noSignalHandler`) | PASS: 0 differences, stderr 0 bytes |
+| `signal_control_detects_f2` (the same comparison, linked against the build without `-d:noSignalHandler`) | PASS: 6 differences | PASS: 6 differences: 2 SIGINT, 4 SIGILL, 6 SIGABRT, 8 SIGFPE, 11 SIGSEGV (Nim's `signalHandler`) and 13 SIGPIPE (`SIG_IGN`). SIGBUS is not touched on Linux, because `ansi_c` declares `SIGBUS` only for macOS and Haiku, where Nim would also install a handler for it |
+| OOM inside `spikeNimMain` (an ad hoc check: `spike_set_fail_after(0)`, then `spike_alloc_work(0)`, with a `backtrace()` handler) | | The probe's `NimMain` makes no trampoline allocation. The first failure was `initTable` inside `work`, so the hook was not exercised inside `NimMain` itself. It is installed before `NimMain` anyway (see the recipe), and the defect tests show that `NimMain` does not reset it |
+
+The handler sees static strings only. The defect's message, built by
+`formatErrorIndexBound`, is dropped. The snapshot compares `sa_handler`,
+`sa_flags` and mask membership (`sigismember` over every signal), not the
+raw struct. glibc fills only the kernel's 8 bytes of the 128-byte
+`sigset_t`, so a `memcmp` of the mask reported all 60 signals as changed in
+the first RED run.
+
+Static exit and stderr audit, from the `-d:release` build. Every object was
+checked with `nm -u` for `exit`, `_exit`, `_Exit`, `abort`, `fwrite`,
+`fputs`, `fputc`, `fprintf`, `vfprintf`, `printf`, `puts`, `putchar`,
+`write`, `perror`, `fflush`, `stderr`, `stdout`, `signal` and `sigaction`
+(plus the `_chk` variants). The debug build has the same set. The control
+build adds `signal`.
+
+| Object | Symbol | Caller in the generated C (`@psystem.nim.c`) | Classification |
+|---|---|---|---|
+| `@psystem.nim.c.o` | `stderr`, `fwrite`, `fflush` | `raiseOutOfMem` → `rawWrite(stderr, "out of memory\n")` | Unreachable once the hooks are installed: `outOfMemHook` is called first and never returns |
+| `@psystem.nim.c.o` | `exit` | `raiseOutOfMem` → `rawQuit(1)` | Unreachable, for the same reason |
+| `@psystem.nim.c.o` | `stderr`, `fwrite`, `fflush` | `showErrorMessage` → `writeToStdErr` → `rawWriteString`, called only by `reportUnhandledErrorAux` | Unreachable: `reportUnhandledError` calls `unhandledExceptionHook` before `reportUnhandledErrorAux` |
+| `@psystem.nim.c.o` | `exit` | `raiseExceptionAux` (the `nimPanics` Defect branch, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
+| `@psystem.nim.c.o` | `exit` | `raiseDefect` (a Defect caught by a bare `except`, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
+| `@psystem.nim.c.o` | `exit` | `nimTestErrorFlag` (emitted at the end of each module's init in `NimMain`, after `reportUnhandledError`) | Unreachable: dominated by `reportUnhandledError` |
+| `@mtrampolines.c.o` | `abort` | `spike_fatal` | Intended: the one exit from the library |
+| every other object (`alloclib`, `hashes`, `math`, `os`, `tables`, `times`, `std/*`) | none | | None found |
+| | | | Reachable, so phase 1 must remove it: none. libc-internal: none |
+
+**Recipe for phase 1.**
+
+Build flags: the S1a set, unchanged. `-d:noSignalHandler` is what closes
+F2. Keep the default goto exceptions. `--exceptions:quirky` would switch
+`sysFatal` to its `fatal.nim` branch that writes to stderr and calls
+`rawQuit 1` directly, bypassing both hooks. Phase 1 must not set `--exceptions`.
+
+The handler lives in C, beside the allocator table. It can be set from any
+thread, before or after first use, and only once:
+
+```c
+typedef void (*jmap_fatal_fn)(void *ud, const char *reason); /* reason is static */
+enum { FATAL_UNSET, FATAL_SETTING, FATAL_SET };
+static atomic_int fatal_state = FATAL_UNSET;
+static jmap_fatal_fn fatal_fn;
+static void *fatal_ud;
+static atomic_flag fatal_entered = ATOMIC_FLAG_INIT;
+
+int set_fatal_handler(jmap_fatal_fn fn, void *ud) {   /* never initialises */
+    if (fn == NULL) return -1;
+    int expected = FATAL_UNSET;
+    if (!atomic_compare_exchange_strong(&fatal_state, &expected, FATAL_SETTING))
+        return -1;                                     /* second call: misuse */
+    fatal_fn = fn; fatal_ud = ud;
+    atomic_store(&fatal_state, FATAL_SET);             /* publishes fn and ud together */
+    return 0;
+}
+/* A second fatal (from the handler itself, or a racing thread) skips the
+ * handler, so it can neither recurse nor run twice. */
+_Noreturn void jmap__fatal(const char *reason) {
+    if (!atomic_flag_test_and_set(&fatal_entered) && atomic_load(&fatal_state) == FATAL_SET)
+        fatal_fn(fatal_ud, reason);
+    abort();
+}
+
+static void run_init(void) {          /* inside pthread_once, as in S1a */
+    seal_hooks();
+    jmapInstallFatalHooks();          /* before NimMain: NimMain may allocate */
+    jmapNimMain();
+}
+```
+
+Hook installation, in Nim:
+
+```nim
+proc jmapFatal(reason: cstring) {.importc: "jmap__fatal", cdecl, noreturn,
+                                   raises: [], tags: [].}
+
+proc onOutOfMem() {.nimcall, tags: [], gcsafe, raises: [].} =
+  jmapFatal("out of memory")
+
+proc onUnhandled(e: ref Exception) {.nimcall, tags: [], gcsafe, raises: [].} =
+  jmapFatal("internal bug check")   # e.msg is heap data, not a static reason
+
+proc jmapInstallFatalHooks() {.exportc: "jmapInstallFatalHooks", cdecl.} =
+  ## Called before NimMain: both hooks are plain process globals, which
+  ## NimMain does not reset, so no runtime state is needed to set them.
+  outOfMemHook = onOutOfMem
+  unhandledExceptionHook = onUnhandled
+```
+
+The signatures must match `system.nim` exactly (`nimcall, tags: [], gcsafe,
+raises: []`). The hooks are written once, inside `pthread_once`, and every
+reader runs after some export's `lazy_init`. So `pthread_once` provides the
+happens-before ordering, and no atomics are needed on the Nim side.
+
+Hygiene ctests to keep (phase 1, §9 "Process-hygiene ctests"): the six
+brief tests above, run under `fork()` with stderr on a pipe. Use
+`sigismember` for mask comparison. Keep the control build so the signal
+test is shown to detect F2. A static gate over the `nm -u` output of every
+Nim object should allow exactly `exit`, `fwrite`, `fflush` and `stderr`,
+in `system.nim`'s object only, with the dominance argument above as the
+justification. Any new reference in any other object fails the gate.
+
+**Consequences for doc 18.**
+- §6.6, "Fatal paths". Confirmed as written. Proposed additions: "The
+  callback runs on the thread that hit the condition, which may be any host
+  thread. It may run with the heap exhausted, so it must not allocate
+  through jmap, and should restrict itself to async-signal-safe work. It
+  can be set before or after first use. A second set, or a NULL callback,
+  returns `JMAP_E_MISUSE`. A fatal condition raised inside the callback
+  skips it and aborts." The reasons are exactly `"out of memory"` and
+  `"internal bug check"`. A Defect raised while allocation is failing
+  surfaces as `"out of memory"`, because the exception object itself
+  cannot be allocated.
+- §2.3 and §8 "Symbol hygiene" ("calls `exit()`", "No code path writes to
+  stderr"). The runtime keeps the code: `system.nim`'s object still imports
+  `exit`, `fwrite`, `fflush` and `stderr`. Proposed wording: "No reachable
+  code path writes to stderr or calls `exit()`. The Nim runtime's remaining
+  references are dominated by `outOfMemHook` and `unhandledExceptionHook`,
+  which jmap installs before `NimMain` and which never return." The D32
+  gate list gains the `nm -u` audit with that four-symbol allowance.
+- D27 (binary hygiene) should record `--exceptions:goto` (the default) as
+  load-bearing, for the reason in the recipe.
+- No change for thread-local hooks: the plan's Task 11 item "S1b, if the
+  hooks are thread-local" does not arise.
+
+**Open items.**
+- A nil dereference, a stack overflow, or a crash in a host callback is not
+  a Nim Defect, and no hook sees it. A nil `ref` field read under the
+  battery with `-d:noSignalHandler` ended in a plain SIGSEGV (status 139)
+  in both debug and `-d:release` (an ad hoc `nilprobe.nim`). The host's
+  handlers see that signal.
+  That matches §2.3 (jmap owns no signal dispositions), but it is a third
+  "fatal" class outside the callback. The header should say so.
+- A `CatchableError` escaping an export cannot happen under `raises: []`.
+  One escaping a module's top-level code during `NimMain` reaches
+  `nimTestErrorFlag` → `reportUnhandledError` → the hook, with the reason
+  `"internal bug check"`. That is acceptable, but not probed.
+- Whether `jmap_global_set_fatal_handler` with a NULL callback is misuse
+  (as probed) or "clear". Clearing would break set-once.
+- Windows and macOS (D6, by design and not run). The hooks are portable
+  Nim. `abort()` exists on both. On Windows, `abort()` may show the CRT
+  dialog unless `_set_abort_behavior` is configured. That is a process-wide
+  setting, so it belongs to the host. Phase 1 should note it, not change
+  it.
+
 ## S2a. Deadlines and cancellation
 
 ## S2b. Streams and environment
