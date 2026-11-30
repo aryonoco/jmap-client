@@ -317,13 +317,16 @@ func `<=`*(a: Idx, b: int): bool {.inline.} =
   ## Read-only mixed less-or-equal; see ``<(Idx, int)`` for rationale.
   a.rawValue <= b
 
-func `>=`*(a: Idx, b: int): bool {.inline.} =
-  ## Read-only mixed greater-or-equal; see ``<(Idx, int)`` for rationale.
-  a.rawValue >= b
+func `<`*(a: int, b: Idx): bool {.inline.} =
+  ## Mirror of ``<(Idx, int)``. Defined instead of ``>(Idx, int)``:
+  ## system's ``>`` template rewrites ``i > n`` to ``n < i``, and
+  ## defining ``>`` directly trips ``InvalidCmpOp``.
+  a < b.rawValue
 
-func `>`*(a: Idx, b: int): bool {.inline.} =
-  ## Read-only mixed greater-than; see ``<(Idx, int)`` for rationale.
-  a.rawValue > b
+func `<=`*(a: int, b: Idx): bool {.inline.} =
+  ## Mirror of ``<=(Idx, int)``; serves ``i >= n`` through system's
+  ## ``>=`` template, as ``<(int, Idx)`` does for ``>``.
+  a <= b.rawValue
 
 func `==`*(a: Idx, b: int): bool {.inline.} =
   ## Read-only mixed equality; see ``<(Idx, int)`` for rationale.
