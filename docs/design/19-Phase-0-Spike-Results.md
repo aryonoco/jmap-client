@@ -1994,9 +1994,15 @@ about 2 minutes of wall time on *N* cores and 2*N* CPU-minutes. Longer
 campaigns (600 s or more) belong in a nightly job (*inferred*: one
 600 s run per build is all that was measured). On Nim 2.2.14,
 leak detection must stay off for any of this to pass, and RSS then
-grows by about 0.5 to 1 GB a minute per target (D to G). That
-rules out runs of more than a few minutes in 2 GiB CI runners until
-the leaks are fixed.
+grows by about 0.5 to 1 GB a minute per target (D to G). Measured
+ceilings at `-rss_limit_mb=2048`: about 140 s for a release target
+(E: 2,063 MB at 143 s) and about 270 s for a debug one (D: 2,055 MB
+at 272 s). A 120 s release gate would therefore end at about 1.7 GB,
+some 85% of the limit (*inferred* by linear scaling from E), so it is
+already near the limit on Nim 2.2.14. A 2 GiB runner cannot hold
+that limit plus ASan's shadow and the OS. Each concurrent target
+needs a runner with about 4 GiB or more (*inferred*, not measured),
+until the leaks are fixed.
 
 **Consequences for doc 18.**
 - §9, fuzzing row, and D32: a fuzz gate with leak detection on cannot
