@@ -932,6 +932,344 @@ stall_dns.c -ldl`.
 
 ## S2b. Streams and environment
 
+**Question.** libcurl from Nim: cancellation latency through the progress
+callback, total deadlines including DNS, streaming read/write callbacks,
+`CURLOPT_NOSIGNAL`, and the full list of per-handle options that isolate
+libcurl from the environment. (S2a answers the binding, the deadlines and
+cancellation latency; S2b answers streaming and the environment.)
+
+**Answer.** Streaming: yes. A `READFUNCTION` generator uploads 256 MiB
+and a discarding `WRITEFUNCTION` downloads 256 MiB with peak RSS growth
+of at most 2,276 KiB (threshold 8 MiB). A write callback that returns
+`CURL_WRITEFUNC_ERROR` ends the transfer with 23 within 0.1 ms, so the
+core's own byte budget can be enforced in the callback, at most one
+callback's worth (16 KiB at most) over the budget.
+`CURLOPT_MAXFILESIZE_LARGE` also stops a chunked body mid-stream with 63,
+but only from libcurl 8.4.0. `CURLOPT_NOSIGNAL=1`: with SIGPIPE at
+`SIG_DFL`, a peer that resets mid-upload costs a transfer error (52 over
+HTTP, 55 or 56 over HTTPS), never the process, and no signal disposition
+changes across `curl_global_init` and every transfer. Redirects: with
+`FOLLOWLOCATION=0` libcurl hands back the 302 and its target. Environment:
+the brief's candidate option set is not enough. libcurl still reads
+`no_proxy`/`NO_PROXY` on every transfer, and `NO_PROXY` overrides even an
+explicit `CURLOPT_PROXY` (measured). Adding `CURLOPT_NOPROXY ""` leaves
+no environment read per handle or per transfer. What remains is
+process-wide: `OPENSSL_CONF` (or OpenSSL's default `openssl.cnf`) and
+`SSLKEYLOGFILE`, both read in `curl_global_init`, the latter actually
+writing TLS 1.3 secrets; and load-time reads by the constructors of
+libcurl's dependency closure. `CURL_SSL_BACKEND` is never read by this
+single-backend build.
+
+**Evidence.** Same host and versions as S2a: Linux aarch64 (kernel
+7.2.12), Nim 2.2.14 under the repository `config.nims` battery (debug
+build), gcc 14.2.0, glibc 2.41, libcurl 8.14.1 (Debian
+`8.14.1-2+deb13u7`, OpenSSL 3.5.9), Python 3.13.5, strace 6.13. Fixture:
+S2a's `fixture.py` on 127.0.0.1:18080 (HTTP) and :18443 (HTTPS,
+`DNS:localhost` certificate, trusted through `CAINFO=cert.pem`). Every
+handle in the main process sets `NOSIGNAL=1`, `QUICK_EXIT=1`,
+`PROXY=""`, `CAINFO` and `TIMEOUT_MS=120000`. Peak RSS is `VmHWM` from
+`/proc/self/status`, reset to the current RSS by writing `5` to
+`/proc/self/clear_refs` before each streaming row, so every row measures
+its own peak (the reset is itself a control row). The probe sets SIGPIPE
+to `SIG_DFL` before its first snapshot, because the launching shell had
+it ignored. RED: `nim c -r t_s2b.nim` with no fixture, no proxy trap and
+no `getenv_log.so`. GREEN: `./t_s2b` with `python3 -I fixture.py …`,
+`python3 -I proxy_trap.py --count-file trap.count` and the shim built.
+The GREEN numbers below are from the last of three GREEN runs; the
+earlier two (with fewer extra rows) agree within the ranges given.
+
+| Test | RED | GREEN |
+|---|---|---|
+| `upload_streams_constant_memory` (PUT 268,435,456 B to `/sink`, `READFUNCTION` generator, `UPLOAD=1`, `INFILESIZE_LARGE`) | FAIL: rc 7 | PASS: rc 0, HTTP 200, server counted 268435456; `VmHWM` 11,004 → 11,220 KiB (**+216 KiB**); 80 ms |
+| `download_streams_constant_memory` (`/big?mib=256`, discarding `WRITEFUNCTION`) | FAIL: rc 7 | PASS: 268,435,456 B (callback and `SIZE_DOWNLOAD_T`); largest call 16,384 B; **+0 KiB**; 41 ms |
+| the same upload over HTTPS (extra) | FAIL | PASS: **+2,276 KiB**; 197 ms |
+| the same download over HTTPS (extra) | FAIL | PASS: **+0 KiB**; 102 ms |
+| control: a sink that keeps a 32 MiB body (extra) | | +94,240 KiB: the metric does see buffering |
+| control: `clear_refs` reset (extra; 64 MiB anonymous `mmap`, touched, `munmap`ed) | | PASS: 107,832 → 172,852 KiB, then 107,832 KiB after the reset |
+| `write_callback_abort` (`/big?mib=256`; return `CURL_WRITEFUNC_ERROR` once past 1 MiB) | FAIL: rc 7 | PASS: rc 23 after 1,054,720–1,064,960 B; `curl_easy_perform` returned 0.0–0.1 ms after the callback |
+| `chunked_cap`, libcurl's cap (`/chunked-forever`, 1 KiB chunks every 10 ms, `MAXFILESIZE_LARGE=1048576`) | rc 7 | rc **63** (`FILESIZE_EXCEEDED`) mid-stream; exactly 1,048,576 B delivered; 11.4 s |
+| `chunked_cap`, the core's budget path (no libcurl cap; counting callback, budget 1,048,576) | FAIL: rc 7 | PASS: rc 23; 1,049,600 B delivered = budget + one 1,024 B call |
+| control: raw `write()` (no `MSG_NOSIGNAL`) of an 8 MiB POST to `/close-early`, SIGPIPE `SIG_DFL` (extra, child process) | exit 2 (no server) | killed by SIGPIPE (shell status 141): the endpoint does provoke it |
+| `no_sigpipe` (http): POST 8 MiB to `/close-early`, `NOSIGNAL=1`, 10 runs | FAIL: rc 7 | PASS: survived; rc **52** (`GOT_NOTHING`) every run |
+| `no_sigpipe` (https), 10 runs | FAIL: rc 7 | PASS: survived; rc **55** (`SEND_ERROR`) or **56** (`RECV_ERROR`), by timing |
+| `redirect_not_followed` (`/redirect?to=https://localhost:18443/sink`, `FOLLOWLOCATION=0`) | FAIL: rc 7 | PASS: rc 0, HTTP 302, `CURLINFO_REDIRECT_URL` = the target |
+| … `file:///etc/hostname` with `PROTOCOLS_STR "https,http"` | PASS: rc 1 | PASS: rc 1 (`UNSUPPORTED_PROTOCOL`) |
+| control: `file:///etc/hostname` without `PROTOCOLS_STR` (extra) | rc 0, 12 B | rc 0, 12 B read |
+| `signal_dispositions_unchanged` (handler, flags and mask by `sigismember`, signals 1–64; before `curl_global_init`, after it, after every transfer above, and from inside the HTTP download's write callback at 64 MiB) | FAIL: no mid-transfer snapshot | PASS: no difference in any snapshot |
+| `environment_isolation` (final option set; see below) | FAIL: no getenv log (shim missing) | PASS: two GETs of `/big?mib=1` succeed, 1,048,576 B each; proxy trap counted **0**; 0 getenv calls per handle or per transfer |
+
+`environment_isolation` runs the probe as a child through `env -i`, so
+the hostile variables are the whole environment: `PATH=/usr/bin:/bin`;
+`http_proxy`, `HTTP_PROXY`, `https_proxy`, `HTTPS_PROXY` and `ALL_PROXY`
+= `http://127.0.0.1:18999`; `NO_PROXY` empty; `CURL_CA_BUNDLE`,
+`SSL_CERT_FILE`, `SSL_CERT_DIR` and `OPENSSL_CONF` = `/nonexistent`;
+`SSLKEYLOGFILE=$PWD/keys.log`; `CURL_SSL_BACKEND=bogus`; `HOME` and
+`CURL_HOME` = a directory holding a `.netrc` (`machine localhost login
+netrcuser password netrcpass`) and a `.curlrc` (`proxy =
+http://127.0.0.1:18999`). The child calls `curl_global_init`, sets the
+options, performs the same GET twice on one handle, then cleans up. The
+`LD_PRELOAD` shim logs every `getenv` and `secure_getenv` call that
+goes through the dynamic symbol, with the caller's DSO from
+`dladdr(__builtin_return_address(0))`; the child calls `getenv` on
+marker names between steps, which splits the log into phases.
+`proxy_trap.py` accepts on 127.0.0.1:18999, counts and closes.
+
+| Child run (extra rows except the third) | Result |
+|---|---|
+| control: bare handle (URL, `NOSIGNAL`, `QUICK_EXIT`, write callback only) | both GETs rc 56; proxy trap counted 2 (`CONNECT localhost:18443`); `https_proxy`, `no_proxy`, `NO_PROXY` read on each transfer |
+| the brief's candidate set, unchanged | both GETs succeed; trap 0; **`no_proxy` and `NO_PROXY` still read on each transfer** by `libcurl.so.4` |
+| **final set** (candidate plus `NOPROXY ""`) | both GETs succeed; trap 0; no read after `curl_global_init` returns, except two by GnuTLS after `curl_global_cleanup`, at exit (inferred: its destructor) |
+| final set with an explicit `PROXY=http://127.0.0.1:18999`, without `NOPROXY`, environment `NO_PROXY=localhost` | both GETs succeed, **trap 0**: the host's `NO_PROXY` bypassed the configured proxy |
+| the same with `NOPROXY ""` | trap counted 2; both GETs rc 56: the configured proxy is used |
+| final set, `CAINFO`/`CAPATH` not set | rc 60 (self-signed peer); opens libcurl's built-in `/etc/ssl/certs/ca-certificates.crt`; `SSL_CERT_FILE`, `SSL_CERT_DIR` and `CURL_CA_BUNDLE` not read |
+| final set, `OPENSSL_CONF` unset | succeeds; opens `/usr/lib/ssl/openssl.cnf` in `curl_global_init` |
+| final set, `OPENSSL_CONF=/nonexistent` | `openat` ENOENT; ignored silently (`curl_global_init` returns 0) |
+| final set, `SSLKEYLOGFILE` set | read in `curl_global_init`; `keys.log` opened `O_WRONLY|O_CREAT|O_APPEND` before any TLS handshake (the RED run, whose connects all failed, created it empty); 938 B written: `CLIENT_HANDSHAKE_TRAFFIC_SECRET`, `SERVER_HANDSHAKE_TRAFFIC_SECRET`, `CLIENT_TRAFFIC_SECRET_0`, `SERVER_TRAFFIC_SECRET_0`, `EXPORTER_SECRET` (one handshake; the second GET reused the connection) |
+| final set, `SSLKEYLOGFILE` unset | no `keys.log` |
+| control: final set with `NETRC=CURL_NETRC_OPTIONAL` | `HOME` read on each transfer; `$HOME/.netrc` opened; `CURL_HOME` never read |
+| `CURL_SSL_BACKEND=bogus` (every run) | never read; no effect |
+
+The getenv log of the final set, with the phase and the calling DSO
+(`set` means the variable was present):
+
+| Phase | Function | Name | Set | Caller |
+|---|---|---|---|---|
+| load (before `main`) | `getenv` | `P11_KIT_STRICT`, `P11_KIT_DEBUG` | no | `libp11-kit.so.0` |
+| load | `getenv` | `OPENSSL_armcap` | no | `libcrypto.so.3` |
+| load | `secure_getenv` / `getenv` | `NETTLE_FAT_OVERRIDE` / `NETTLE_FAT_VERBOSE` | no | `libnettle.so.8` |
+| load | `secure_getenv` | `GNUTLS_NO_IMPLICIT_INIT`, `GNUTLS_NO_EXPLICIT_INIT`, `GNUTLS_DEBUG_LEVEL`, `GNUTLS_CPUID_OVERRIDE`, `GNUTLS_SYSTEM_PRIORITY_FILE`, `GNUTLS_SYSTEM_PRIORITY_FAIL_ON_INVALID` | no | `libgnutls.so.30` |
+| `curl_global_init` | `secure_getenv` | `OPENSSL_CONF` | yes | `libcrypto.so.3` |
+| `curl_global_init` | `getenv` | `SSLKEYLOGFILE` | yes | `libcurl.so.4` |
+| easy setup, both performs, `curl_easy_cleanup`, `curl_global_cleanup` | | none | | |
+| exit (after `curl_global_cleanup`) | `secure_getenv` | `GNUTLS_NO_IMPLICIT_INIT`, `GNUTLS_NO_EXPLICIT_INIT` | no | `libgnutls.so.30` |
+
+GnuTLS, nettle and p11-kit are in the process only because Debian's
+libcurl links `librtmp.so.1`, which needs `libgnutls.so.30` (`readelf
+-d`). `strace -f -e trace=openat` of the final set shows, besides shared
+libraries and the shim's own log: `/nonexistent` (ENOENT, the
+`OPENSSL_CONF` read), `keys.log`, `cert.pem` and `/etc/localtime`. No
+`.netrc`, `.curlrc`, CA bundle or CA directory is opened. Not seen by the
+method: glibc reads its own variables through internal aliases that
+bypass the shim (inferred: `TZ`, which `/etc/localtime` suggests, and the
+resolver's `RES_OPTIONS`, `LOCALDOMAIN` and `HOSTALIASES`). Name
+resolution did not appear at all, because libcurl answers `localhost`
+itself (inferred from the absence of any `/etc/hosts` or
+`/etc/resolv.conf` open).
+
+Why, from the libcurl 8.14.1 sources (read, not measured):
+- `lib/url.c` reads `no_proxy`, then `NO_PROXY`, whenever
+  `data->set.str[STRING_NOPROXY]` is unset, and applies the result to
+  whichever proxy is in use, the explicit one included.
+- `lib/vtls/vtls.c` reads `CURL_SSL_BACKEND` only in `multissl_setup`,
+  which returns at once unless the build has several TLS backends.
+- `lib/vtls/keylog.c` reads `SSLKEYLOGFILE` and `fopen`s it for append;
+  no option turns it off.
+- `CURLOPT_MAXFILESIZE_LARGE` manual at `curl-8_14_1`: "Since 8.4.0,
+  this option also stops ongoing transfers if they reach this
+  threshold."
+
+Battery friction: none new. `sigaction` from `std/posix` takes `var`
+arguments, so the probe imports it with pointer parameters to pass `nil`.
+glibc fills only the kernel's 8-byte mask into the 128-byte `sigset_t`
+and leaves the rest as the caller's stack had it, so a byte comparison of
+`struct sigaction` reported spurious changes on every signal; the probe
+compares the mask with `sigismember` instead. No warning was suppressed.
+
+**Recipe for phase 3.**
+
+Per-handle options, set on every easy handle (with S2a's deadline and
+cancellation options). Phase 3 replaces the values the driver config
+owns; every row stays set even when the config leaves it at its default.
+
+| Option | Value | Why |
+|---|---|---|
+| `CURLOPT_PROXY` | the config's proxy URL, else `""` | `""` disables proxies; unset, libcurl reads `http_proxy`, `https_proxy`, `ALL_PROXY` |
+| `CURLOPT_NOPROXY` | the config's no-proxy list, else `""` | Unset, libcurl reads `no_proxy`/`NO_PROXY` per transfer, and they override even an explicit proxy |
+| `CURLOPT_NETRC` | `CURL_NETRC_IGNORED` (0) | The documented default, set explicitly; `OPTIONAL` reads `HOME` and opens `$HOME/.netrc` (measured) |
+| `CURLOPT_PROTOCOLS_STR` | `"https,http"` (`"https"` when cleartext is refused) | `file://` and the rest fail with 1 |
+| `CURLOPT_FOLLOWLOCATION` | 0 | Each 3xx comes back with `CURLINFO_REDIRECT_URL` for the exchange to judge |
+| `CURLOPT_CAINFO` | the config's bundle, else the platform bundle path | Without it libcurl opens its built-in bundle (measured); `SSL_CERT_FILE` is read in neither case |
+| `CURLOPT_CAPATH` | the config's directory, else `NULL` | `NULL` clears any built-in directory (inferred from the manual) |
+| `CURLOPT_SSL_VERIFYPEER`, `CURLOPT_SSL_VERIFYHOST` | 1, 2 | Always verified (§6.8) |
+| `CURLOPT_SSLVERSION` | `CURL_SSLVERSION_TLSv1_2` (6) or the config's minimum | |
+| `CURLOPT_USERAGENT` | the config's, or jmap's | |
+| `CURLOPT_NOSIGNAL` | 1 | No SIGPIPE, no `alarm()` |
+| `CURLOPT_COOKIEFILE`, `CURLOPT_HSTS`, `CURLOPT_ALTSVC` | never set | No cookie, HSTS or Alt-Svc files |
+
+`CURLOPT_REDIR_PROTOCOLS_STR` is moot with `FOLLOWLOCATION=0`. Minimum
+libcurl stays **7.87.0**: the newest item S2b adds is
+`CURL_WRITEFUNC_ERROR` (7.87.0); `CURLOPT_PROTOCOLS_STR` is 7.85.0 and
+`CURLOPT_NOPROXY` 7.19.4 (curl's `symbols-in-versions` at
+`curl-8_14_1`). `MAXFILESIZE_LARGE`'s mid-stream stop needs 8.4.0, so the
+budget must not rely on it.
+
+Residual process-wide inputs (material for the header's D36 text; Debian
+libcurl 8.14.1 with OpenSSL 3.5.9; other builds differ):
+- `SSLKEYLOGFILE`: read by libcurl in `curl_global_init`. When set,
+  libcurl opens that file for append at once and writes every TLS
+  session's secrets to it. No option disables it.
+- OpenSSL's configuration: `OPENSSL_CONF`, or else
+  `/usr/lib/ssl/openssl.cnf` (`OPENSSLDIR` per `openssl version -d`),
+  loaded in `curl_global_init`. A missing file is ignored silently.
+- `CURL_SSL_BACKEND`: read only by libcurl builds with more than one TLS
+  backend (from the source; this build never reads it).
+- Libraries libcurl loads read their own variables when the process
+  loads them, before any jmap call: here `OPENSSL_armcap` (libcrypto)
+  and, because Debian's libcurl links librtmp, GnuTLS's `GNUTLS_*`,
+  nettle's `NETTLE_FAT_*` and p11-kit's `P11_KIT_*`.
+- The C library's own inputs during name resolution and time
+  formatting, such as `TZ`, `/etc/localtime`, `/etc/hosts` and the
+  resolver configuration (inferred: not observable by the method).
+- Not consulted with the options above: the proxy variables, `NO_PROXY`,
+  `HOME`, `CURL_HOME`, `.netrc`, `.curlrc`, `CURL_CA_BUNDLE`,
+  `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+
+Streaming callbacks: the upload generator and the counting sink.
+`Gen` and `Sink` live with the exchange and are passed as
+`READDATA`/`WRITEDATA`. The sink returns `CURL_WRITEFUNC_ERROR`
+(`0xFFFFFFFF`) once over budget; the driver maps the resulting 23 to
+`JMAP_E_LIMIT` because it knows its own callback said so.
+
+```nim
+type
+  Gen = object
+    left: int64             # bytes still to send
+  Sink = object
+    total, budget: int64    # budget 0 means unbounded
+    overBudget: bool
+
+proc genRead(buf: ptr char, size, nitems: csize_t,
+             userdata: pointer): csize_t {.cdecl, raises: [], gcsafe.} =
+  let g = cast[ptr Gen](userdata)
+  let n = min(int64(size * nitems), g.left)
+  if n > 0:
+    fillFrom(g, buf, n)     # the body source writes n bytes into buf
+    g.left -= n
+  csize_t(n)                # 0 ends the upload
+
+proc sinkWrite(buf: ptr char, size, nmemb: csize_t,
+               userdata: pointer): csize_t {.cdecl, raises: [], gcsafe.} =
+  let s = cast[ptr Sink](userdata)
+  let n = int64(size * nmemb)   # at most CURL_MAX_WRITE_SIZE (16 KiB)
+  s.total += n
+  if s.budget > 0 and s.total > s.budget:
+    s.overBudget = true
+    return CURL_WRITEFUNC_ERROR # transfer ends with 23 within 0.1 ms
+  consume(s, buf, n)
+  csize_t(n)
+
+# Upload: CURLOPT_UPLOAD 1 (PUT) or CURLOPT_POST 1, READFUNCTION genRead,
+# READDATA addr gen, and INFILESIZE_LARGE (PUT) or POSTFIELDSIZE_LARGE
+# (POST) set to the body length, so libcurl sends Content-Length.
+```
+
+New option and constant numbers, checked against `curl.h` 8.14.1:
+`CURLOPT_COOKIEFILE` 10031, `CURLOPT_SSLVERSION` 32, `CURLOPT_NETRC` 51,
+`CURLOPT_CAPATH` 10097, `CURLOPT_MAXFILESIZE_LARGE` 30117,
+`CURLOPT_ALTSVC` 10287, `CURLOPT_HSTS` 10300, `CURLOPT_NOPROXY` 10177,
+`CURLINFO_REDIRECT_URL` `0x100000 + 31`, `CURL_WRITEFUNC_ERROR`
+`0xFFFFFFFF`, `CURL_NETRC_IGNORED` 0, `CURL_SSLVERSION_TLSv1_2` 6.
+Result codes seen: 1, 23, 52, 55, 56, 60, 63.
+
+Environment audit, to rerun on each supported platform. The shim (build:
+`gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o getenv_log.so
+getenv_log.c -ldl`) wraps both functions the same way; a thread-local
+guard stops `dlsym` or `dladdr` recursing into it:
+
+```c
+static __thread int busy;
+static void log_call(const char *fn, const char *name, const char *val,
+                     void *caller) {
+    static getenv_fn real_getenv;
+    if (busy) return;
+    busy = 1;
+    if (!real_getenv) real_getenv = (getenv_fn)dlsym(RTLD_NEXT, "getenv");
+    const char *path = real_getenv ? real_getenv("GETENV_LOG") : NULL;
+    if (path && *path) {
+        Dl_info info; const char *dso = "?"; char line[1024];
+        if (dladdr(caller, &info) && info.dli_fname) dso = info.dli_fname;
+        int n = snprintf(line, sizeof line, "%ld\t%s\t%s\t%s\t%s\n",
+                         (long)syscall(SYS_gettid), fn,
+                         name ? name : "(null)",
+                         val ? "set" : "unset", dso);
+        int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+        if (fd >= 0) {
+            if (n > 0) (void)!write(fd, line, (size_t)n < sizeof line
+                                              ? (size_t)n : sizeof line - 1);
+            close(fd);
+        }
+    }
+    busy = 0;
+}
+char *getenv(const char *name) {
+    static getenv_fn real;
+    if (!real) real = (getenv_fn)dlsym(RTLD_NEXT, "getenv");
+    char *v = real ? real(name) : NULL;
+    log_call("getenv", name, v, __builtin_return_address(0));
+    return v;
+}
+/* secure_getenv: identical, with dlsym(RTLD_NEXT, "secure_getenv"). */
+```
+
+Run the child as `env -i PATH=/usr/bin:/bin <hostile variables>
+GETENV_LOG=$PWD/getenv.log LD_PRELOAD=$PWD/getenv_log.so ./child`, and
+again under `strace -f -e trace=openat -o strace.log`. The child calls
+`getenv("S2B_MARK_<phase>")` before each step (`global_init`,
+`easy_setup`, `perform1`, `perform2`, `easy_cleanup`, `global_cleanup`,
+`exit`), so each logged row falls in the phase of the last marker before
+it. The proxy trap is a 30-line Python listener that accepts, writes the
+running count to a file, logs the first request line and closes. The
+signal snapshot is `sigaction(sig, NULL, &old)` for 1–64, recording the
+return code, handler address, `sa_flags` and `sigismember` over 1–64 of
+`sa_mask` (never the raw bytes).
+
+**Consequences for doc 18.**
+- §6.8 "Configuration": "The driver sets every per-handle libcurl option
+  that stops libcurl reading the environment, the proxy variables
+  included" holds only with `CURLOPT_NOPROXY` in the set. Proposed
+  addition to the proxy bullet: "proxy: an explicit URL or none, and its
+  no-proxy list; the host's `NO_PROXY` is never consulted." For Task 11.
+- §6.8 "Environment (D36)": the list needs correcting. Proposed:
+  "`SSLKEYLOGFILE` (verified in the system libcurl 8.14.1; read once by
+  libcurl's global initialisation, and when set it writes every TLS
+  session's secrets to that file); OpenSSL's configuration file
+  (`OPENSSL_CONF`, else OpenSSL's default `openssl.cnf`), loaded by the
+  same initialisation; `CURL_SSL_BACKEND`, only in libcurl builds with
+  several TLS backends (the Debian build never reads it); and whatever
+  libcurl's own dependencies read when they are loaded, which varies by
+  distribution." "`CURL_SSL_BACKEND` (verified)" is wrong for the
+  measured build: it is never read there.
+- §6.8 "No SIGPIPE": confirmed with SIGPIPE at `SIG_DFL` over HTTP and
+  HTTPS, and G4's "signal dispositions" holds for the driver product: no
+  disposition changes, even mid-transfer.
+- §6.8 "Redirects": confirmed. `FOLLOWLOCATION=0` returns the 3xx with
+  `CURLINFO_REDIRECT_URL`; `PROTOCOLS_STR` stops non-HTTP schemes.
+- §6.6 budgets ("Exceeding any budget is `JMAP_E_LIMIT`"): holds for
+  streamed bodies if the driver enforces the budget in its write
+  callback; `CURLOPT_MAXFILESIZE_LARGE` alone does not cover libcurl
+  7.87.0 to 8.3.x for bodies of unknown length (from the manual; only
+  8.14.1 ran). No text change proposed; recipe only.
+- §5 libcurl floor: unchanged at 7.87.0.
+
+**Open items.**
+- Whether jmap should stop OpenSSL loading its configuration file, for
+  example with `OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL)`
+  before `curl_global_init`. Not probed. It would change process-wide
+  OpenSSL state that the host may rely on, so it conflicts with G4 as
+  much as it serves D36; the owner decides, and the default is to
+  document.
+- `SSLKEYLOGFILE` has no off switch in 8.14.1. The header must say that
+  a host which sets it gets key logs for jmap's connections too.
+- The dependency closure is Debian's (librtmp pulling in GnuTLS). Other
+  distributions, macOS and Windows need the same audit run before their
+  header text is final; a multi-backend build should also show
+  `CURL_SSL_BACKEND` being read.
+- glibc-internal reads (`TZ`, resolver variables, NSS files) are outside
+  the shim's view. A run against a real host name under strace would at
+  least list the files; the variables would need a glibc-level trace.
+- HTTP `/close-early` surfaced as 52, not 55 or 56: the driver's
+  transport-error mapping must treat 52, 55 and 56 alike.
+
 ## S3. Generator architecture
 
 ## S4. RFC 8291 on BearSSL
