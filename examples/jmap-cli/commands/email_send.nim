@@ -29,7 +29,11 @@ proc resolveIdentity(ctx: CliContext): JmapResult[Opt[(Id, string)]] =
   ## sending. ``none`` means no usable identity — a domain condition, never a
   ## rail error (a method fault would already ride the rail through the one-shot).
   let resp = ?ctx.client.getIdentities(ctx.mailAccount)
-  if resp.list.len == 0:
+  # An identity that would not decode may be the first one; picking the
+  # next would send from an address the user never chose, so none is used.
+  if reportFailures(resp.failures) != 0:
+    ok(Opt.none((Id, string)))
+  elif resp.list.len == 0:
     stderr.writeLine "no identity to send from"
     ok(Opt.none((Id, string)))
   else:
@@ -40,6 +44,10 @@ proc resolveRoles(ctx: CliContext): JmapResult[Opt[(Id, Id)]] =
   ## needs both, and a single fetch returns the whole list. ``none`` means a
   ## required role was missing — a domain condition.
   let resp = ?ctx.client.getMailboxes(ctx.mailAccount)
+  # A mailbox that would not decode may hold either role, so neither "not
+  # found" nor a second mailbox with the role can be trusted: stop here.
+  if reportFailures(resp.failures) != 0:
+    return ok(Opt.none((Id, Id)))
   var draftsId = Opt.none(Id)
   var sentId = Opt.none(Id)
   for mb in resp.list:
@@ -61,10 +69,10 @@ proc sendEmail(toAddress, subject, bodyText: string): JmapResult[int] =
 
   let identity = ?resolveIdentity(ctx)
   let (identityId, fromEmail) = identity.valueOr:
-    return ok(1) # resolveIdentity already explained the absence
+    return ok(1) # resolveIdentity already explained the absence or the failure
   let roles = ?resolveRoles(ctx)
   let (draftsId, sentId) = roles.valueOr:
-    return ok(1) # resolveRoles already explained the absence
+    return ok(1) # resolveRoles already explained the absence or the failure
 
   # The whole §7.5.1 send — draft create, submission, onSuccess Drafts -> Sent
   # move — is one call. Addresses are taken as strings and parsed internally
