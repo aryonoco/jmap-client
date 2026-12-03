@@ -633,7 +633,7 @@ testCase getBothCopyAndDestroyHappyPath:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("dst"), newState = Opt.some(makeState("ns2"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailCopy, copyResp.toJson(), cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
@@ -670,7 +670,7 @@ testCase getBothCopyMethodErrorRidesData:
     let handles = makeEmailCopyHandles(cid)
     let errInv = makeErrorInvocation(cid, $variant)
     let setInv = initInvocation(mnEmailSet, makeEmailSetResponse().toJson(), cid)
-    let resp = initResponse(
+    let resp = responseFrom(
       @[errInv, setInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1")
     )
     let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -688,7 +688,7 @@ testCase getBothDestroyMissingRidesProtocolRail:
   let cid = makeMcid("c0")
   let handles = makeEmailCopyHandles(cid)
   let copyResp = makeEmailCopyResponse()
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailCopy, copyResp.toJson(), cid)],
     Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
@@ -710,7 +710,7 @@ testCase getBothDestroyErrorTagRidesProtocolRail:
   let handles = makeEmailCopyHandles(cid)
   let copyResp = makeEmailCopyResponse()
   let errInv = makeErrorInvocation(cid, "serverFail")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailCopy, copyResp.toJson(), cid), errInv],
     Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
@@ -809,7 +809,7 @@ testCase getBothBothSucceed:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
@@ -841,7 +841,7 @@ testCase getBothInnerErrorTagRidesProtocolRail:
   let handles = makeEmailSubmissionHandles(cid, cid)
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
   let errInv = makeErrorInvocation(cid, "accountNotFound")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid), errInv],
     Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
@@ -860,7 +860,7 @@ testCase getBothInnerAbsentRidesProtocolRail:
   let cid = makeMcid("c0")
   let handles = makeEmailSubmissionHandles(cid, cid)
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid)],
     Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
@@ -888,7 +888,7 @@ testCase getBothInnerMcIdMismatch:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, outerCid),
       initInvocation(mnEmailSet, setResp.toJson(), innerCid),
@@ -933,7 +933,7 @@ testCase getBothOuterNotCreatedSole:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
@@ -966,7 +966,7 @@ testCase getBothOuterMethodErrorRidesData:
   let errInv = makeErrorInvocation(cid, "stateMismatch")
   let setInv = initInvocation(mnEmailSet, makeEmailSetResponse().toJson(), cid)
   let resp =
-    initResponse(@[errInv, setInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
+    responseFrom(@[errInv, setInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let results = makeDispatchedResponse(resp).getBoth(handles)
   assertOk results
   let r = results.get()
@@ -986,7 +986,7 @@ testCase getBothSimpleSetNoImplicitRequested:
   let handles = makeEmailSubmissionHandles(cid, cid, implicitRequested = false)
   doAssert handles.implicit.isNone
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid)],
     Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),

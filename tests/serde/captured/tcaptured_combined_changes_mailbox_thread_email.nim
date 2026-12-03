@@ -27,18 +27,18 @@ import ../../mtestblock
 
 testCase tcapturedCombinedChangesMailboxThreadEmail:
   let j = loadCapturedFixture("combined-changes-mailbox-thread-email-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 3
   doAssert resp.methodResponses[0].rawName == "Mailbox/changes"
   doAssert resp.methodResponses[1].rawName == "Thread/changes"
   doAssert resp.methodResponses[2].rawName == "Email/changes"
 
-  discard MailboxChangesResponse.fromJson(resp.methodResponses[0].arguments).expect(
+  discard MailboxChangesResponse.fromJson(resp.argumentsNode(0)).expect(
       "MailboxChangesResponse.fromJson"
     )
-  discard ChangesResponse[jmap_client.Thread]
-    .fromJson(resp.methodResponses[1].arguments)
-    .expect("ChangesResponse[Thread].fromJson")
-  discard ChangesResponse[Email].fromJson(resp.methodResponses[2].arguments).expect(
+  discard ChangesResponse[jmap_client.Thread].fromJson(resp.argumentsNode(1)).expect(
+      "ChangesResponse[Thread].fromJson"
+    )
+  discard ChangesResponse[Email].fromJson(resp.argumentsNode(2)).expect(
       "ChangesResponse[Email].fromJson"
     )

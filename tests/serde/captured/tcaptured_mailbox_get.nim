@@ -16,12 +16,12 @@ import ../../mtestblock
 
 testCase tcapturedMailboxGet:
   forEachCapturedServer("mailbox-get-all", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1, "one Mailbox/get invocation expected"
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Mailbox/get"
 
-    let getResp = GetResponse[Mailbox].fromJson(inv.arguments).expect(
+    let getResp = GetResponse[Mailbox].fromJson(resp.argumentsNode(0)).expect(
         "GetResponse[Mailbox].fromJson"
       )
     doAssert getResp.list.len >= 1, "Stalwart's seeded account has at least one mailbox"

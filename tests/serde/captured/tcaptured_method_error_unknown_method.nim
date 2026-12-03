@@ -21,14 +21,14 @@ import ../../mtestblock
 
 testCase tcapturedMethodErrorUnknownMethod:
   let j = loadCapturedFixture("method-error-unknown-method-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error",
     "method-level errors arrive on the literal 'error' rawName, got " & inv.rawName
   doAssert $inv.methodCallId == "c0",
     "Stalwart echoes the call id from the request, got " & $inv.methodCallId
-  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.rawType == "unknownMethod",
     "Stalwart returns the canonical 'unknownMethod' rawType, got " & me.rawType
   doAssert me.kind == metUnknownMethod,

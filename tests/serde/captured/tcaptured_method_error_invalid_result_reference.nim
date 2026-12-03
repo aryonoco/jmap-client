@@ -19,12 +19,14 @@ import ../../mtestblock
 
 testCase tcapturedMethodErrorInvalidResultReference:
   forEachCapturedServer("method-error-invalid-result-reference", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len >= 1
     let inv = resp.methodResponses[resp.methodResponses.len - 1]
     doAssert inv.rawName == "error",
       "method-level errors arrive on the literal 'error' rawName, got " & inv.rawName
-    let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
+    let me = MethodError
+      .fromWire(resp.argumentsNode(resp.methodResponses.len - 1))
+      .expect("MethodError.fromJson")
     doAssert me.rawType == "invalidResultReference",
       "Stalwart returns the canonical 'invalidResultReference' rawType, got " &
         me.rawType

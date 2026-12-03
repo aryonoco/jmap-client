@@ -18,12 +18,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailChangesMaxChanges:
   forEachCapturedServer("email-changes-max-changes", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/changes"
 
-    let cr = ChangesResponse[Email].fromJson(inv.arguments).expect(
+    let cr = ChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
         "ChangesResponse[Email].fromJson"
       )
     doAssert ($cr.oldState).len > 0, "oldState must be non-empty"

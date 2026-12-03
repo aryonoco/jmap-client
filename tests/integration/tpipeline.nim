@@ -102,7 +102,7 @@ testCase multiMethodWithResultReference:
   # Construct synthetic multi-invocation response and extract both
   let queryJson = makeQueryResponseJson(accountId = "A1", queryState = "qs1")
   let getJson = makeGetResponseJson(accountId = "A1", state = "s1")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailQuery, queryJson, makeMcid("c0")),
       initInvocation(mnMailboxGet, getJson, makeMcid("c1")),
@@ -143,7 +143,7 @@ testCase mixedSuccessError:
   let (b1, gh) = addGet[TestWidget](b0, accountId = makeAccountId("A1"))
   let (_, sh) = addMailboxSet(b1, accountId = makeAccountId("A1"))
   let getJson = makeGetResponseJson(accountId = "A1", state = "s1")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnMailboxGet, getJson, makeMcid("c0")),
       parseInvocation("error", %*{"type": "stateMismatch"}, makeMcid("c1")).get(),

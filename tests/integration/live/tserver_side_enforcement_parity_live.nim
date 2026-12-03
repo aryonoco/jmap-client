@@ -98,7 +98,7 @@ testCase tserverSideEnforcementParityLive:
         assertOn target, env.methodResponses.len == 1
         let inv = env.methodResponses[0]
         if inv.rawName == "error":
-          let me = MethodError.fromWire(inv.arguments).expect(
+          let me = MethodError.fromWire(env.argumentsNode(0)).expect(
               "MethodError.fromJson[" & $target.kind & "]"
             )
           assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

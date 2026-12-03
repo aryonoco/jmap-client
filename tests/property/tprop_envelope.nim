@@ -45,7 +45,7 @@ testCase propResponsePreservesInvocationOrder:
     for i in 0 ..< n:
       responses.add genInvocation(rng)
     let state = parseJmapState("s" & $trial).get()
-    let resp = initResponse(responses, Opt.none(WireMap[CreationId, Id]), state)
+    let resp = responseFrom(responses, Opt.none(WireMap[CreationId, Id]), state)
     doAssert resp.methodResponses.len == n
     for i in 0 ..< n:
       doAssert resp.methodResponses[i].name == responses[i].name

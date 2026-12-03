@@ -25,7 +25,6 @@ import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/mailbox
 import jmap_client/internal/mail/mailbox_changes_response
-import jmap_client/internal/mail/mail_methods
 import jmap_client/internal/mail/serde_addresses
 import jmap_client/internal/mail/serde_body
 import jmap_client/internal/mail/serde_email

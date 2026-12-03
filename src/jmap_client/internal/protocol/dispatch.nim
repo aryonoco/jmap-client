@@ -20,15 +20,14 @@
 {.experimental: "strictCaseObjects".}
 
 import std/hashes
-import std/json
-import std/tables
 
 import ../types
 import ../types/errors
+import ../types/span
 import ../serialisation/serde
-import ../serialisation/serde_errors
+import ../serialisation/decode
 import ../types/envelope
-import ./methods
+import ./decode_errors
 import ./jmap_error
 
 # =============================================================================
@@ -36,38 +35,43 @@ import ./jmap_error
 # =============================================================================
 
 type
-  ParseProc*[T] =
-    proc(args: JsonNode): Result[T, SerdeViolation] {.noSideEffect, raises: [].}
-    ## Sole resolver for ``T`` from a JMAP invocation's ``arguments``
-    ## object. Captured at handle-construction time inside the builder
-    ## where ``T.fromJson`` is lexically in scope. ``dispatch.get``
-    ## invokes the captured proc directly — no user-scope mixin chain.
+  SliceDecoder*[T] = proc(
+    body: string, span: Span, limits: Limits
+  ): Result[T, DecodeError] {.noSideEffect, raises: [].}
+    ## Sole resolver for ``T`` from the slice of a response body that holds
+    ## one invocation's ``arguments``. Captured at handle-construction time
+    ## inside the builder, where the ``decodeMethod`` of ``T`` is lexically in
+    ## scope. ``dispatch.get`` invokes it directly — no user-scope mixin chain.
 
   ResponseHandle*[T] {.ruleOff: "objects".} = object
     ## Phantom-typed dispatch handle tying a compile-time response type
     ## ``T`` to a runtime ``(callId, builderId)`` pair plus the resolver
-    ## that parses ``T`` from the invocation's ``arguments`` field.
+    ## that decodes ``T`` from the invocation's ``arguments``.
     ## Construction is gated — ``initResponseHandle`` is hub-private
     ## surface so handles can only be minted by builder modules where
     ## the resolver chain is in scope (P5/P19).
     rawCallId: MethodCallId
     rawBuilderId: BuilderId
-    rawParseProc: ParseProc[T]
+    rawDecoder: SliceDecoder[T]
 
 template initResponseHandle*[T](
     callId: MethodCallId, builderId: BuilderId
 ): ResponseHandle[T] =
   ## Sole construction path for ``ResponseHandle[T]``. Expands at the
-  ## builder's call site so ``T.fromJson`` resolves at the builder's
-  ## scope via ``mixin``. The resulting closure is stored on the
-  ## handle and invoked by ``dispatch.get`` without further mixin.
-  mixin fromJson
+  ## builder's call site so ``decodeMethod`` of ``T`` resolves at the
+  ## builder's scope via ``mixin``; the builder imports the door that
+  ## re-exports the readers ``T`` needs.
+  mixin decodeMethod
   block:
-    proc parse(args: JsonNode): Result[T, SerdeViolation] {.noSideEffect, raises: [].} =
-      ## Captured resolver for ``T`` from the invocation's ``arguments``.
-      T.fromJson(args)
+    proc decodeArguments(
+        body: string, span: Span, limits: Limits
+    ): Result[T, DecodeError] {.noSideEffect, raises: [].} =
+      ## Captured resolver for ``T`` from the slice of its ``arguments``.
+      decodeMethod(T, body, span, limits)
 
-    ResponseHandle[T](rawCallId: callId, rawBuilderId: builderId, rawParseProc: parse)
+    ResponseHandle[T](
+      rawCallId: callId, rawBuilderId: builderId, rawDecoder: decodeArguments
+    )
 
 func callId*[T](h: ResponseHandle[T]): MethodCallId =
   ## Public accessor — the underlying ``MethodCallId``. Stays public
@@ -112,25 +116,27 @@ type NameBoundHandle*[T] {.ruleOff: "objects".} = object
   rawCallId: MethodCallId
   rawMethodName: MethodName
   rawBuilderId: BuilderId
-  rawParseProc: ParseProc[T]
+  rawDecoder: SliceDecoder[T]
 
 template initNameBoundHandle*[T](
     callId: MethodCallId, methodName: MethodName, builderId: BuilderId
 ): NameBoundHandle[T] =
   ## Sole construction path for ``NameBoundHandle[T]``. Template form
   ## — mirrors ``initResponseHandle``: expands at the builder's call
-  ## site so ``T.fromJson`` resolves at the builder's scope.
-  mixin fromJson
+  ## site so ``decodeMethod`` of ``T`` resolves at the builder's scope.
+  mixin decodeMethod
   block:
-    proc parse(args: JsonNode): Result[T, SerdeViolation] {.noSideEffect, raises: [].} =
-      ## Captured resolver for ``T`` from the invocation's ``arguments``.
-      T.fromJson(args)
+    proc decodeArguments(
+        body: string, span: Span, limits: Limits
+    ): Result[T, DecodeError] {.noSideEffect, raises: [].} =
+      ## Captured resolver for ``T`` from the slice of its ``arguments``.
+      decodeMethod(T, body, span, limits)
 
     NameBoundHandle[T](
       rawCallId: callId,
       rawMethodName: methodName,
       rawBuilderId: builderId,
-      rawParseProc: parse,
+      rawDecoder: decodeArguments,
     )
 
 func callId*[T](h: NameBoundHandle[T]): MethodCallId =
@@ -162,12 +168,12 @@ func hash*[T](h: NameBoundHandle[T]): Hash =
 # Internal helpers
 # =============================================================================
 
-func findInvocation(resp: Response, targetId: MethodCallId): Opt[Invocation] =
+func findInvocation(resp: Response, targetId: MethodCallId): Opt[ResponseInvocation] =
   ## Scans methodResponses for the first invocation matching targetId.
   for inv in resp.methodResponses:
     if inv.methodCallId == targetId:
       return Opt.some(inv)
-  return Opt.none(Invocation)
+  return Opt.none(ResponseInvocation)
 
 # =============================================================================
 # Name-filtered dispatch helpers (private)
@@ -175,38 +181,14 @@ func findInvocation(resp: Response, targetId: MethodCallId): Opt[Invocation] =
 
 func findInvocationByName(
     resp: Response, targetId: MethodCallId, filterName: MethodName
-): Opt[Invocation] =
+): Opt[ResponseInvocation] =
   ## Scans methodResponses for the first invocation matching BOTH call-id
   ## AND method-name. Used by compound overload dispatch where multiple
   ## invocations share a call-id (RFC 8620 §5.4).
   for inv in resp.methodResponses:
     if inv.methodCallId == targetId and inv.rawName == $filterName:
       return Opt.some(inv)
-  return Opt.none(Invocation)
-
-func classifyInvocation[T](
-    found: Opt[Invocation], callId: MethodCallId, parseProc: ParseProc[T]
-): Result[MethodOutcome[T], JmapError] =
-  ## Classifies a located invocation into the rail/data split (the brand check
-  ## is the caller's job):
-  ##   * no invocation for the call id          → err(jeProtocol pfMissingCall)
-  ##   * an "error" invocation that parses       → ok(mokMethodError) — the
-  ##     server ran the method and reported a domain error, which is DATA
-  ##   * an "error" invocation that does not     → err(jeProtocol pfMalformedError)
-  ##   * a normal invocation that decodes        → ok(mokValue)
-  ##   * a normal invocation that fails to decode → err(jeProtocol pfDecode)
-  ## The former synthetic ``serverFail`` MethodErrors for missing / malformed
-  ## responses were library/protocol faults masquerading as server method
-  ## errors; they now ride the rail honestly.
-  let inv = found.valueOr:
-    return err(jmapProtocol(protocolMissingCall(callId)))
-  if inv.rawName == "error":
-    let me = MethodError.fromJson(inv.arguments).valueOr:
-      return err(jmapProtocol(protocolMalformedError(callId)))
-    return ok(methodFailure[T](me))
-  let value = parseProc(inv.arguments).valueOr:
-    return err(jmapProtocol(protocolDecode(callId, error)))
-  ok(methodValue[T](value))
+  return Opt.none(ResponseInvocation)
 
 # =============================================================================
 # DispatchedResponse — sealed dispatch artifact
@@ -214,34 +196,34 @@ func classifyInvocation[T](
 
 type DispatchedResponse* {.ruleOff: "objects".} = object
   ## Dispatch artifact pairing a wire-data ``Response`` with the
-  ## ``BuilderId`` of the builder that issued the originating request.
-  ## Returned only by ``JmapClient.send``; consumed by ``handle.get`` to
-  ## validate that the handle was issued by the same builder.
+  ## ``BuilderId`` of the builder that issued the originating request and
+  ## the limits its client decodes under. Returned only by
+  ## ``JmapClient.send``; consumed by ``handle.get`` to validate that the
+  ## handle was issued by the same builder.
   ##
   ## Modelled after SQLite's ``sqlite3_stmt*`` (compiled artifact) vs
   ## row data, and libcurl's ``CURL*`` (easy handle) vs response bytes:
   ## dispatch artifact and wire data live in separate types.
   ##
-  ## **Threading.** Sealed value with no mutable state: both fields are
+  ## **Threading.** Sealed value with no mutable state: every field is
   ## private, ``initDispatchedResponse`` is the sole construction path,
   ## and extraction is L3-pure (``{.push raises: [], noSideEffect.}``) —
-  ## ``handle.get`` reads and decodes, it never writes back. Copies
-  ## still alias the ``JsonNode`` arguments of the underlying
-  ## ``Response``, and under ``--mm:arc`` reference counts are not
-  ## atomic, so extracting from aliasing copies on two threads is a
-  ## race. A DispatchedResponse moves to another thread; it is never
-  ## shared across threads.
+  ## ``handle.get`` decodes a slice of the kept body and never writes back,
+  ## so calling it twice gives the same result. The body is a plain string,
+  ## so a copy is a deep copy; a DispatchedResponse may move to another
+  ## thread, and is never shared across threads while in use.
   rawResponse: Response
   rawBuilderId: BuilderId
+  rawLimits: Limits
 
 func initDispatchedResponse*(
-    response: Response, builderId: BuilderId
+    response: sink Response, builderId: BuilderId, limits: Limits
 ): DispatchedResponse =
   ## Module-private surface — exported with ``*`` for ``client.nim`` to
   ## call, filtered from the protocol hub. Sole construction path.
-  DispatchedResponse(rawResponse: response, rawBuilderId: builderId)
+  DispatchedResponse(rawResponse: response, rawBuilderId: builderId, rawLimits: limits)
 
-func response*(dr: DispatchedResponse): Response =
+func response*(dr: DispatchedResponse): lent Response =
   ## Hub-private accessor — the underlying wire-data ``Response``.
   ## Internal callers, tests, and diagnostic code reach this via direct
   ## ``import jmap_client/internal/protocol/dispatch``. Application
@@ -263,8 +245,35 @@ func createdIds*(dr: DispatchedResponse): Opt[WireMap[CreationId, Id]] =
   ## Hub-public convenience accessor — server-confirmed creation IDs.
   dr.rawResponse.createdIds
 
+func classifyInvocation[T](
+    dr: DispatchedResponse,
+    found: Opt[ResponseInvocation],
+    callId: MethodCallId,
+    decoder: SliceDecoder[T],
+): Result[MethodOutcome[T], JmapError] =
+  ## Classifies a located invocation into the rail/data split (the brand check
+  ## is the caller's job), decoding its slice of the kept body now:
+  ##   * no invocation for the call id           → err(jeProtocol pfMissingCall)
+  ##   * an "error" invocation that decodes      → ok(mokMethodError) — the
+  ##     server ran the method and reported a domain error, which is DATA
+  ##   * an "error" invocation that does not     → err(jeProtocol pfMalformedError)
+  ##   * a normal invocation that decodes        → ok(mokValue)
+  ##   * a normal invocation that does not       → err, by ``toJmapError``:
+  ##     ``jeLimit`` for a limit, else ``jeProtocol`` pfDecode at this call
+  let inv = found.valueOr:
+    return err(jmapProtocol(protocolMissingCall(callId)))
+  if inv.rawName == "error":
+    let me = decodeSlice[MethodError](
+      dr.rawResponse.body, inv.argumentsSpan, dr.rawLimits
+    ).valueOr:
+      return err(jmapProtocol(protocolMalformedError(callId)))
+    return ok(methodFailure[T](me.value))
+  let value = decoder(dr.rawResponse.body, inv.argumentsSpan, dr.rawLimits).valueOr:
+    return err(toJmapError(error, callId))
+  ok(methodValue[T](value))
+
 # =============================================================================
-# get[T] — default extraction via mixin fromJson
+# get[T] — default extraction through the handle's slice decoder
 # =============================================================================
 
 func get*[T](
@@ -275,13 +284,15 @@ func get*[T](
   ## this site). A handle issued by a different builder is ``jeMisuse``; the
   ## invocation is then classified into the rail/data split by
   ## ``classifyInvocation`` (see there): a server method error rides the ok
-  ## branch as data, a missing/malformed/undecodable response rides ``jeProtocol``.
+  ## branch as data, a missing/malformed/undecodable response rides
+  ## ``jeProtocol``, and a limit met while decoding rides ``jeLimit``.
   if handle.rawBuilderId != dr.rawBuilderId:
     return err(jmapMisuse(dr.rawBuilderId, handle.rawBuilderId, handle.rawCallId))
   classifyInvocation[T](
+    dr,
     findInvocation(dr.rawResponse, handle.rawCallId),
     handle.rawCallId,
-    handle.rawParseProc,
+    handle.rawDecoder,
   )
 
 # =============================================================================
@@ -299,9 +310,10 @@ func get*[T](
   if h.rawBuilderId != dr.rawBuilderId:
     return err(jmapMisuse(dr.rawBuilderId, h.rawBuilderId, h.rawCallId))
   classifyInvocation[T](
+    dr,
     findInvocationByName(dr.rawResponse, h.rawCallId, h.rawMethodName),
     h.rawCallId,
-    h.rawParseProc,
+    h.rawDecoder,
   )
 
 # =============================================================================

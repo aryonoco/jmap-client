@@ -470,7 +470,7 @@ testCase rfc8620_S3_4_responseMethodResponsesOrdering:
   ## Method responses maintain the order of the original request's method calls.
   let r0 = makeInvocation("A/get", makeMcid("c0"))
   let r1 = makeInvocation("B/get", makeMcid("c1"))
-  let resp = initResponse(@[r0, r1], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
+  let resp = responseFrom(@[r0, r1], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses.len == 2
   doAssert resp.methodResponses[0].rawName == "A/get"
   doAssert resp.methodResponses[1].rawName == "B/get"
@@ -1318,25 +1318,25 @@ testCase rfc8620_S3_4_goldenResponseFromJson:
   ## Parse a Response JSON matching RFC 8620 section 3.4.1 example and verify
   ## all typed fields match expected values.
   let j = goldenResponseJson()
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   let resp = r
   assertEq resp.methodResponses.len, 4
   # First response: ["method1", {"arg1": 3, "arg2": "foo"}, "c1"]
   assertEq resp.methodResponses[0].rawName, "method1"
   assertEq resp.methodResponses[0].methodCallId, makeMcid("c1")
-  assertEq resp.methodResponses[0].arguments{"arg1"}.getInt(0), 3
-  assertEq resp.methodResponses[0].arguments{"arg2"}.getStr(""), "foo"
+  assertEq resp.argumentsNode(0){"arg1"}.getInt(0), 3
+  assertEq resp.argumentsNode(0){"arg2"}.getStr(""), "foo"
   # Second response: ["method2", {"isBlah": true}, "c2"]
   assertEq resp.methodResponses[1].rawName, "method2"
   assertEq resp.methodResponses[1].methodCallId, makeMcid("c2")
-  doAssert resp.methodResponses[1].arguments{"isBlah"}.getBool(false) == true
+  doAssert resp.argumentsNode(1){"isBlah"}.getBool(false) == true
   # Third response: ["anotherResponseFromMethod2", {...}, "c2"]
   assertEq resp.methodResponses[2].rawName, "anotherResponseFromMethod2"
   assertEq resp.methodResponses[2].methodCallId, makeMcid("c2")
   # Fourth response: ["error", {"type": "unknownMethod"}, "c3"]
   assertEq resp.methodResponses[3].rawName, "error"
   assertEq resp.methodResponses[3].methodCallId, makeMcid("c3")
-  assertEq resp.methodResponses[3].arguments{"type"}.getStr(""), "unknownMethod"
+  assertEq resp.argumentsNode(3){"type"}.getStr(""), "unknownMethod"
   # Session state
   assertEq resp.sessionState, parseJmapState("75128aab4b1b").get()
   # createdIds absent

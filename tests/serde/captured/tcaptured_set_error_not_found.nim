@@ -21,14 +21,14 @@ import ../../mwire_shims
 
 testCase tcapturedSetErrorNotFound:
   let j = loadCapturedFixture("set-error-not-found-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/set",
     "successful Email/set with notDestroyed must surface as Email/set, got " &
       inv.rawName
   let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(inv.arguments)
+    .fromJson(resp.argumentsNode(0))
     .expect("SetResponse.fromJson")
   let syntheticId = parseIdFromServer("zzzzz").get()
   var found = false

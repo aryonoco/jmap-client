@@ -17,12 +17,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailQueryCollapseThreads:
   forEachCapturedServer("email-query-collapse-threads", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/query"
 
-    let qr = QueryResponse[Email].fromJson(inv.arguments).expect(
+    let qr = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
         "QueryResponse[Email].fromJson"
       )
     doAssert ($qr.queryState).len > 0, "queryState must be non-empty"

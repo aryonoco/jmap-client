@@ -2,7 +2,9 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## L2-internal canonical envelope SerDe (RFC 8620 §3.2-3.4, 3.7):
-## ``Invocation``, ``Request``, ``Response``, ``ResultReference``.
+## ``Invocation``, ``Request``, ``ResultReference``. A ``Response`` is
+## decoded by the envelope door, ``decode.decodeResponse``, which keeps its
+## arguments as text.
 ##
 ## Application-facing wire-shape diagnostics are NOT here.
 ## The supported send-side diagnostic is ``BuiltRequest.toJson``
@@ -88,8 +90,8 @@ func fromJson*(
 func parseCreatedIds(
     node: JsonNode, path: JsonPath
 ): Result[Opt[seq[(CreationId, Id)]], SerdeViolation] =
-  ## Parse optional createdIds from a Request or Response JSON object, as
-  ## entries in wire order; each envelope keeps them in its own container.
+  ## Parse optional createdIds from a Request JSON object, as entries in
+  ## wire order.
   ## Container-strict: wrong container kind raises (design doc section 9).
   let cnode = node{"createdIds"}
   if cnode.isNil:
@@ -125,12 +127,6 @@ func asTable(entries: Opt[seq[(CreationId, Id)]]): Opt[Table[CreationId, Id]] =
     return Opt.some(t)
   Opt.none(Table[CreationId, Id])
 
-func asWireMap(entries: Opt[seq[(CreationId, Id)]]): Opt[WireMap[CreationId, Id]] =
-  ## A response's ``createdIds`` is filled by the decoder.
-  for e in entries:
-    return Opt.some(toWireMap(e))
-  Opt.none(WireMap[CreationId, Id])
-
 func fromJson*(
     T: typedesc[Request], node: JsonNode, path: JsonPath = emptyJsonPath()
 ): Result[Request, SerdeViolation] =
@@ -149,23 +145,6 @@ func fromJson*(
     methodCalls.add(inv)
   let createdIds = (?parseCreatedIds(node, path)).asTable
   return wrapInner(parseRequest(usingSeq, methodCalls, createdIds), path)
-
-func fromJson*(
-    T: typedesc[Response], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[Response, SerdeViolation] =
-  ## Deserialise JSON to Response (RFC 8620 section 3.4).
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let responsesNode = ?fieldJArray(node, "methodResponses", path)
-  var methodResponses: seq[Invocation] = @[]
-  for i, respNode in responsesNode.getElems(@[]):
-    let inv = ?Invocation.fromJson(respNode, path / "methodResponses" / i)
-    methodResponses.add(inv)
-  let sessionStateNode = ?fieldJString(node, "sessionState", path)
-  let sessionState =
-    ?wrapInner(parseJmapState(sessionStateNode.getStr("")), path / "sessionState")
-  let createdIds = (?parseCreatedIds(node, path)).asWireMap
-  return ok(initResponse(methodResponses, createdIds, sessionState))
 
 func fromJson*(
     T: typedesc[ResultReference], node: JsonNode, path: JsonPath = emptyJsonPath()

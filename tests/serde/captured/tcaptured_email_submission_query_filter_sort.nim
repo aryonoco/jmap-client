@@ -17,12 +17,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailSubmissionQueryFilterSort:
   let j = loadCapturedFixture("email-submission-query-filter-sort-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/query"
 
-  let qr = QueryResponse[AnyEmailSubmission].fromJson(inv.arguments).expect(
+  let qr = QueryResponse[AnyEmailSubmission].fromJson(resp.argumentsNode(0)).expect(
       "QueryResponse[AnyEmailSubmission].fromJson"
     )
   doAssert ($qr.queryState).len > 0, "queryState must be non-empty"

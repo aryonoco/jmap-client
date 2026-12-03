@@ -159,3 +159,22 @@ testCase elementsRefuseTheArraysOwnFaults:
     doAssert elementsOf(bad)[1] == -1, bad
   # A trailing comma is the grammar's, and so is accepted.
   doAssert elementsOf("[1,]")[1] == 4
+
+testCase memberNamedEarlyStopsAtTheName:
+  # The name is found without the scanner reading past it: the rest of the
+  # object never ends, yet the answer is yes.
+  doAssert memberNamedEarly("""{"methodResponses":[[""", 0, "methodResponses")
+  doAssert memberNamedEarly(
+    """ {"sessionState":"s", "methodResponses":[]}""", 0, "methodResponses"
+  )
+  doAssert memberNamedEarly("""{"methodResponses":[]}""", 0, "methodResponses")
+  # Only the object's own members count, and a fault before the name ends
+  # the search.
+  doAssert not memberNamedEarly(
+    """{"type":"x","a":{"methodResponses":[]}}""", 0, "methodResponses"
+  )
+  doAssert not memberNamedEarly("""{"type":"x"}""", 0, "methodResponses")
+  doAssert not memberNamedEarly("""{"a" "methodResponses":[]}""", 0, "methodResponses")
+  doAssert not memberNamedEarly("""["methodResponses"]""", 0, "methodResponses")
+  doAssert not memberNamedEarly("<html>", 0, "methodResponses")
+  doAssert not memberNamedEarly("", 0, "methodResponses")

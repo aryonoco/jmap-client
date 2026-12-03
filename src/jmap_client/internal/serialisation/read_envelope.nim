@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Aryan Ameri
 
-## Readers of the envelope's reference types (Layer 2): ``ResultReference``
+## Readers of the envelope (Layer 2): the response envelope, which keeps
+## each invocation's arguments as a span (RFC 8620 §3.4), ``ResultReference``
 ## and the member pair that holds a ``Referencable[T]`` (RFC 8620 §3.7).
 
 {.push raises: [].}
@@ -9,9 +10,78 @@
 
 import ../types/envelope
 import ../types/identifiers
+import ../types/primitives
 import ./read_core
+import ./read_primitives
 
 {.pragma: rd, raises: [IOError, JmapReadError].}
+
+# =============================================================================
+# The response envelope
+# =============================================================================
+
+const
+  invocationArity = 3 ## name, arguments, call id (RFC 8620 §3.2)
+  methodNameLabel = "method name"
+
+proc refuseArity(r: var JmapReader, count: int) {.raises: [JmapReadError].} =
+  ## An invocation is an array of exactly three.
+  if count != invocationArity:
+    r.failWith(
+      SerdeViolation(
+        kind: svkArrayLength, expectedLen: invocationArity, actualLen: count
+      )
+    )
+
+proc readName(r: var JmapReader, v: var string) {.rd.} =
+  ## A method name; an empty one is refused where it stands.
+  readValue(r, v)
+  if v.len == 0:
+    r.charge(stringOctets(methodNameLabel.len))
+    r.failWith(SerdeViolation(kind: svkEmptyRequired, emptyFieldLabel: methodNameLabel))
+
+proc readArguments(r: var JmapReader, v: var Span) {.rd.} =
+  ## The arguments must start as an object; where it ends is the scanner's
+  ## finding, and nothing inside it is read now.
+  r.expectKind(jkObject)
+  readValue(r, v)
+
+proc readValue*(r: var JmapReader, v: var ResponseInvocation) {.rd.} =
+  ## ``[name, arguments, callId]``: the name and call id read, the
+  ## arguments delimited. The name moves into the invocation uncopied.
+  r.expectKind(jkArray)
+  r.refuseArity(r.countAhead())
+  var name = ""
+  var callId = default(MethodCallId)
+  var arguments = Span(a: 0, b: 0)
+  r.forElements(i):
+    r.withIndex(i):
+      case i
+      of 0:
+        r.readName(name)
+      of 1:
+        r.readArguments(arguments)
+      of 2:
+        readValue(r, callId)
+      else:
+        r.refuseArity(i + 1)
+  var made = parseResponseInvocation(move(name), callId, arguments)
+  case made.isOk
+  of true:
+    v = move(made.unsafeValue)
+  of false:
+    r.failInner(move(made.unsafeError))
+
+type ResponseEnvelope* = object
+  ## A response's members as sent (RFC 8620 §3.4); the door moves them, with
+  ## the body, into a ``Response``.
+  methodResponses*: seq[ResponseInvocation]
+  createdIds*: Opt[WireMap[CreationId, Id]]
+  sessionState*: JmapState
+
+proc readValue*(r: var JmapReader, v: var ResponseEnvelope) {.rd.} =
+  ## Member names are wire names; unknown members are skipped.
+  r.readRecord(v)
 
 # =============================================================================
 # ResultReference

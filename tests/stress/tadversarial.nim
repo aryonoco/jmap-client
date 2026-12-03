@@ -1305,7 +1305,7 @@ testCase stressResponseMethodResponses100k:
   var j = newJObject()
   j["methodResponses"] = methodResponses
   j["sessionState"] = %"s1"
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   assertEq r.methodResponses.len, 100_000
 
 testCase stressSessionAccounts100k:
@@ -1380,7 +1380,7 @@ testCase responsePointerNestedCallIdFailure:
   ## ``/methodResponses/0/2`` — Response → methodResponses[0] (Invocation)
   ## → element[2] (callId position).
   let j = %*{"methodResponses": [["Mailbox/get", {}, 42]], "sessionState": "s1"}
-  let res = Response.fromJson(j)
+  let res = Response.fromWire(j)
   doAssert res.isErr
   let sv = res.error
   doAssert sv.kind == svkWrongKind
@@ -1404,7 +1404,7 @@ testCase invocationPointerWrongArity:
   ## Invocation array with 2 elements (should be 3) surfaces as
   ## ``svkArrayLength`` with a descent-aware path.
   let j = %*{"methodResponses": [["Mailbox/get", {}]], "sessionState": "s1"}
-  let res = Response.fromJson(j)
+  let res = Response.fromWire(j)
   doAssert res.isErr
   let sv = res.error
   doAssert sv.kind == svkArrayLength

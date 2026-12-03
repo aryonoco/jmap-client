@@ -13,6 +13,11 @@ import std/strutils
 import results
 
 import jmap_client/internal/mail/decode_mail
+import jmap_client/internal/protocol/dispatch
+import jmap_client/internal/types/envelope
+import jmap_client/internal/types/identifiers
+import jmap_client/internal/types/primitives
+import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/serialisation/serde
@@ -146,3 +151,62 @@ proc fromWireText*[T: ServerCapability | AccountCapabilityEntry](
     ok(value)
   else:
     err(decoded.error())
+
+proc dispatchedFrom*(
+    node: JsonNode, builderId: BuilderId, limits = defaultLimits()
+): DispatchedResponse =
+  ## Renders the literal, decodes it through the envelope door and wraps it
+  ## as ``client.send`` would. The literal must be a well-formed response: a
+  ## test of a broken envelope calls ``decodeResponse`` itself.
+  let decoded = decodeResponse($node, limits)
+  doAssert decoded.isOk, "dispatchedFrom: " & $decoded.error().violation.kind
+  initDispatchedResponse(decoded.get(), builderId, limits)
+
+proc fromWire*(
+    target: typedesc[Response], node: JsonNode, path = emptyJsonPath()
+): Result[Response, SerdeViolation] =
+  ## Renders the literal and decodes it through the envelope door, which
+  ## keeps the arguments as text; a violation's path follows ``path``. A
+  ## nil node renders as an empty body, as for every other ``fromWire``.
+  discard $target
+  let text =
+    if node.isNil:
+      ""
+    else:
+      $node
+  let decoded = decodeResponse(text, defaultLimits())
+  if decoded.isOk:
+    let value = decoded.get()
+    ok(value)
+  else:
+    err(prefixed(path, decoded.error().violation))
+
+proc responseFrom*(
+    invocations: openArray[Invocation],
+    createdIds: Opt[WireMap[CreationId, Id]],
+    state: JmapState,
+): Response =
+  ## The invocations rendered as a response body and decoded through the
+  ## envelope door, so the response keeps text and spans as a received one
+  ## does.
+  var calls = newJArray()
+  for inv in invocations:
+    calls.add(inv.toJson())
+  var node = %*{"methodResponses": calls, "sessionState": $state}
+  for ids in createdIds:
+    var m = newJObject()
+    for k, v in ids:
+      m[$k] = %($v)
+    node["createdIds"] = m
+  let decoded = decodeResponse($node, defaultLimits())
+  doAssert decoded.isOk, "responseFrom: " & $decoded.error().violation.kind
+  decoded.get()
+
+proc argumentsNode*(r: Response, index: int): JsonNode =
+  ## The arguments of invocation ``index`` parsed as a tree, for a test that
+  ## reads them member by member; nil when they are not JSON ``std/json``
+  ## reads.
+  try:
+    parseJson(r.argumentsText(index))
+  except CatchableError:
+    nil

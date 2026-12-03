@@ -740,6 +740,18 @@ type EmailImportResponse* {.ruleOff: "objects".} = object
     ## The ``created`` echoes that did not decode, by key; a failed echo
     ## appears nowhere in ``createResults``.
 
+type EmailParseResponse* {.ruleOff: "objects".} = object
+  ## Response to Email/parse (RFC 8621 §4.9). Maps blob IDs to parsed
+  ## email representations. ``notParseable`` uses Nim spelling; the wire
+  ## key is ``"notParsable"`` (RFC spelling).
+  accountId*: AccountId
+  parsed*: WireMap[BlobId, ParsedEmail]
+  notParseable*: seq[BlobId]
+  notFound*: seq[BlobId]
+  failures*: seq[ItemFailure]
+    ## The ``parsed`` entries that did not decode, by blob id; a failed
+    ## entry appears nowhere in ``parsed``.
+
 # =============================================================================
 # EmailCopyItem
 # =============================================================================

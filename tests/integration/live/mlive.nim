@@ -44,6 +44,8 @@ import ../../m_l2_serde
 export m_l2_serde
 import ../../mwire_shims
 export mwire_shims
+import ../../mdecode
+export mdecode
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/identifiers

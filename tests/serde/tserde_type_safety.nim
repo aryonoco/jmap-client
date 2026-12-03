@@ -362,25 +362,25 @@ testCase requestWrongKindJArray:
 # --- Response ---
 
 testCase responseWrongKindNil:
-  assertErr Response.fromJson(nilNode)
+  assertErr Response.fromWire(nilNode)
 
 testCase responseWrongKindJNull:
-  assertErr Response.fromJson(newJNull())
+  assertErr Response.fromWire(newJNull())
 
 testCase responseWrongKindJBool:
-  assertErr Response.fromJson(newJBool(true))
+  assertErr Response.fromWire(newJBool(true))
 
 testCase responseWrongKindJInt:
-  assertErr Response.fromJson(%42)
+  assertErr Response.fromWire(%42)
 
 testCase responseWrongKindJFloat:
-  assertErr Response.fromJson(newJFloat(3.14))
+  assertErr Response.fromWire(newJFloat(3.14))
 
 testCase responseWrongKindJString:
-  assertErr Response.fromJson(%"hello")
+  assertErr Response.fromWire(%"hello")
 
 testCase responseWrongKindJArray:
-  assertErr Response.fromJson(%*[1, 2])
+  assertErr Response.fromWire(%*[1, 2])
 
 # --- ResultReference ---
 

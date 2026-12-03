@@ -167,7 +167,7 @@ testCase requestGoldenRoundTrip:
 
 testCase responseDeserGoldenRfc:
   let j = goldenResponseJson()
-  let resp = Response.fromJson(j).get()
+  let resp = Response.fromWire(j).get()
   assertEq resp.methodResponses.len, 4
   assertEq resp.methodResponses[0].rawName, "method1"
   assertEq resp.methodResponses[0].methodCallId, parseMethodCallId("c1").get()
@@ -176,7 +176,7 @@ testCase responseDeserGoldenRfc:
   assertEq resp.methodResponses[3].rawName, "error"
   assertEq resp.methodResponses[3].methodCallId, parseMethodCallId("c3").get()
   # Phase 2B: verify error invocation arguments (RFC 3.4.1)
-  assertEq resp.methodResponses[3].arguments{"type"}.getStr(""), "unknownMethod"
+  assertEq resp.argumentsNode(3){"type"}.getStr(""), "unknownMethod"
   assertEq resp.sessionState, parseJmapState("75128aab4b1b").get()
   doAssert resp.createdIds.isNone
 
@@ -184,8 +184,8 @@ testCase responseGoldenTwoParseIdentity:
   ## Two-parse identity check for the golden Response. ``Response.toJson``
   ## is deleted (A16); pin determinism on the parse direction instead.
   let j = goldenResponseJson()
-  let first = Response.fromJson(j).get()
-  let v = Response.fromJson(j).get()
+  let first = Response.fromWire(j).get()
+  let v = Response.fromWire(j).get()
   assertEq v.methodResponses.len, first.methodResponses.len
   assertEq v.sessionState, first.sessionState
   for i in 0 ..< v.methodResponses.len:
@@ -278,35 +278,35 @@ testCase requestDeserDeepInvalidInvocation:
 
 testCase responseDeserMissingMethodResponses:
   let j = %*{"sessionState": "s1"}
-  assertErrContains Response.fromJson(j), "methodResponses"
+  assertErrContains Response.fromWire(j), "methodResponses"
 
 testCase responseDeserMissingSessionState:
   let j = %*{"methodResponses": [["Mailbox/get", {}, "c0"]]}
-  assertErrContains Response.fromJson(j), "sessionState"
+  assertErrContains Response.fromWire(j), "sessionState"
 
 testCase responseDeserMethodResponsesNotArray:
   let j = %*{"methodResponses": {}, "sessionState": "s1"}
-  assertErr Response.fromJson(j)
+  assertErr Response.fromWire(j)
 
 testCase responseDeserSessionStateNotString:
   let j = %*{"methodResponses": [["Mailbox/get", {}, "c0"]], "sessionState": 42}
-  assertErr Response.fromJson(j)
+  assertErr Response.fromWire(j)
 
 testCase responseDeserNotObject:
-  assertErr Response.fromJson(%*[1, 2, 3])
+  assertErr Response.fromWire(%*[1, 2, 3])
 
 testCase responseDeserNil:
   const nilNode: JsonNode = nil
-  assertErr Response.fromJson(nilNode)
+  assertErr Response.fromWire(nilNode)
 
 testCase responseDeserEmptyMethodResponses:
   let j = %*{"methodResponses": [], "sessionState": "s1"}
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   assertEq r.methodResponses.len, 0
 
 testCase responseDeserDeepInvalidInvocation:
   let j = %*{"methodResponses": [["", {}, "c0"]], "sessionState": "s1"}
-  assertErrContains Response.fromJson(j), "must not be empty"
+  assertErrContains Response.fromWire(j), "must not be empty"
 
 # --- ResultReference ---
 
@@ -404,7 +404,7 @@ testCase createdIdsValueEmpty:
 testCase responseCreatedIdsSameSemantics:
   var j = validResponseJson()
   j["createdIds"] = %*{"k1": "id1"}
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   doAssert r.createdIds.isSome
   assertEq r.createdIds.get().len, 1
 

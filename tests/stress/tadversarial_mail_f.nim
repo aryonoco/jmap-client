@@ -50,7 +50,6 @@ import jmap_client/internal/mail/serde_email
 import jmap_client/internal/mail/serde_email_update
 import jmap_client/internal/types/primitives
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
 
 import ../massertions
 import ../mfixtures
@@ -831,7 +830,7 @@ testCase getBothAdversarialGroup:
     let sharedId = makeMcid("c0")
     let handles = makeEmailCopyHandles(sharedId)
     let otherId = makeMcid("c1")
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         initInvocation(mnEmailSet, setOkArgs(), otherId),
@@ -859,7 +858,7 @@ testCase getBothAdversarialGroup:
     let sharedId = makeMcid("c0")
     let handles = makeEmailCopyHandles(sharedId)
     let errorArgs = %*{"type": "fromAccountNotFound"}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         parseInvocation("error", errorArgs, sharedId).get(),
@@ -882,7 +881,7 @@ testCase getBothAdversarialGroup:
     let sharedId = makeMcid("c0")
     let handles = makeEmailCopyHandles(sharedId)
     let errorArgs = %*{"type": "fromAccountNotFound"}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         parseInvocation("error", errorArgs, sharedId).get(),
         initInvocation(mnEmailSet, setOkArgs(), sharedId),
@@ -941,12 +940,12 @@ testCase crossResponseCoherenceGroup:
         ],
         "sessionState": "ss1"}"""
     )
-    let res = Response.fromJson(envelope)
+    let res = Response.fromWire(envelope)
     assertOk res
     assertLen res.get().methodResponses, 2
     # Caller-side detection — two invocations, two distinct accountId values.
-    let firstArgs = res.get().methodResponses[0].arguments
-    let secondArgs = res.get().methodResponses[1].arguments
+    let firstArgs = res.get().argumentsNode(0)
+    let secondArgs = res.get().argumentsNode(1)
     doAssert firstArgs{"accountId"}.getStr() != secondArgs{"accountId"}.getStr()
 
   block coherenceUpdatedSameKeyTwice:
@@ -1226,7 +1225,7 @@ testCase scaleInvariantsGroup:
     # createResults. getBoth returns Ok(EmailCopyResults(primary, implicit)).
     let sharedId = makeMcid("c0")
     let handles = makeEmailCopyHandles(sharedId)
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         initInvocation(mnEmailSet, setOkArgs(), sharedId),

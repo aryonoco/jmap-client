@@ -2,8 +2,11 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## JMAP Request/Response envelope types (RFC 8620 sections 3.2-3.4, 3.7).
-## Covers Invocation, Request, Response, ResultReference, and the
-## Referencable[T] variant for back-reference support.
+## Covers the request side (Invocation, Request), the response side
+## (ResponseInvocation, Response), ResultReference, and the Referencable[T]
+## variant for back-reference support. The two sides no longer share an
+## invocation type: a request's arguments are built as a tree, a response's
+## stay text until a handle decodes them.
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
@@ -16,6 +19,7 @@ import results
 import ./identifiers
 import ./methods_enum
 import ./primitives
+import ./span
 import ./validation
 import ./wire_containers
 
@@ -30,8 +34,8 @@ import ./wire_containers
 # ``import jmap_client`` exposes only the ``BuiltRequest`` / ``DispatchedResponse``
 # handles and ``Referencable[T]``. Apps never reach a raw wire instance (P5/P8).
 type Invocation* {.ruleOff: "objects".} = object
-  ## A method call or response tuple (RFC 8620 section 3.2). Serialised as a
-  ## 3-element JSON array by Layer 2.
+  ## A method call (RFC 8620 section 3.2), as the request sends it.
+  ## Serialised as a 3-element JSON array by Layer 2.
   arguments: JsonNode ## module-private; named arguments — always a JObject
   rawMethodCallId: MethodCallId ## module-private; validated MethodCallId
   rawName: string ## module-private; always a non-empty wire-format name
@@ -84,19 +88,15 @@ func parseInvocation*(
   )
 
 # nimalyzer: Request and Response intentionally have no public fields.
-# rawUsing / rawMethodCalls / rawCreatedIds (Request) and
-# rawMethodResponses / rawCreatedIds / rawSessionState (Response) are
-# module-private so construction flows through ``initRequest`` (total,
-# build path) or ``parseRequest`` (fallible, wire boundary — non-empty
-# ``using`` per RFC 8620 §3.3) for Request, and ``initResponse`` (total
-# — all field-level invariants are enforced upstream by the field-level
-# parsers) for Response. Public accessor funcs below provide read
-# access; UFCS preserves the ``r.using`` / ``r.methodCalls`` /
-# ``r.methodResponses`` / ``r.sessionState`` spellings unchanged for the
-# internal consumers that import this leaf directly. Both types are
-# hub-internal (A30b): application developers construct Requests via
-# ``RequestBuilder.freeze`` and never see Responses raw;
-# ``DispatchedResponse.get`` is the typed read path.
+# Request's are module-private so construction flows through
+# ``initRequest`` (total, build path) or ``parseRequest`` (fallible, wire
+# boundary — non-empty ``using`` per RFC 8620 §3.3); Response's so that
+# only the envelope door builds one, through ``initResponse``. UFCS keeps
+# the ``r.using`` / ``r.methodCalls`` / ``r.methodResponses`` /
+# ``r.sessionState`` spellings for the internal consumers that import this
+# leaf directly. Both types are hub-internal (A30b): application developers
+# construct Requests via ``RequestBuilder.freeze`` and never see Responses
+# raw; ``DispatchedResponse.get`` is the typed read path.
 type Request* {.ruleOff: "objects".} = object
   ## Top-level JMAP request envelope (RFC 8620 section 3.3). Contains
   ## the capability URIs, method calls, and optional creation-ID map.
@@ -152,20 +152,66 @@ func parseRequest*(
     return err(validationError("Request", "using must not be empty", ""))
   return ok(initRequest(`using`, methodCalls, createdIds))
 
+# nimalyzer: ResponseInvocation intentionally has no public fields. The
+# span of its arguments is an offset into the body its ``Response`` holds,
+# readable only through the leaf module (the hub filters ``argumentsSpan``),
+# so no offset escapes the library.
+type ResponseInvocation* {.ruleOff: "objects".} = object
+  ## One invocation of a response (RFC 8620 section 3.2) as received: the
+  ## name as sent, the call id, and where its arguments sit in the body. The
+  ## arguments are decoded only when a handle asks for them.
+  rawName: string ## module-private; always non-empty
+  rawMethodCallId: MethodCallId ## module-private
+  rawArguments: Span ## module-private; ``[a, b)`` in the response body
+
+func rawName*(inv: ResponseInvocation): string =
+  ## Verbatim wire name, e.g. ``"Mailbox/get"`` or ``"error"``.
+  inv.rawName
+
+func name*(inv: ResponseInvocation): MethodName =
+  ## Typed method name; ``mnUnknown`` for a name the library does not know.
+  parseMethodName(inv.rawName)
+
+func methodCallId*(inv: ResponseInvocation): MethodCallId =
+  ## The call id the server echoed.
+  inv.rawMethodCallId
+
+func argumentsSpan*(inv: ResponseInvocation): Span =
+  ## Where the arguments object sits in the response body. Filtered from
+  ## the hub: an offset means nothing outside the library.
+  inv.rawArguments
+
+func parseResponseInvocation*(
+    rawName: sink string, methodCallId: MethodCallId, arguments: Span
+): Result[ResponseInvocation, ValidationError] =
+  ## Wire-boundary constructor, for the envelope reader: any non-empty name,
+  ## so an unknown method name survives.
+  if rawName.len == 0:
+    return err(validationError("Invocation", "name must not be empty", ""))
+  ok(
+    ResponseInvocation(
+      rawName: rawName, rawMethodCallId: methodCallId, rawArguments: arguments
+    )
+  )
+
 type Response* {.ruleOff: "objects".} = object
-  ## Top-level JMAP response envelope (RFC 8620 section 3.4). Contains
-  ## method responses, optional creation-ID map, and the current
-  ## session state. Pattern-A: private fields, smart constructor,
-  ## public accessors. Application code never constructs Responses —
-  ## they arrive through ``client.send`` and are consumed via
-  ## ``DispatchedResponse``.
-  rawMethodResponses: seq[Invocation]
-    ## module-private; same format as Request.methodCalls
+  ## Top-level JMAP response envelope (RFC 8620 section 3.4). It keeps the
+  ## body as received and one span per invocation, so a method's arguments
+  ## are decoded from their slice when, and each time, a handle asks.
+  ## Application code never constructs Responses — they arrive through
+  ## ``client.send`` and are consumed via ``DispatchedResponse``.
+  rawBody: string ## module-private; the body, moved in, never copied
+  rawMethodResponses: seq[ResponseInvocation]
+    ## module-private; each span lies inside ``rawBody``
   rawCreatedIds: Opt[WireMap[CreationId, Id]]
     ## module-private; only present if given in request
   rawSessionState: JmapState ## module-private; server's current Session.state
 
-func methodResponses*(r: Response): lent seq[Invocation] =
+func body*(r: Response): lent string =
+  ## The body every span points into. Filtered from the hub.
+  r.rawBody
+
+func methodResponses*(r: Response): lent seq[ResponseInvocation] =
   ## Method responses in the order the server processed the calls.
   ## Borrowed view (`lent`, P12) — read-only, no per-call deep copy of the
   ## sealed container.
@@ -183,20 +229,27 @@ func sessionState*(r: Response): JmapState =
   ## requirement.
   return r.rawSessionState
 
+func argumentsText*(r: Response, index: int): string =
+  ## A copy of one invocation's arguments as sent, for tests and debugging;
+  ## empty for an index out of range. Filtered from the hub.
+  if index < 0 or index >= r.rawMethodResponses.len:
+    return ""
+  let span = r.rawMethodResponses[index].rawArguments
+  if span.a < 0 or span.b > r.rawBody.len or span.a >= span.b:
+    return ""
+  r.rawBody[span.a ..< span.b]
+
 func initResponse*(
-    methodResponses: seq[Invocation],
-    createdIds: Opt[WireMap[CreationId, Id]],
+    body: sink string,
+    methodResponses: sink seq[ResponseInvocation],
+    createdIds: sink Opt[WireMap[CreationId, Id]],
     sessionState: JmapState,
 ): Response =
-  ## Total, infallible constructor. The only callers are inside the
-  ## library (the wire-boundary ``Response.fromJson`` in
-  ## ``serde_envelope.nim``); application code does not construct
-  ## Responses. Per-field invariants are enforced upstream:
-  ## ``sessionState`` arrives validated by ``parseJmapState`` at the
-  ## wire boundary; ``methodResponses`` carries already-parsed
-  ## ``Invocation`` values; ``createdIds`` is structurally validated
-  ## by ``parseCreatedIds``.
-  return Response(
+  ## Total constructor, for the envelope door: the spans were delimited in
+  ## ``body`` by the scanner, and the door that decodes a slice checks its
+  ## range again.
+  Response(
+    rawBody: body,
     rawMethodResponses: methodResponses,
     rawCreatedIds: createdIds,
     rawSessionState: sessionState,

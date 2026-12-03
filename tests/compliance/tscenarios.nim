@@ -109,7 +109,7 @@ testCase scenarioCreatedIdsRoundTrip:
 
   # Response echoes the same createdIds
   let resp =
-    initResponse(@[makeInvocation()], Opt.some(toWireMap(cids)), makeState("s2"))
+    responseFrom(@[makeInvocation()], Opt.some(toWireMap(cids)), makeState("s2"))
   doAssert resp.createdIds.isSome
   doAssert resp.createdIds.get()[makeCreationId("k0")] == makeId("serverId1")
 
@@ -124,7 +124,7 @@ testCase scenarioResponseCorrelation:
     Opt.none(Table[CreationId, Id]),
   )
 
-  let resp = initResponse(
+  let resp = responseFrom(
     @[makeInvocation("Mailbox/get", mcid0), makeInvocation("Email/get", mcid1)],
     Opt.none(WireMap[CreationId, Id]),
     makeState("s1"),
@@ -460,7 +460,7 @@ testCase scenarioDuplicateMethodCallIdsInRequest:
 testCase scenarioResponseWithErrorInvocation:
   ## Response containing an Invocation with name="error" is valid.
   let errInv = parseInvocation("error", %*{"type": "serverFail"}, makeMcid("c0")).get()
-  let resp = initResponse(@[errInv], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
+  let resp = responseFrom(@[errInv], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses[0].rawName == "error"
 
 testCase scenarioHasVariableEmptyString:

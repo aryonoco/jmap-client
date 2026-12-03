@@ -20,13 +20,14 @@ testCase tcapturedEmailParseRfc822:
   ## The ``parsed`` Table maps blob ids to ``ParsedEmail``
   ## records carrying the inner Subject / From headers.
   let j = loadCapturedFixture("email-parse-rfc822-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/parse"
 
-  let parseResp =
-    EmailParseResponse.fromWire(inv.arguments).expect("EmailParseResponse.fromWire")
+  let parseResp = EmailParseResponse.fromWire(resp.argumentsNode(0)).expect(
+      "EmailParseResponse.fromWire"
+    )
   doAssert parseResp.parsed.len == 1,
     "captured fixture parses one blob (got " & $parseResp.parsed.len & ")"
   for blobId, parsed in parseResp.parsed:
@@ -45,13 +46,13 @@ testCase tcapturedEmailQueryWithSnippets:
   ## §5.1). Two invocations parse independently; the snippet payload
   ## carries ``<mark>``-bracketed highlights for the matched term.
   forEachCapturedServer("email-query-with-snippets", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 2,
       "expected two chained invocations (got " & $resp.methodResponses.len & ")"
 
     let queryInv = resp.methodResponses[0]
     doAssert queryInv.rawName == "Email/query", "first invocation must be Email/query"
-    let queryResp = QueryResponse[Email].fromWire(queryInv.arguments).expect(
+    let queryResp = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
         "QueryResponse[Email].fromWire"
       )
     doAssert queryResp.ids.len >= 1, "Email/query must surface the seeded matches"
@@ -59,7 +60,7 @@ testCase tcapturedEmailQueryWithSnippets:
     let snipInv = resp.methodResponses[1]
     doAssert snipInv.rawName == "SearchSnippet/get",
       "second invocation must be SearchSnippet/get"
-    let snipResp = SearchSnippetGetResponse.fromWire(snipInv.arguments).expect(
+    let snipResp = SearchSnippetGetResponse.fromWire(resp.argumentsNode(1)).expect(
         "SearchSnippetGetResponse.fromWire"
       )
     doAssert snipResp.list.len >= 1, "SearchSnippet/get must surface at least one entry"

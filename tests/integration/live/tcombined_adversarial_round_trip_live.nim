@@ -116,7 +116,7 @@ testCase tcombinedAdversarialRoundTripLive:
     let c0 = resp.methodResponses[0]
     assertOn target,
       c0.rawName == "Mailbox/get", "c0 expected Mailbox/get, got " & c0.rawName
-    let mb = GetResponse[Mailbox].fromJson(c0.arguments).expect(
+    let mb = GetResponse[Mailbox].fromJson(resp.argumentsNode(0)).expect(
         "Mailbox/get extract[" & $target.kind & "]"
       )
     assertOn target, mb.list.len >= 1, "Mailbox/get must surface at least one mailbox"
@@ -125,7 +125,7 @@ testCase tcombinedAdversarialRoundTripLive:
     let c1 = resp.methodResponses[1]
     assertOn target,
       c1.rawName == "Email/query", "c1 expected Email/query, got " & c1.rawName
-    let q = QueryResponse[Email].fromJson(c1.arguments).expect(
+    let q = QueryResponse[Email].fromJson(resp.argumentsNode(1)).expect(
         "Email/query extract[" & $target.kind & "]"
       )
     assertOn target, q.ids.len >= 1, "Email/query must surface the seeded email"
@@ -135,7 +135,7 @@ testCase tcombinedAdversarialRoundTripLive:
     assertOn target,
       c2.rawName == "error",
       "c2 broken back-reference must surface as error, got " & c2.rawName
-    let me = MethodError.fromWire(c2.arguments).expect(
+    let me = MethodError.fromWire(resp.argumentsNode(2)).expect(
         "MethodError.fromJson c2[" & $target.kind & "]"
       )
     assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -150,7 +150,7 @@ testCase tcombinedAdversarialRoundTripLive:
       c3.rawName == "Email/set",
       "c3 expected Email/set with notCreated, got " & c3.rawName
     let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-      .fromJson(c3.arguments)
+      .fromJson(resp.argumentsNode(3))
       .expect("SetResponse[EmailCreatedItem, PartialEmail].fromJson c3")
     let cidLabel =
       parseCreationId("newDraft").expect("parseCreationId[" & $target.kind & "]")
@@ -165,7 +165,7 @@ testCase tcombinedAdversarialRoundTripLive:
     let c4 = resp.methodResponses[4]
     assertOn target,
       c4.rawName == "Identity/get", "c4 expected Identity/get, got " & c4.rawName
-    let identResp = GetResponse[Identity].fromJson(c4.arguments).expect(
+    let identResp = GetResponse[Identity].fromJson(resp.argumentsNode(4)).expect(
         "Identity/get extract[" & $target.kind & "]"
       )
     assertOn target,

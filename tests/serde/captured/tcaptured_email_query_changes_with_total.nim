@@ -16,12 +16,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailQueryChangesWithTotal:
   let j = loadCapturedFixture("email-query-changes-with-total-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/queryChanges"
 
-  let qcr = QueryChangesResponse[Email].fromJson(inv.arguments).expect(
+  let qcr = QueryChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Email].fromJson"
     )
   doAssert ($qcr.oldQueryState).len > 0, "oldQueryState must be non-empty"

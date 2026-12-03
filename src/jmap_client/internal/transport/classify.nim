@@ -3,9 +3,10 @@
 
 ## HTTP-response classification for JMAP. Pure: takes a wire-shape
 ## ``HttpResponse`` (produced by any ``Transport``), returns either a
-## parsed JSON value (used by ``fetchSession``), a parsed
-## ``envelope.Response`` (used by ``send``), or a ``JmapError`` carrying
-## the appropriate transport / request / protocol failure.
+## parsed JSON value (used by ``fetchSession``), a decoded
+## ``envelope.Response`` that keeps the body (used by ``send``), or a
+## ``JmapError`` carrying the appropriate transport / request / protocol
+## failure.
 ##
 ## Internal to the client package. H10's ``tests/`` exemption permits
 ## test files to import this module when they need to project a wire
@@ -25,9 +26,10 @@ import ../transport
 import ../types/errors
 import ../types/envelope as envelope
 import ../types/limits
-import ../serialisation/serde
 import ../serialisation/serde_errors
-import ../serialisation/serde_envelope
+import ../serialisation/decode
+import ../serialisation/scan
+import ../protocol/decode_errors
 import ../protocol/jmap_error
 
 type RequestContext* = enum
@@ -127,22 +129,34 @@ proc parseJmapJson*(
   ?classifyStatus(httpResp.statusCode, httpResp.contentType, httpResp.body, context)
   parseJsonBody(httpResp.body, context)
 
+const byteOrderMark = "\xEF\xBB\xBF"
+
+func problemDetailsIn(body: string, limits: Limits): Opt[JmapError] =
+  ## RFC 7807 problem details in a 2xx body, as some servers send a
+  ## request-level error: a ``jeRequest`` when the body decodes as one.
+  let decoded = decodeBody[RequestError](body, limits)
+  if decoded.isOk:
+    return Opt.some(jmapRequest(decoded.get().value))
+  Opt.none(JmapError)
+
 proc parseJmapResponse*(
-    httpResp: HttpResponse, context: RequestContext, limits: Limits
+    httpResp: sink HttpResponse, context: RequestContext, limits: Limits
 ): Result[envelope.Response, JmapError] =
-  ## Classifies the HTTP response, parses the body as JSON, detects
-  ## RFC 7807 problem details on HTTP 200 (``jeRequest``), and decodes the
-  ## envelope (a decode failure becomes an unlocalised ``jeProtocol`` — there
-  ## is no single method call to localise the whole-envelope fault to). Used
-  ## by ``send`` and by tests that POST adversarial bodies through their own
-  ## transport.
-  let respJson = ?parseJmapJson(httpResp, context, limits)
-  if respJson.kind == JObject and respJson.hasKey("type") and
-      not respJson.hasKey("methodResponses"):
-    let reqErrResult = RequestError.fromJson(respJson)
-    if reqErrResult.isOk:
-      return err(jmapRequest(reqErrResult.get()))
-  envelope.Response.fromJson(respJson).mapErr(
-    proc(sv: SerdeViolation): JmapError =
-      jmapProtocol(protocolDecode(sv))
+  ## Classifies the HTTP response, detects RFC 7807 problem details on a 2xx
+  ## (``jeRequest``), and decodes the envelope, moving the body into the
+  ## response. A body that is not a JMAP response is ``jeProtocol``, a body
+  ## that is not JSON included; a limit met is ``jeLimit``. Used by ``send``
+  ## and by tests that POST adversarial bodies through their own transport.
+  ?enforceResponseCap(httpResp.body, limits)
+  ?classifyStatus(httpResp.statusCode, httpResp.contentType, httpResp.body, context)
+  # Problem details are looked for only in a body without
+  # ``methodResponses``, which a response cannot do without; the scanner
+  # stops at that member, usually the first, so a response is not read twice.
+  let start = if httpResp.body.startsWith(byteOrderMark): byteOrderMark.len else: 0
+  if not memberNamedEarly(httpResp.body, start, "methodResponses"):
+    for problem in problemDetailsIn(httpResp.body, limits):
+      return err(problem)
+  decodeResponse(move(httpResp.body), limits).mapErr(
+    proc(e: DecodeError): JmapError =
+      toJmapError(e)
   )

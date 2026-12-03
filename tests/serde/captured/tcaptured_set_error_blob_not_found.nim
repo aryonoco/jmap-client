@@ -26,13 +26,14 @@ import ../../mwire_shims
 
 testCase tcapturedSetErrorBlobNotFound:
   let j = loadCapturedFixture("set-error-blob-not-found-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/import",
     "Email/import with notCreated must surface as Email/import, got " & inv.rawName
-  let setResp =
-    EmailImportResponse.fromJson(inv.arguments).expect("EmailImportResponse.fromJson")
+  let setResp = EmailImportResponse.fromJson(resp.argumentsNode(0)).expect(
+      "EmailImportResponse.fromJson"
+    )
   let cidLabel = parseCreationId("phaseJ63blob").expect("parseCreationId")
   var found = false
   setResp.createResults.withValue(cidLabel, outcome):

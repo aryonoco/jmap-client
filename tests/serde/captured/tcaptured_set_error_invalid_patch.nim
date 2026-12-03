@@ -20,13 +20,13 @@ import ../../mtestblock
 
 testCase tcapturedSetErrorInvalidPatch:
   let j = loadCapturedFixture("set-error-invalid-patch-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/set",
     "Email/set with notUpdated must surface as Email/set, got " & inv.rawName
   let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(inv.arguments)
+    .fromJson(resp.argumentsNode(0))
     .expect("SetResponse.fromJson")
   doAssert setResp.updateResults.len == 1
   for id, outcome in setResp.updateResults.pairs:

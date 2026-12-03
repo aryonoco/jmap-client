@@ -153,7 +153,7 @@ testCase getBothQueryGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailQueryThenGet(b0, makeAccountId("a1"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnEmailQuery, makeQueryResponseJson(accountId = "a1"), makeMcid("c0")
@@ -177,7 +177,7 @@ testCase getBothChangesGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailChangesToGet(b0, makeAccountId("a1"), makeState("s0"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnEmailChanges, makeChangesResponseJson(accountId = "a1"), makeMcid("c0")
@@ -199,7 +199,7 @@ testCase getBothMailboxChangesGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addMailboxChangesToGet(b0, makeAccountId("a1"), makeState("s0"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnMailboxChanges, makeChangesResponseJson(accountId = "a1"), makeMcid("c0")
@@ -226,7 +226,7 @@ testCase getBothMethodErrorRidesDataNotRail:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailQueryThenGet(b0, makeAccountId("a1"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       parseInvocation("error", %*{"type": "serverFail"}, makeMcid("c0")).get(),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),

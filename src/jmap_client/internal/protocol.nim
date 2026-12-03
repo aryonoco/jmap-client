@@ -42,7 +42,8 @@ export methods except
   SerializedSort, SerializedFilter, toJsonNode, serializeOptSort, serializeOptFilter,
   serializeFilter, assembleQueryArgs, assembleQueryChangesArgs
 export dispatch except
-  initResponseHandle, initNameBoundHandle, initDispatchedResponse, response, builderId
+  SliceDecoder, initResponseHandle, initNameBoundHandle, initDispatchedResponse,
+  response, builderId
 export builder except
   addInvocation, callLimits, addGet, addGetSelected, addChanges, addSet, addCopy,
   addQuery, addQueryChanges, initRequestBuilder, request, builderId,

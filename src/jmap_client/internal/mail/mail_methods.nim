@@ -10,16 +10,12 @@
 {.experimental: "strictCaseObjects".}
 
 import std/json
-import std/tables
 
 import ../types
 import ../types/envelope
 import ../serialisation/serde
-import ../serialisation/serde_diagnostics
 import ../serialisation/serde_envelope
-import ../serialisation/serde_field_echo
 import ../serialisation/serde_framework
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../protocol/methods
 import ../protocol/dispatch
@@ -31,8 +27,8 @@ import ./snippet
 import ./email
 import ./mail_filters
 import ./mail_builders
+import ./decode_mail
 import ./serde_email
-import ./serde_snippet
 import ./serde_vacation
 
 const VacationResponseCapUri =
@@ -131,118 +127,6 @@ func addVacationResponseSet*(
     newBuilder,
     initResponseHandle[SetResponse[NoCreate, PartialVacationResponse]](callId, brand),
   )
-
-# =============================================================================
-# EmailParseResponse (RFC 8621 §4.9)
-# =============================================================================
-
-{.push ruleOff: "objects".}
-
-type
-  EmailParseResponse* = object
-    ## Response to Email/parse (RFC 8621 §4.9). Maps blob IDs to parsed
-    ## email representations. ``notParseable`` uses Nim spelling; the wire
-    ## key is ``"notParsable"`` (RFC spelling).
-    accountId*: AccountId
-    parsed*: WireMap[BlobId, ParsedEmail]
-    notParseable*: seq[BlobId]
-    notFound*: seq[BlobId]
-    failures*: seq[ItemFailure]
-      ## The ``parsed`` entries that did not decode, by blob id; a failed
-      ## entry appears nowhere in ``parsed``.
-
-  SearchSnippetGetResponse* = object
-    ## Response to SearchSnippet/get (RFC 8621 §5.1). Returns search
-    ## context snippets for a set of email IDs against a filter.
-    accountId*: AccountId
-    list*: seq[SearchSnippet]
-    notFound*: seq[Id]
-    failures*: seq[ItemFailure]
-      ## The ``list`` entries that did not decode, by position; a failed
-      ## entry appears nowhere in ``list``.
-
-{.pop.}
-
-# =============================================================================
-# EmailParseResponse fromJson
-# =============================================================================
-
-func emailParseResponseFromJson(
-    node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailParseResponse, SerdeViolation] =
-  ## Deserialise server JSON to ``EmailParseResponse``.
-  ## Wire key ``"notParsable"`` maps to Nim field ``notParseable``.
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId = ?AccountId.fromJson(accountIdNode, path / "accountId")
-  let parsed = ?parseKeyedTable[BlobId, ParsedEmail](
-    node{"parsed"}, parseBlobId, parsedEmailFromJson, path / "parsed"
-  )
-  let notParseable = ?collapseNullToEmptySeq(node, "notParsable", parseBlobId, path)
-  let notFound = ?collapseNullToEmptySeq(node, "notFound", parseBlobId, path)
-  ok(
-    EmailParseResponse(
-      accountId: accountId,
-      parsed: parsed,
-      notParseable: notParseable,
-      notFound: notFound,
-      failures: @[],
-    )
-  )
-
-func fromJson(
-    T: typedesc[EmailParseResponse], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailParseResponse, SerdeViolation] =
-  ## Module-private typedesc-overload wrapper. The same-module
-  ## ``addEmailParse`` builder's ``initResponseHandle[EmailParseResponse]``
-  ## resolves ``mixin fromJson`` to this overload and captures it into the
-  ## handle's parser closure at builder-definition scope (RFC 8621 §4.9).
-  ## ``emailParseResponseFromJson`` is the implementation; this wrapper
-  ## exposes it through the ``T.fromJson(node)`` mixin-discovery path.
-  discard $T # consumed for nimalyzer params rule
-  emailParseResponseFromJson(node, path)
-
-# =============================================================================
-# SearchSnippetGetResponse fromJson
-# =============================================================================
-
-func searchSnippetGetResponseFromJson(
-    node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[SearchSnippetGetResponse, SerdeViolation] =
-  ## Deserialise server JSON to ``SearchSnippetGetResponse``.
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId = ?AccountId.fromJson(accountIdNode, path / "accountId")
-  let listNode = node{"list"}
-  let list =
-    if listNode.isNil or listNode.kind != JArray:
-      newSeq[SearchSnippet]()
-    else:
-      var snippets: seq[SearchSnippet] = @[]
-      for i, elem in listNode.getElems(@[]):
-        snippets.add(?searchSnippetFromJson(elem, path / "list" / i))
-      snippets
-  let notFound = ?collapseNullToEmptySeq(node, "notFound", parseIdFromServer, path)
-  ok(
-    SearchSnippetGetResponse(
-      accountId: accountId, list: list, notFound: notFound, failures: @[]
-    )
-  )
-
-func fromJson(
-    T: typedesc[SearchSnippetGetResponse],
-    node: JsonNode,
-    path: JsonPath = emptyJsonPath(),
-): Result[SearchSnippetGetResponse, SerdeViolation] =
-  ## Module-private typedesc-overload wrapper. The same-module
-  ## ``addSearchSnippetGet`` / ``addSearchSnippetGetByRef`` builders'
-  ## ``initResponseHandle[SearchSnippetGetResponse]`` resolves ``mixin
-  ## fromJson`` to this overload and captures it into the handle's parser
-  ## closure at builder-definition scope (RFC 8621 §5.1).
-  ## ``searchSnippetGetResponseFromJson`` is the implementation; this
-  ## wrapper exposes it through the ``T.fromJson(node)`` mixin-discovery path.
-  discard $T # consumed for nimalyzer params rule
-  searchSnippetGetResponseFromJson(node, path)
 
 # =============================================================================
 # addEmailParse — Email/parse (RFC 8621 §4.9)

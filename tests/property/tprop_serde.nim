@@ -157,7 +157,7 @@ testCase propTotalityResponseArbitraryJson:
   checkPropertyN "Response.fromJson never crashes on arbitrary JSON", ThoroughTrials:
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard Response.fromJson(j)
+    discard Response.fromWire(j)
 testCase propTotalityInvocationArbitraryJson:
   checkPropertyN "Invocation.fromJson never crashes on arbitrary JSON", ThoroughTrials:
     let j = rng.genArbitraryJsonNode(2)
@@ -288,7 +288,7 @@ testCase propResponseDeepJsonTotality:
   checkPropertyN "Response.fromJson never crashes on deep arbitrary JSON", QuickTrials:
     let j = rng.genArbitraryJsonObject(5)
     lastInput = $j.kind
-    discard Response.fromJson(j)
+    discard Response.fromWire(j)
 # =============================================================================
 # I. Idempotency and double-parse (Tier 2)
 # =============================================================================

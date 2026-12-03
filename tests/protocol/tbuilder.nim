@@ -72,16 +72,15 @@ func toJson*(f: MockFoo): JsonNode =
   discard f
   newJObject()
 
-func fromJson*(
-    T: typedesc[MockFoo], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[MockFoo, SerdeViolation] =
-  ## Test stub — ``initResponseHandle`` resolves ``T.fromJson`` at
-  ## handle-construction time via mixin, so every MockFoo handle needs
-  ## a visible ``fromJson``.
-  discard $T
-  discard node
-  discard path
-  ok(MockFoo())
+proc readValue*(
+    r: var JmapReader, v: var MockFoo
+) {.raises: [IOError, JmapReadError].} =
+  ## Test stub — ``initResponseHandle`` resolves ``decodeMethod`` of the
+  ## handle's type at handle-construction time via mixin, so every MockFoo
+  ## handle needs a reader the door reaches: any object.
+  r.expectKind(jkObject)
+  r.skipValue()
+  v = MockFoo()
 
 registerJmapEntity(MockFoo)
 
@@ -119,14 +118,13 @@ template changesResponseType*(T: typedesc[MockQueryable]): typedesc =
 func toJson(c: MockFilter): JsonNode =
   %*{"mock": true}
 
-func fromJson*(
-    T: typedesc[MockQueryable], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[MockQueryable, SerdeViolation] =
-  ## Test stub — same rationale as ``MockFoo.fromJson``.
-  discard $T
-  discard node
-  discard path
-  ok(MockQueryable())
+proc readValue*(
+    r: var JmapReader, v: var MockQueryable
+) {.raises: [IOError, JmapReadError].} =
+  ## Test stub — same rationale as the ``MockFoo`` reader.
+  r.expectKind(jkObject)
+  r.skipValue()
+  v = MockQueryable()
 
 registerJmapEntity(MockQueryable)
 registerQueryableEntity(MockQueryable)

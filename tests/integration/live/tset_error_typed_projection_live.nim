@@ -121,7 +121,7 @@ testCase tsetErrorTypedProjectionLive:
         "expected Email/set or error, got " & inv.rawName
       if inv.rawName == "Email/set":
         let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-          .fromJson(inv.arguments)
+          .fromJson(resp.argumentsNode(0))
           .expect("SetResponse.fromJson")
         var rejected = false
         setResp.updateResults.withValue(seedId, outcome):
@@ -136,7 +136,7 @@ testCase tsetErrorTypedProjectionLive:
           assertOn target, false, "Email/set must report an outcome for the seeded id"
         assertOn target, rejected
       else:
-        let me = MethodError.fromWire(inv.arguments).expect(
+        let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -183,7 +183,7 @@ testCase tsetErrorTypedProjectionLive:
       # — the library projection contract is what's under test.
       if inv.rawName == "Email/set":
         let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-          .fromJson(inv.arguments)
+          .fromJson(resp.argumentsNode(0))
           .expect("SetResponse.fromJson")
         let cidLabel =
           parseCreationId("phaseJ63").expect("parseCreationId[" & $target.kind & "]")
@@ -209,7 +209,7 @@ testCase tsetErrorTypedProjectionLive:
         assertOn target,
           inv.rawName == "error",
           "method-level rejection must surface as 'error', got " & inv.rawName
-        let me = MethodError.fromWire(inv.arguments).expect(
+        let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -252,7 +252,7 @@ testCase tsetErrorTypedProjectionLive:
         inv.rawName == "Email/import" or inv.rawName == "error",
         "expected Email/import or error, got " & inv.rawName
       if inv.rawName == "Email/import":
-        let setResp = EmailImportResponse.fromJson(inv.arguments).expect(
+        let setResp = EmailImportResponse.fromJson(resp.argumentsNode(0)).expect(
             "EmailImportResponse.fromJson"
           )
         let cidLabel = parseCreationId("phaseJ63blob").expect(
@@ -281,7 +281,7 @@ testCase tsetErrorTypedProjectionLive:
             false, "Email/import must report an outcome for the create label"
         assertOn target, rejected
       else:
-        let me = MethodError.fromWire(inv.arguments).expect(
+        let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

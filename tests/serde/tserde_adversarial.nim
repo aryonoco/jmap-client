@@ -165,7 +165,7 @@ testCase responseDeeplyNestedArguments:
   var j = newJObject()
   j["methodResponses"] = %*[inv]
   j["sessionState"] = %"s1"
-  assertOk Response.fromJson(j)
+  assertOk Response.fromWire(j)
 
 testCase createdIdsDuplicateKeys:
   ## createdIds with duplicate key (JSON last-wins) -> should succeed.
@@ -195,7 +195,7 @@ testCase createdIdsEmptyValue:
 testCase responseEmptySessionState:
   ## sessionState as "" -> assertErr (JmapState requires non-empty).
   let j = %*{"methodResponses": [["Mailbox/get", {}, "c0"]], "sessionState": ""}
-  assertErr Response.fromJson(j)
+  assertErr Response.fromWire(j)
 
 # =============================================================================
 # C. Framework adversarial
@@ -392,7 +392,7 @@ testCase responseManyCreatedIds:
   for i in 0 ..< 500:
     ids["k" & $i] = newJString("id" & $i)
   j["createdIds"] = ids
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   doAssert r.createdIds.isSome
   assertEq r.createdIds.get().len, 500
 
@@ -793,7 +793,7 @@ testCase extraFieldsIgnoredResponse:
   ## Response JSON with an extra unknown field must parse successfully.
   var j = validResponseJson()
   j["vendorExtension"] = %"test"
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   assertEq r.methodResponses.len, 1
 
 testCase extraFieldsIgnoredCoreCapabilities:
@@ -868,12 +868,12 @@ testCase wrongCasedFieldRequestUsing:
 testCase wrongCasedFieldResponseMethodResponses:
   ## "method_responses" (snake_case) instead of "methodResponses".
   let j = %*{"method_responses": [["Mailbox/get", {}, "c0"]], "sessionState": "s1"}
-  assertErrContains Response.fromJson(j), "methodResponses"
+  assertErrContains Response.fromWire(j), "methodResponses"
 
 testCase wrongCasedFieldResponseSessionState:
   ## "SessionState" (PascalCase) instead of "sessionState".
   let j = %*{"methodResponses": [["Mailbox/get", {}, "c0"]], "SessionState": "s1"}
-  assertErrContains Response.fromJson(j), "sessionState"
+  assertErrContains Response.fromWire(j), "sessionState"
 
 testCase wrongCasedFieldSessionCapabilities:
   ## "Capabilities" (PascalCase) instead of "capabilities" in Session JSON.

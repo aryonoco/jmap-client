@@ -14,7 +14,6 @@ import ../types/identifiers
 import ../types/primitives
 import ../protocol/decode_methods
 import ./email
-import ./mail_methods
 import ./snippet
 import ./read_addresses
 import ./read_headers

@@ -25,12 +25,13 @@ import ../../mtestblock
 
 testCase tcapturedPostelsLawReceive:
   let j = loadCapturedFixture("postels-law-receive-adversarial-mime-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/get"
-  let getResp =
-    GetResponse[Email].fromJson(inv.arguments).expect("GetResponse[Email].fromJson")
+  let getResp = GetResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+      "GetResponse[Email].fromJson"
+    )
   doAssert getResp.list.len == 1
   let email = getResp.list[0]
   doAssert email.id.isSome
@@ -41,7 +42,7 @@ testCase tcapturedPostelsLawReceive:
   # Empty-vs-null parser tolerance — keywords on an imported
   # message may be empty.  Whatever shape Stalwart emits, the
   # parser projects keywords into ``Table[Keyword, bool]``.
-  let listArr = inv.arguments{"list"}
+  let listArr = resp.argumentsNode(0){"list"}
   doAssert not listArr.isNil and listArr.kind == JArray and listArr.getElems().len >= 1,
     "wire arguments must carry a non-empty list"
   let kwNode = listArr.getElems()[0]{"keywords"}

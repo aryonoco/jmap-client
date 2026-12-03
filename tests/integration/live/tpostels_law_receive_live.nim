@@ -153,7 +153,7 @@ testCase tpostelsLawReceiveLive:
     # seq[PartialEmail]); this additionally pins the on-wire shape Stalwart
     # emits for empty keywords (RFC 8621 §4 Table[Keyword, bool]
     # projection).
-    let listArr = respGet2.response.methodResponses[0].arguments{"list"}
+    let listArr = respGet2.response.argumentsNode(0){"list"}
     assertOn target,
       not listArr.isNil and listArr.kind == JArray and listArr.getElems().len == 2,
       "wire arguments must carry the two-entry list"

@@ -33,13 +33,13 @@ testCase tcapturedVacationSetAllArms:
     #     envelope.Response. The universal client-library contract
     #     here is the typed-error projection.
     if j.hasKey("methodResponses"):
-      let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+      let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
       doAssert resp.methodResponses.len == 1
       let inv = resp.methodResponses[0]
       doAssert inv.rawName == "VacationResponse/set"
 
       let setResp = SetResponse[NoCreate, PartialVacationResponse]
-        .fromJson(inv.arguments)
+        .fromJson(resp.argumentsNode(0))
         .expect("SetResponse[NoCreate, PartialVacationResponse].fromJson")
       doAssert setResp.newState.isSome, "newState must be present in this fixture"
       let singletonId =

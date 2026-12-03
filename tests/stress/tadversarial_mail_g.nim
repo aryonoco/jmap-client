@@ -426,7 +426,7 @@ func emailSetOkArgs(): JsonNode =
 testCase getBothSubmissionAdversarialGroup:
   block getBothBothSucceed:
     let handles = makeEmailSubmissionHandles()
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c0")),
@@ -446,7 +446,7 @@ testCase getBothSubmissionAdversarialGroup:
     # ``getBothImplicitDestroyErrorTag``).
     let handles = makeEmailSubmissionHandles()
     let errArgs = %*{"type": "accountNotFound"}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         parseInvocation("error", errArgs, makeMcid("c0")).get(),
@@ -461,7 +461,7 @@ testCase getBothSubmissionAdversarialGroup:
     # §8.6 row 3: outer ok but no inner Email/set invocation at all — the
     # implicit slot is a missing call: ``jeProtocol`` / ``pfMissingCall``.
     let handles = makeEmailSubmissionHandles()
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0"))
       ],
@@ -477,7 +477,7 @@ testCase getBothSubmissionAdversarialGroup:
     let handles = makeEmailSubmissionHandles(
       submissionMcid = makeMcid("c0"), emailSetMcid = makeMcid("c0")
     )
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c1")),
@@ -496,7 +496,7 @@ testCase getBothSubmissionAdversarialGroup:
     let handles = makeEmailSubmissionHandles()
     var outerArgs = emailSubmissionSetOkArgs()
     outerArgs["notCreated"] = %*{"c1": {"type": "invalidProperties"}}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[initInvocation(mnEmailSubmissionSet, outerArgs, makeMcid("c0"))],
       Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
@@ -512,7 +512,7 @@ testCase getBothSubmissionAdversarialGroup:
     # fault.
     let handles = makeEmailSubmissionHandles()
     let errArgs = %*{"type": "stateMismatch"}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[parseInvocation("error", errArgs, makeMcid("c0")).get()],
       Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
@@ -532,7 +532,7 @@ testCase getBothSubmissionAdversarialGroup:
     let handles = makeEmailSubmissionHandles()
     var outerArgs = emailSubmissionSetOkArgs()
     outerArgs["onSuccessUpdateEmail"] = %*{"#c-missing": {"keywords/$seen": true}}
-    let resp = initResponse(
+    let resp = responseFrom(
       @[
         initInvocation(mnEmailSubmissionSet, outerArgs, makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c0")),

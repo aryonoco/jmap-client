@@ -476,4 +476,4 @@ proc send*(client: JmapClient, req: sink BuiltRequest): JmapResult[DispatchedRes
   let coreCaps = session.core
   ?validateLimits(req, coreCaps).lift
   let wire = ?performSend(client, req.request, session)
-  ok(initDispatchedResponse(wire, req.builderId))
+  ok(initDispatchedResponse(wire, req.builderId, client.limits))

@@ -23,7 +23,7 @@ import ../../mtestblock
 
 testCase tcapturedMultiInstanceEnvelope:
   forEachCapturedServer("multi-instance-envelope", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 3,
       "envelope must carry the three-leg chain; got " & $resp.methodResponses.len
     for inv in resp.methodResponses:
@@ -31,7 +31,7 @@ testCase tcapturedMultiInstanceEnvelope:
         "every leg must be Mailbox/get; got " & inv.rawName
 
     # Leg 0 — full record: every Mailbox property present.
-    let fullList = resp.methodResponses[0].arguments{"list"}
+    let fullList = resp.argumentsNode(0){"list"}
     doAssert not fullList.isNil and fullList.kind == JArray
     doAssert fullList.len >= 1
     doAssert fullList[0].hasKey("myRights"), "full leg must carry myRights"
@@ -39,7 +39,7 @@ testCase tcapturedMultiInstanceEnvelope:
     discard Mailbox.fromWire(fullList[0]).expect("Mailbox.fromJson full record")
 
     # Leg 1 — sparse {id, name}: ``properties`` filter respected.
-    let sparseList = resp.methodResponses[1].arguments{"list"}
+    let sparseList = resp.argumentsNode(1){"list"}
     doAssert not sparseList.isNil and sparseList.kind == JArray
     doAssert sparseList.len >= 1
     doAssert sparseList[0].hasKey("id")
@@ -48,7 +48,7 @@ testCase tcapturedMultiInstanceEnvelope:
       "sparse leg must omit non-requested properties (RFC 8621 §2.1)"
 
     # Leg 2 — counts {id, role, totalEmails}: same filter respected.
-    let countsList = resp.methodResponses[2].arguments{"list"}
+    let countsList = resp.argumentsNode(2){"list"}
     doAssert not countsList.isNil and countsList.kind == JArray
     doAssert countsList.len >= 1
     doAssert countsList[0].hasKey("id")

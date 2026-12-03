@@ -33,11 +33,11 @@ testCase tcapturedVacationGet:
     #     test in ``tvacation_get_set_live.nim`` and the integrity
     #     test in ``tcaptured_round_trip_integrity.nim``.
     if j.hasKey("methodResponses"):
-      let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+      let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
       doAssert resp.methodResponses.len == 1
       let inv = resp.methodResponses[0]
       doAssert inv.rawName == "VacationResponse/get"
-      let getResp = GetResponse[VacationResponse].fromJson(inv.arguments).expect(
+      let getResp = GetResponse[VacationResponse].fromJson(resp.argumentsNode(0)).expect(
           "GetResponse[VacationResponse].fromJson"
         )
       doAssert getResp.list.len == 1,

@@ -32,8 +32,8 @@ import ./email_blueprint
 import ./email_update
 import ./mail_filters
 import ./mail_entities
+import ./decode_mail
 import ./serde_mailbox
-import ./serde_thread
 import ./serde_email
 import ./serde_email_blueprint
 import ./serde_email_update

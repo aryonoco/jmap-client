@@ -12,6 +12,7 @@
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
 
+import ../types/envelope
 import ../types/limits
 import ../types/span
 import ./serde
@@ -123,3 +124,16 @@ func decodeSlice*[T](
   ## One value of ``T`` filling ``body[span.a ..< span.b]``, with offsets in
   ## the whole body.
   decodeSliceWithin[T](body, span, limits, limits.maxMemoryBytes)
+
+func decodeResponse*(body: sink string, limits: Limits): Result[Response, DecodeError] =
+  ## The response envelope (RFC 8620 §3.4). The body is moved into the
+  ## response with one span per invocation's arguments; no argument is
+  ## decoded, or copied, until a handle asks for it.
+  var envelope = ?decodeBody[ResponseEnvelope](body, limits)
+  let response = initResponse(
+    move(body),
+    move(envelope.value.methodResponses),
+    move(envelope.value.createdIds),
+    envelope.value.sessionState,
+  )
+  ok(response)

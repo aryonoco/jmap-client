@@ -41,6 +41,7 @@ import ../serialisation/serde_framework
 import ../serialisation/serde_primitives
 import ../serialisation/serde_session
 import ./methods
+import ./decode_methods
 import ./dispatch
 import ./call_meta
 

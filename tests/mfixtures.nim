@@ -53,6 +53,8 @@ import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/call_meta
 import ./m_l2_serde
 export m_l2_serde
+import ./mdecode
+export mdecode
 import ./mwire_shims
 import ./mwire_encode
 export mwire_encode
@@ -119,7 +121,7 @@ template makeNameBoundHandle*[T](
 proc makeDispatchedResponse*(
     response: Response, builderId: BuilderId = makeBuilderId()
 ): DispatchedResponse =
-  initDispatchedResponse(response, builderId)
+  initDispatchedResponse(response, builderId, defaultLimits())
 
 proc zeroCoreCaps*(): CoreCapabilities =
   let z = zeroUint()
@@ -350,7 +352,7 @@ proc makeResponse*(
     state = makeState("rs1"),
     createdIds = Opt.none(WireMap[CreationId, Id]),
 ): Response =
-  initResponse(methodResponses, createdIds, state)
+  responseFrom(methodResponses, createdIds, state)
 
 proc makeResultReference*(
     mcid = makeMcid("c0"), name = mnMailboxGet, path = rpIds
@@ -833,7 +835,11 @@ proc respEq*(a, b: Response): bool =
   if a.methodResponses.len != b.methodResponses.len:
     return false
   for i in 0 ..< a.methodResponses.len:
-    if not invEq(a.methodResponses[i], b.methodResponses[i]):
+    let x = a.methodResponses[i]
+    let y = b.methodResponses[i]
+    if x.rawName != y.rawName or x.methodCallId != y.methodCallId:
+      return false
+    if argumentsNode(a, i) != argumentsNode(b, i):
       return false
   if a.createdIds.isSome != b.createdIds.isSome:
     return false
@@ -1105,7 +1111,7 @@ proc makeTypedResponse*(
   ## Takes the method name as a string so fixtures can target forward-compat
   ## or unknown methods alongside those in the MethodName enum.
   let inv = parseInvocation(methodName, args, mcid).get()
-  initResponse(@[inv], Opt.none(WireMap[CreationId, Id]), state)
+  makeResponse(@[inv], state)
 
 proc makeErrorResponse*(
     errorType: string,
@@ -1114,7 +1120,7 @@ proc makeErrorResponse*(
 ): Response =
   ## Builds a Response with a single error invocation.
   let inv = makeErrorInvocation(mcid, errorType)
-  initResponse(@[inv], Opt.none(WireMap[CreationId, Id]), state)
+  makeResponse(@[inv], state)
 
 # ---------------------------------------------------------------------------
 # Mail Part D JSON fixtures (derived from type factories via toJson)

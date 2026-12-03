@@ -18,12 +18,12 @@ import ../../mtestblock
 
 testCase tcapturedMailboxSetHasChild:
   let j = loadCapturedFixture("mailbox-set-has-child-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Mailbox/set", "expected Mailbox/set, got " & inv.rawName
 
-  let notDestroyedNode = inv.arguments{"notDestroyed"}
+  let notDestroyedNode = resp.argumentsNode(0){"notDestroyed"}
   doAssert not notDestroyedNode.isNil and notDestroyedNode.kind == JObject,
     "notDestroyed must be a JObject when destroy was rejected"
   doAssert notDestroyedNode.len == 1,

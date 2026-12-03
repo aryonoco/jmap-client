@@ -16,12 +16,12 @@ import ../../mtestblock
 
 testCase tcapturedMailboxSetDestroyWithEmails:
   forEachCapturedServer("mailbox-set-destroy-with-emails", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Mailbox/set", "expected Mailbox/set, got " & inv.rawName
     let setResp = SetResponse[MailboxCreatedItem, PartialMailbox]
-      .fromJson(inv.arguments)
+      .fromJson(resp.argumentsNode(0))
       .expect("SetResponse[MailboxCreatedItem, PartialMailbox].fromJson")
     doAssert setResp.destroyResults.len == 1,
       "exactly one destroy outcome expected (got " & $setResp.destroyResults.len & ")"

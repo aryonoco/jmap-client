@@ -8,7 +8,7 @@
 ## the typed surface.
 ##
 ## For ``envelope.Response`` fixtures, the previous wire round-trip
-## check (``Response.toJson(Response.fromJson(j))``) is replaced with
+## check (``Response.toJson(Response.fromWire(j))``) is replaced with
 ## a two-parse identity check after A16: ``Response.toJson`` is
 ## deleted, so the meta-test pins that ``Response.fromJson`` is
 ## deterministic over the captured wire shape (parse twice → equal
@@ -37,9 +37,9 @@ template roundtripResponse(name: static string) =
   block:
     let j = loadCapturedFixture(name)
     let resp1 =
-      envelope.Response.fromJson(j).expect("envelope.Response.fromJson " & name)
+      envelope.Response.fromWire(j).expect("envelope.Response.fromJson " & name)
     let resp2 =
-      envelope.Response.fromJson(j).expect("envelope.Response.fromJson " & name)
+      envelope.Response.fromWire(j).expect("envelope.Response.fromJson " & name)
     doAssert resp1 == resp2,
       "two parses of " & name & " must yield equal Response values"
 

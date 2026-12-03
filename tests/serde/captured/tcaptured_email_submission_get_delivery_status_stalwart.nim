@@ -20,13 +20,13 @@ import ../../mwire_shims
 
 testCase tcapturedEmailSubmissionGetDeliveryStatusStalwart:
   let j = loadCapturedFixture("email-submission-get-delivery-status-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/get",
     "expected EmailSubmission/get, got " & inv.rawName
 
-  let getResp = GetResponse[AnyEmailSubmission].fromJson(inv.arguments).expect(
+  let getResp = GetResponse[AnyEmailSubmission].fromJson(resp.argumentsNode(0)).expect(
       "GetResponse[AnyEmailSubmission].fromJson"
     )
   doAssert getResp.list.len == 1,

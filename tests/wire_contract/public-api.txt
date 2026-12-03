@@ -114,6 +114,7 @@ type EmailGetProperty
 type EmailGetPropertyKind
 type EmailImportItem
 type EmailImportResponse
+type EmailParseResponse
 type KeywordSortProperty
 type NonEmptyEmailImportMap
 type ParsedEmail
@@ -577,10 +578,8 @@ enumfield sfNotSubscribed
 enumfield sfSubscribed
 
 ## jmap_client/internal/mail/mail_methods
-type EmailParseResponse
 type EmailQuerySnippetChain
 type EmailQuerySnippetResults
-type SearchSnippetGetResponse
 func addEmailImport (b: sink RequestBuilder, accountId: AccountId, emails: NonEmptyEmailImportMap, ifInState: Opt[JmapState] = Opt.none(JmapState)): (RequestBuilder, ResponseHandle[EmailImportResponse])
 func addEmailParse (b: sink RequestBuilder, accountId: AccountId, blobIds: seq[BlobId], properties: Opt[NonEmptySeq[EmailGetProperty]] = Opt.none(NonEmptySeq[EmailGetProperty]), bodyFetchOptions: EmailBodyFetchOptions = default(EmailBodyFetchOptions)): (RequestBuilder, ResponseHandle[EmailParseResponse])
 func addEmailQueryWithSnippets (b: sink RequestBuilder, accountId: AccountId, filter: Filter[EmailFilterCondition], sort: Opt[seq[EmailComparator]] = Opt.none(seq[EmailComparator]), queryParams: QueryParams = QueryParams(), collapseThreads: bool = false): (RequestBuilder, EmailQuerySnippetChain)
@@ -690,6 +689,7 @@ type MailboxChangesResponse
 
 ## jmap_client/internal/mail/snippet
 type SearchSnippet
+type SearchSnippetGetResponse
 
 ## jmap_client/internal/mail/submission_builders
 func addEmailSubmissionChanges (b: sink RequestBuilder, accountId: AccountId, sinceState: JmapState, maxChanges: Opt[MaxChanges] = Opt.none(MaxChanges)): (RequestBuilder, ResponseHandle[ChangesResponse[AnyEmailSubmission]])
@@ -953,7 +953,6 @@ type CompoundHandles [A; B]
 type CompoundResults [A; B]
 type DispatchedResponse
 type NameBoundHandle [T]
-type ParseProc [T]
 type ResponseHandle [T]
 func callId [T](h: NameBoundHandle[T]): MethodCallId
 func callId [T](h: ResponseHandle[T]): MethodCallId

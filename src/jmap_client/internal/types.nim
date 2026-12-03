@@ -51,7 +51,8 @@ export account_capability_schemas except
 export methods_enum
 export session except parseSession, parseAccount
 export envelope except
-  Invocation, Request, Response, ResultReference, ReferencableKind, methodCallId, name,
+  Invocation, Request, Response, ResponseInvocation, ResultReference, ReferencableKind,
+  methodCallId, name, argumentsSpan, parseResponseInvocation, body, argumentsText,
   arguments, rawName, initInvocation, parseInvocation, `using`, methodCalls, createdIds,
   initRequest, parseRequest, methodResponses, sessionState, initResponse, path, rawPath,
   resultOf, initResultReference, parseResultReference, kind, asDirect, asReference,

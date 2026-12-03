@@ -518,7 +518,7 @@
   createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
   failures*: seq[ItemFailure]
 
-## EmailParseResponse [jmap_client/internal/mail/mail_methods]
+## EmailParseResponse [jmap_client/internal/mail/email]
   accountId*: AccountId
   parsed*: WireMap[BlobId, ParsedEmail]
   notParseable*: seq[BlobId]
@@ -1138,9 +1138,6 @@
 
 ## OrcptAddrType [jmap_client/internal/types/submission_atoms]
 
-## ParseProc [jmap_client/internal/protocol/dispatch]
-  proc (args: JsonNode): Result[T, SerdeViolation] {.noSideEffect, raises: [].}
-
 ## ParsedDeliveredState [jmap_client/internal/mail/submission_status]
   state*: DeliveredState
   rawBacking*: string
@@ -1386,7 +1383,7 @@
   subject*: Opt[string]
   preview*: Opt[string]
 
-## SearchSnippetGetResponse [jmap_client/internal/mail/mail_methods]
+## SearchSnippetGetResponse [jmap_client/internal/mail/snippet]
   accountId*: AccountId
   list*: seq[SearchSnippet]
   notFound*: seq[Id]

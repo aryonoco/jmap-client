@@ -21,12 +21,13 @@ import ../../mtestblock
 
 testCase tcapturedThreadKeywordFilter:
   let j = loadCapturedFixture("thread-keyword-filter-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/query",
     "fixture is the noneInThreadHaveKeyword Email/query leg; got " & inv.rawName
-  let qResp =
-    QueryResponse[Email].fromJson(inv.arguments).expect("QueryResponse[Email].fromJson")
+  let qResp = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+      "QueryResponse[Email].fromJson"
+    )
   doAssert ($qResp.queryState).len > 0, "queryState must be populated"
   doAssert qResp.canCalculateChanges, "Stalwart advertises canCalculateChanges=true"

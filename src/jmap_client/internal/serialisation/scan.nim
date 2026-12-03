@@ -417,6 +417,14 @@ type Member = object ## One member of an object: its name's token and its value.
   key*: Span
   value*: Span
 
+func valueAfter(s: openArray[char], key: Span, stop: int): Opt[Span] =
+  ## The value that follows the member name ``key``, its colon before
+  ## ``stop``; none when the colon or the value is malformed.
+  let colon = blankEnd(s, key.b)
+  if colon >= stop or s[colon] != ':':
+    return Opt.none(Span)
+  valueSpan(s, colon + 1)
+
 iterator members(s: openArray[char], start: int): Member =
   ## The members of the object at ``start``, in order. A malformed object
   ## yields those before the fault; the real lexer reports the fault when it
@@ -437,10 +445,7 @@ iterator members(s: openArray[char], start: int): Member =
       continue
     let key = valueSpan(s, i).valueOr:
       break
-    let colon = blankEnd(s, key.b)
-    if colon >= whole.b or s[colon] != ':':
-      break
-    let value = valueSpan(s, colon + 1).valueOr:
+    let value = valueAfter(s, key, whole.b).valueOr:
       break
     yield Member(key: key, value: value)
     i = value.b
@@ -490,6 +495,33 @@ func memberNamed*(s: openArray[char], start: int, name: string): bool =
     if isNamed(s, member.key, name):
       return true
   false
+
+func memberNamedEarly*(s: openArray[char], start: int, name: string): bool =
+  ## Whether the object at ``start`` has a member called ``name``, walking
+  ## its members in order and stopping at the first so named: a name that
+  ## comes first is found without reading the rest of the object, however
+  ## long. Only the object's own members are looked at. A malformed object
+  ## answers false unless the name comes before the fault; the real lexer
+  ## reports the fault when it reads the object.
+  result = false
+  var i = blankEnd(s, start)
+  if i >= s.len or s[i] != '{':
+    return false
+  inc i
+  while i < s.len:
+    i = blankEnd(s, i)
+    if i >= s.len or s[i] == '}':
+      return false
+    if s[i] == ',':
+      inc i
+      continue
+    let key = valueSpan(s, i).valueOr:
+      return false
+    if isNamed(s, key, name):
+      return true
+    let value = valueAfter(s, key, s.len).valueOr:
+      return false
+    i = value.b
 
 func lastMemberStarts*(s: openArray[char], start: int, name, prefix: string): bool =
   ## Whether the last member called ``name`` of the object at ``start`` is a

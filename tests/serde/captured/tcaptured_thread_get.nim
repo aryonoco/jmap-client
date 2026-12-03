@@ -17,11 +17,11 @@ import ../../mtestblock
 
 testCase tcapturedThreadGet:
   forEachCapturedServer("thread-get", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Thread/get"
-    let getResp = GetResponse[jthread.Thread].fromJson(inv.arguments).expect(
+    let getResp = GetResponse[jthread.Thread].fromJson(resp.argumentsNode(0)).expect(
         "GetResponse[Thread].fromJson"
       )
     doAssert getResp.list.len == 1,

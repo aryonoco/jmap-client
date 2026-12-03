@@ -47,6 +47,8 @@ import jmap_client/internal/mail/email_submission
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/jmap_error
 
+import ./mdecode
+export mdecode
 import ./mwire_encode
 export mwire_encode
 import ./mwire_shims
@@ -1161,7 +1163,7 @@ proc genResponse*(rng: var Rand): Response =
       Opt.some(toWireMap(tbl))
     else:
       Opt.none(WireMap[CreationId, Id])
-  initResponse(resps, createdIds, state)
+  responseFrom(resps, createdIds, state)
 
 proc genSession*(rng: var Rand): Session =
   ## Generates a random valid Session: always includes ckCore, plus 0-3 additional

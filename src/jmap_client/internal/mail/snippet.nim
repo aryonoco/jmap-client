@@ -10,6 +10,8 @@
 
 import ../types/validation
 import ../types/primitives
+import ../types/identifiers
+import ../serialisation/serde
 
 type SearchSnippet* {.ruleOff: "objects".} = object
   ## Text fragment highlighting search matches in an Email (RFC 8621 §5).
@@ -21,3 +23,13 @@ type SearchSnippet* {.ruleOff: "objects".} = object
   emailId*: Id ## The Email this snippet describes.
   subject*: Opt[string] ## Highlighted subject with <mark> tags, or none.
   preview*: Opt[string] ## Highlighted body fragment with <mark> tags, or none.
+
+type SearchSnippetGetResponse* {.ruleOff: "objects".} = object
+  ## Response to SearchSnippet/get (RFC 8621 §5.1). Returns search
+  ## context snippets for a set of email IDs against a filter.
+  accountId*: AccountId
+  list*: seq[SearchSnippet]
+  notFound*: seq[Id]
+  failures*: seq[ItemFailure]
+    ## The ``list`` entries that did not decode, by position; a failed
+    ## entry appears nowhere in ``list``.

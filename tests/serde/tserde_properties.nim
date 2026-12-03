@@ -145,7 +145,7 @@ checkPropertyN "Request.fromJson never crashes on arbitrary JSON", QuickTrials:
   discard Request.fromJson(node)
 checkPropertyN "Response.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonObject(2)
-  discard Response.fromJson(node)
+  discard Response.fromWire(node)
 checkPropertyN "ResultReference.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
   discard ResultReference.fromWire(node)

@@ -72,7 +72,7 @@ testCase stressResponse100Invocations:
   for i in 0 ..< 100:
     invocations.add makeInvocation("Method/" & $i, makeMcid("c" & $i))
   let resp =
-    initResponse(invocations, Opt.none(WireMap[CreationId, Id]), makeState("s1"))
+    responseFrom(invocations, Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses.len == 100
   doAssert resp.methodResponses[99].rawName == "Method/99"
 

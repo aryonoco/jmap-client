@@ -19,12 +19,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailGetCrossAccountRejected:
   let j = loadCapturedFixture("email-get-cross-account-rejected-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error", "expected 'error' invocation, got " & inv.rawName
 
-  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.kind == metForbidden,
     "Stalwart 0.15.5 cross-account rejection must project as metForbidden " & "(got " &
       $me.kind & ", rawType=" & me.rawType & ")"

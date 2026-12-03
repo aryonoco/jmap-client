@@ -26,10 +26,10 @@ import ../../mwire_shims
 
 testCase tcapturedCreatedIdsEnvelope:
   forEachCapturedServer("created-ids-envelope", fixture):
-    let resp1 = envelope.Response.fromJson(fixture).expect(
+    let resp1 = envelope.Response.fromWire(fixture).expect(
         "envelope.Response.fromJson (first parse)"
       )
-    let resp2 = envelope.Response.fromJson(fixture).expect(
+    let resp2 = envelope.Response.fromWire(fixture).expect(
         "envelope.Response.fromJson (second parse)"
       )
     doAssert resp1 == resp2,
