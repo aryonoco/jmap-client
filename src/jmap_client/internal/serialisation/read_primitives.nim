@@ -64,7 +64,7 @@ template keyThroughString(r: var JmapReader, raw: string, v, parser: untyped) =
   var outcome = parser(raw)
   r.settle(v, outcome)
 
-template defineStringReader(T: typedesc, parser: untyped) =
+template defineStringReader*(T: typedesc, parser: untyped) =
   ## The reader, the map-key reader and the expected kind of a type whose
   ## wire form is a string.
   proc readValue*(r: var JmapReader, v: var T) {.rd.} =

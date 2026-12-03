@@ -110,3 +110,22 @@ testCase nestedAMillionDeepDoesNotRecurse:
   doAssert endOf(s[0 ..< s.len - 1]).isNone
   let objects = "{\"a\":".repeat(1_000_000) & "1" & "}".repeat(1_000_000)
   doAssert endOf(objects) == Opt.some(objects.len)
+
+testCase memberNamesAndTheLastOfThem:
+  const obj =
+    """{"type":"text/plain","sub":{"type":"multipart/x"},"type":"MULTIPART\/a"}"""
+  doAssert memberNamed(obj, 0, "sub")
+  doAssert not memberNamed(obj, 0, "kind")
+  # The last ``type`` decides; a nested one is not the object's own.
+  doAssert lastMemberStarts(obj, 0, "type", "multipart/")
+  doAssert not lastMemberStarts(
+    """{"type":"multipart/a","type":"text/b"}""", 0, "type", "multipart/"
+  )
+  # Escapes in the name and the value are decoded.
+  doAssert lastMemberStarts("""{"t\u0079pe":"MULTIPART\/a"}""", 0, "type", "multipart/")
+  # No such member, another kind, a shorter string or malformed input.
+  doAssert not lastMemberStarts("""{"x":"multipart/a"}""", 0, "type", "multipart/")
+  doAssert not lastMemberStarts("""{"type":1}""", 0, "type", "multipart/")
+  doAssert not lastMemberStarts("""{"type":"multi"}""", 0, "type", "multipart/")
+  doAssert not lastMemberStarts("""{"type" "multipart/a"}""", 0, "type", "multipart/")
+  doAssert not lastMemberStarts("""["type","multipart/a"]""", 0, "type", "multipart/")

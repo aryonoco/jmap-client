@@ -389,31 +389,79 @@ func isNamed(s: openArray[char], key: Span, name: string): bool =
     i = unit.next
   i == stop
 
+func foldAscii(code: int): int =
+  ## An ASCII capital letter as its small letter; any other unit as itself.
+  if code >= ord('A') and code <= ord('Z'):
+    code + (ord('a') - ord('A'))
+  else:
+    code
+
+func startsFolded(s: openArray[char], token: Span, prefix: string): bool =
+  ## Whether the string token at ``token`` begins with the small-letter ASCII
+  ## ``prefix`` once its escapes are decoded, ASCII letters compared without
+  ## regard to case, as ``toLowerAscii`` would compare them.
+  if token.b - token.a < 2 or s[token.a] != '"':
+    return false
+  let stop = token.b - 1
+  var i = token.a + 1
+  for c in prefix:
+    if i >= stop:
+      return false
+    let unit = unitAt(s, i, stop)
+    if foldAscii(unit.code) != ord(c):
+      return false
+    i = unit.next
+  true
+
+type Member = object ## One member of an object: its name's token and its value.
+  key*: Span
+  value*: Span
+
+iterator members(s: openArray[char], start: int): Member =
+  ## The members of the object at ``start``, in order. A malformed object
+  ## yields those before the fault; the real lexer reports the fault when it
+  ## reads the object.
+  let whole = valueSpan(s, start).valueOr:
+    Span(a: 0, b: 0)
+  var i =
+    if whole.b > whole.a and s[whole.a] == '{':
+      whole.a + 1
+    else:
+      whole.b
+  while i < whole.b:
+    i = blankEnd(s, i)
+    if i >= whole.b or s[i] == '}':
+      break
+    if s[i] == ',':
+      inc i
+      continue
+    let key = valueSpan(s, i).valueOr:
+      break
+    let colon = blankEnd(s, key.b)
+    if colon >= whole.b or s[colon] != ':':
+      break
+    let value = valueSpan(s, colon + 1).valueOr:
+      break
+    yield Member(key: key, value: value)
+    i = value.b
+
 func memberNamed*(s: openArray[char], start: int, name: string): bool =
   ## Whether the object at ``start`` has a member called ``name``, compared
   ## with its escapes decoded. Only the object's own members are looked at.
   ## A malformed object answers false; the real lexer reports it when it
   ## reads the object.
-  let whole = valueSpan(s, start).valueOr:
-    return false
-  if s[whole.a] != '{':
-    return false
-  var i = whole.a + 1
-  while i < whole.b:
-    i = blankEnd(s, i)
-    if i >= whole.b or s[i] == '}':
-      return false
-    if s[i] == ',':
-      inc i
-      continue
-    let key = valueSpan(s, i).valueOr:
-      return false
-    let colon = blankEnd(s, key.b)
-    if colon >= whole.b or s[colon] != ':':
-      return false
-    let value = valueSpan(s, colon + 1).valueOr:
-      return false
-    if isNamed(s, key, name):
+  for member in members(s, start):
+    if isNamed(s, member.key, name):
       return true
-    i = value.b
   false
+
+func lastMemberStarts*(s: openArray[char], start: int, name, prefix: string): bool =
+  ## Whether the last member called ``name`` of the object at ``start`` is a
+  ## string that begins with the small-letter ASCII ``prefix``, ASCII
+  ## letters compared without regard to case. The last, because the lexer
+  ## keeps the last of a repeated member. No such member, or one of another
+  ## kind, answers false.
+  result = false
+  for member in members(s, start):
+    if isNamed(s, member.key, name):
+      result = startsFolded(s, member.value, prefix)

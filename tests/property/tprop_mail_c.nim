@@ -68,7 +68,7 @@ testCase propRoundTripPartId:
     let pid = rng.genPartId(trial)
     lastInput = $pid
     let j = pid.toJson()
-    let rt = PartId.fromJson(j).get()
+    let rt = PartId.fromWire(j).get()
     doAssert rt == pid, "PartId round-trip identity violated"
 
 testCase propRoundTripEmailBodyValue:
@@ -76,7 +76,7 @@ testCase propRoundTripEmailBodyValue:
     let bv = rng.genEmailBodyValue()
     lastInput = bv.value
     let j = bv.toJson()
-    let rt = EmailBodyValue.fromJson(j).get()
+    let rt = EmailBodyValue.fromWire(j).get()
     doAssert rt.value == bv.value, "EmailBodyValue value mismatch"
     doAssert rt.isEncodingProblem == bv.isEncodingProblem,
       "EmailBodyValue isEncodingProblem mismatch"
@@ -121,7 +121,7 @@ testCase propRoundTripEmailBodyPart:
     let part = rng.genEmailBodyPart(3)
     lastInput = part.contentType & " multipart=" & $part.isMultipart
     let j = part.toJson()
-    let rt = EmailBodyPart.fromJson(j).get()
+    let rt = EmailBodyPart.fromWire(j).get()
     doAssert bodyPartEq(rt, part), "EmailBodyPart round-trip identity violated"
 
 # =============================================================================
@@ -162,14 +162,14 @@ testCase propEmailBodyPartFromJsonTotality:
     ThoroughTrials:
     let j = rng.genArbitraryJsonNode(3)
     lastInput = $j.kind
-    discard EmailBodyPart.fromJson(j)
+    discard EmailBodyPart.fromWire(j)
 
 testCase propEmailBodyPartFromJsonDeepTotality:
   checkPropertyN "EmailBodyPart.fromJson never crashes on deep arbitrary JSON",
     QuickTrials:
     let j = rng.genArbitraryJsonObject(5)
     lastInput = $j.kind
-    discard EmailBodyPart.fromJson(j)
+    discard EmailBodyPart.fromWire(j)
 
 testCase propEmailHeaderFromJsonTotality:
   checkPropertyN "EmailHeader.fromJson never crashes on arbitrary JSON", ThoroughTrials:
@@ -182,7 +182,7 @@ testCase propEmailBodyValueFromJsonTotality:
     ThoroughTrials:
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard EmailBodyValue.fromJson(j)
+    discard EmailBodyValue.fromWire(j)
 
 testCase propParsePartIdFromServerTotality:
   checkPropertyN "parsePartIdFromServer never crashes on arbitrary strings",
@@ -200,7 +200,7 @@ testCase propIdempotenceEmailBodyPart:
     let part = rng.genEmailBodyPart(3)
     lastInput = part.contentType
     let j1 = part.toJson()
-    let rt = EmailBodyPart.fromJson(j1).get()
+    let rt = EmailBodyPart.fromWire(j1).get()
     let j2 = rt.toJson()
     doAssert j1 == j2, "EmailBodyPart idempotence violated"
 
@@ -271,6 +271,6 @@ testCase propEmailBodyPartCharsetDefault:
     lastInput = part.contentType
     if not part.isMultipart and part.contentType.toLowerAscii().startsWith("text/"):
       let j = part.toJson()
-      let rt = EmailBodyPart.fromJson(j).get()
+      let rt = EmailBodyPart.fromWire(j).get()
       doAssert rt.charset.isSome,
         "text/* part lost charset after round-trip: " & part.contentType

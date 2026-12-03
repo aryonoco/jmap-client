@@ -66,7 +66,7 @@ proc readValue(r: var JmapReader, v: var ComparatorWire) {.rd.} =
   ## Member names are wire names.
   r.readRecord(v)
 
-proc collationOf(
+proc collationOf*(
     r: var JmapReader, raw: Opt[string], v: var Opt[CollationAlgorithm]
 ) {.raises: [JmapReadError].} =
   ## An empty string is the RFC default, as absent; anything else goes

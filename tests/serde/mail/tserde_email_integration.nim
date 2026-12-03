@@ -16,7 +16,6 @@ import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/addresses
 import jmap_client/internal/mail/mail_filters
-import jmap_client/internal/mail/mail_entities
 import jmap_client/internal/mail/mail_builders
 import jmap_client/internal/mail/mail_methods
 import jmap_client/internal/mail/serde_email
@@ -48,8 +47,8 @@ testCase sharedHelperParity: # scenario 132
   j["header:X-Custom:asText"] = %"custom-value"
   j["header:X-List:asText:all"] = %*["list-val-1", "list-val-2"]
 
-  let emailRes = emailFromJson(j)
-  let parsedRes = parsedEmailFromJson(j)
+  let emailRes = Email.fromWire(j)
+  let parsedRes = ParsedEmail.fromWire(j)
   assertOk emailRes
   assertOk parsedRes
   let e = emailRes.get()
@@ -102,7 +101,7 @@ testCase sharedHelperParity: # scenario 132
 # =============================================================================
 
 testCase emailRoundTripWithDynamicHeaders: # scenario 133
-  ## emailFromJson(email.toJsonForFixture()) == email for a fully-populated Email
+  ## Email.fromWire(email.toJsonForFixture()) == email for a fully-populated Email
   ## including entries in both requestedHeaders and requestedHeadersAll.
   var e = makeEmail()
 
@@ -143,7 +142,7 @@ testCase emailRoundTripWithDynamicHeaders: # scenario 133
   e.requestedHeadersAll = Opt.some(toWireMap(reqHeadersAll))
 
   # Round-trip
-  let roundTripped = emailFromJson(e.toJsonForFixture())
+  let roundTripped = Email.fromWire(e.toJsonForFixture())
   assertOk roundTripped
   doAssert emailEq(roundTripped.get(), e), "Email round-trip mismatch"
 
@@ -158,7 +157,7 @@ testCase dynamicHeaderPhase2RoundTrip: # scenario 134
   j["header:Subject:asText"] = %"My Subject"
   j["header:X-Trace:asText:all"] = %*["trace-a", "trace-b"]
 
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.requestedHeaders

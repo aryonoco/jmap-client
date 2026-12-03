@@ -17,11 +17,15 @@ import std/strutils
 import results
 
 import jmap_client/internal/mail/addresses
+import jmap_client/internal/mail/body
+import jmap_client/internal/mail/email
 import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/mailbox
 import jmap_client/internal/mail/serde_addresses
+import jmap_client/internal/mail/serde_body
+import jmap_client/internal/mail/serde_email
 import jmap_client/internal/mail/serde_headers
 import jmap_client/internal/mail/serde_identity
 import jmap_client/internal/mail/serde_keyword
@@ -47,6 +51,7 @@ import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/session as types_session
 
+import ../mbulk
 import ../mdecode
 import ../mfixtures
 import ../mserde_fixtures
@@ -76,13 +81,22 @@ var tally = Tally(compared: 0, bothFailed: 0)
 
 proc agree[T](node: JsonNode, where: string) =
   ## ``T`` decoded from ``node`` by the tree decoder and by the reader.
-  let tree = T.fromJson(node)
+  let tree =
+    when T is ParsedEmail:
+      parsedEmailFromJson(node)
+    elif T is EmailComparator:
+      emailComparatorFromJson(node)
+    else:
+      T.fromJson(node)
   let typed = T.fromWire(node)
   doAssert tree.isOk == typed.isOk,
     where & ": " & $T & " tree " & $tree.isOk & ", reader " & $typed.isOk & " for " &
       $node
   if tree.isOk:
-    when compiles(tree.get().toJson()):
+    when T is Email:
+      doAssert tree.get().toJsonForFixture() == typed.get().toJsonForFixture(),
+        where & ": Email"
+    elif compiles(tree.get().toJson()):
       doAssert tree.get().toJson() == typed.get().toJson(), where & ": " & $T
     else:
       doAssert tree.get() == typed.get(), where & ": " & $T
@@ -219,6 +233,9 @@ proc visitMailGet(name: string, list: JsonNode, where: string) =
   of "SearchSnippet/get":
     for i, item in list.getElems():
       agreeSnippet(item, where & "/" & $i)
+  of "Email/get":
+    agreeEach[Email](list, where)
+    agreeEach[PartialEmail](list, where)
   else:
     discard
 
@@ -236,10 +253,19 @@ proc visitInvocation(name: string, args: JsonNode, where: string) =
     agreeValues[PartialIdentity](args{"updated"}, where & "/updated")
   of "VacationResponse/set":
     agreeValues[PartialVacationResponse](args{"updated"}, where & "/updated")
+  of "Email/set":
+    agreeValues[EmailCreatedItem](args{"created"}, where & "/created")
+    agreeValues[PartialEmail](args{"updated"}, where & "/updated")
+  of "Email/copy", "Email/import":
+    agreeValues[EmailCreatedItem](args{"created"}, where & "/created")
+  of "Email/parse":
+    agreeValues[ParsedEmail](args{"parsed"}, where & "/parsed")
   else:
     discard
 
-const addressKeys = ["from", "to", "cc", "bcc", "replyTo", "sender"]
+const
+  addressKeys = ["from", "to", "cc", "bcc", "replyTo", "sender"]
+  partListKeys = ["textBody", "htmlBody", "attachments", "subParts"]
 
 proc visitMailObject(key: string, value: JsonNode, where: string) =
   ## An object member of a mail record whose name says which type it is.
@@ -250,6 +276,10 @@ proc visitMailObject(key: string, value: JsonNode, where: string) =
     agree[MailboxIdSet](value, where)
   of "myRights":
     agree[MailboxRights](value, where)
+  of "bodyStructure":
+    agree[EmailBodyPart](value, where)
+  of "bodyValues":
+    agreeValues[EmailBodyValue](value, where)
   else:
     discard
 
@@ -263,6 +293,8 @@ proc visitMail(key: string, value: JsonNode, where: string) =
     agreeEach[EmailAddress](value, where)
   elif key == "headers":
     agreeEach[EmailHeader](value, where)
+  elif key in partListKeys:
+    agreeEach[EmailBodyPart](value, where)
 
 proc visit(node: JsonNode, where: string) =
   ## Every part of ``node`` that is one of the ported types.
@@ -396,6 +428,20 @@ block fixtureValuesAgree:
     if isSession(node):
       agreeSession(node, "mfixtures")
     visit(node, "mfixtures")
+  agree[Email](makeEmailJson(), "email")
+  agree[PartialEmail](makeEmailJson(), "email")
+  agree[ParsedEmail](makeParsedEmailJson(), "parsedEmail")
+  agree[Email](makeEmail().toJsonForFixture(), "makeEmail")
+  agree[ParsedEmail](makeParsedEmail().toJson(), "makeParsedEmail")
+  for node in [makeEmailComparator().toJson(), makeKeywordComparator().toJson()]:
+    agree[EmailComparator](node, "emailComparator")
+  agree[EmailCreatedItem](
+    %*{"id": "e1", "blobId": "b1", "threadId": "t1", "size": 3}, "emailCreatedItem"
+  )
+  for i, item in parseJson(realisticEmailsJson(300)).getElems():
+    agree[Email](item, "realistic/" & $i)
+    agree[PartialEmail](item, "realistic/" & $i)
+    visit(item, "realistic/" & $i)
   agreeSnippet(makeSearchSnippetJson(), "searchSnippet")
   visitInvocation(
     "SearchSnippet/get", makeSearchSnippetGetResponseJson(), "searchSnippetGet"
@@ -449,6 +495,31 @@ block byDesign:
   doAssert MailboxCreatedItem.fromWire(created).get().totalEmails.isNone
   doAssert parseHeaderValue(hfAddresses, %"x").isErr
   doAssert HeaderValue.fromWire(hfAddresses, %"x").get().addresses.isNone
+  # The email shapes: metadata, convenience headers and body members of the
+  # wrong kind read as none, absent or their default; a header asked for
+  # with ``:all`` reads as the empty list.
+  let email = %*{
+    "size": "1",
+    "headers": {},
+    "hasAttachment": "no",
+    "header:From:asAddresses:all": "x",
+  }
+  doAssert Email.fromJson(email).isErr
+  let typedEmail = Email.fromWire(email).get()
+  doAssert typedEmail.size.isNone and typedEmail.headers.isNone
+  doAssert not typedEmail.hasAttachment
+  for values in typedEmail.requestedHeadersAll.get().values:
+    doAssert values.len == 0
+  let partialEmail = %*{"id": 1, "subject": 2, "bodyStructure": []}
+  doAssert PartialEmail.fromJson(partialEmail).isErr
+  let typedPartialEmail = PartialEmail.fromWire(partialEmail).get()
+  doAssert typedPartialEmail.id.isNone and typedPartialEmail.subject.kind == fekAbsent
+  doAssert typedPartialEmail.bodyStructure.kind == fekAbsent
+  doAssert parsedEmailFromJson(%*{"threadId": 1}).isErr
+  doAssert ParsedEmail.fromWire(%*{"threadId": 1}).get().threadId.isNone
+  let bodyValue = %*{"value": "v", "isTruncated": "yes"}
+  doAssert EmailBodyValue.fromJson(bodyValue).isErr
+  doAssert not EmailBodyValue.fromWire(bodyValue).get().isTruncated
 
-doAssert tally.compared > 1_950,
+doAssert tally.compared > 13_000,
   $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

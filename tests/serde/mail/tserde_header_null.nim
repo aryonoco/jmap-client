@@ -113,7 +113,7 @@ testCase toJsonNullRoundTripStable:
 
 testCase emailReceiveNullSingleInstanceHeaders:
   let j = %*{"id": "M1", "header:Subject:asText": nil, "header:To:asAddresses": nil}
-  let res = Email.fromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.requestedHeaders

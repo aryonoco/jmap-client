@@ -32,20 +32,20 @@ import ../../mtestblock
 
 testCase fromJsonNonObject: # scenario 3
   for input in [newJArray(), newJString("x"), newJNull()]:
-    let res = emailFromJson(input)
+    let res = Email.fromWire(input)
     doAssert res.isErr, "expected Err for non-JObject input"
     doAssert res.unsafeError.kind == svkWrongKind, "error must be svkWrongKind"
     doAssert res.unsafeError.expectedKind == jkObject, "error must expect an object"
 
 testCase fromJsonGoldenPath: # scenario 4
   let j = makeEmailJson()
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let parsed = res.get()
   # Round-trip: parse → serialize → parse produces identical result.
   # Cannot compare directly with makeEmail() because parseCharsetField
   # applies C20 defaults (text/* → us-ascii) that the fixture omits.
-  let rt = emailFromJson(parsed.toJsonForFixture())
+  let rt = Email.fromWire(parsed.toJsonForFixture())
   assertOk rt
   doAssert emailEq(rt.get(), parsed), "golden path round-trip mismatch"
 
@@ -53,7 +53,7 @@ testCase fromJsonAbsentKeywords: # scenario 5
   ## Absent ``keywords`` parses to ``Opt.none(KeywordSet)``.
   var j = makeEmailJson()
   j.delete("keywords")
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertNone res.get().keywords
 
@@ -62,7 +62,7 @@ testCase fromJsonConvenienceHeaders: # scenario 6
   # Set "from" to a valid address array, set "subject" to null
   j["from"] = %*[{"name": "Alice", "email": "alice@example.com"}]
   j["subject"] = newJNull()
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.fromAddr
@@ -72,7 +72,7 @@ testCase fromJsonConvenienceHeaders: # scenario 6
 testCase fromJsonFromKey: # scenario 7
   var j = makeEmailJson()
   j["from"] = %*[{"name": nil, "email": "bob@test.com"}]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().fromAddr
   assertEq res.get().fromAddr.get()[0].email, "bob@test.com"
@@ -80,7 +80,7 @@ testCase fromJsonFromKey: # scenario 7
 testCase fromJsonDynamicHeader: # scenario 8
   var j = makeEmailJson()
   j["header:Subject:asText"] = %"Hello World"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.requestedHeaders
@@ -94,7 +94,7 @@ testCase fromJsonDynamicHeader: # scenario 8
 testCase fromJsonDynamicHeaderAll: # scenario 9
   var j = makeEmailJson()
   j["header:From:asAddresses:all"] = %*[%*[{"name": nil, "email": "a@b"}]]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.requestedHeadersAll
@@ -109,7 +109,7 @@ testCase fromJsonBothDynamicHeaders: # scenario 10
   var j = makeEmailJson()
   j["header:Subject:asText"] = %"test"
   j["header:From:asAddresses:all"] = %*[%*[{"name": nil, "email": "a@b"}]]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.requestedHeaders
@@ -121,14 +121,14 @@ testCase fromJsonUnknownKeyIgnored: # scenario 11
   var j = makeEmailJson()
   j["unknownField"] = %42
   j["anotherUnknown"] = %"ignored"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
 
 testCase fromJsonBodyValuesPartId: # scenario 12
   var j = makeEmailJson()
   j["bodyValues"] =
     %*{"1": {"value": "hello", "isEncodingProblem": false, "isTruncated": false}}
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertEq e.bodyValues.len, 1
@@ -143,7 +143,7 @@ testCase fromJsonMissingMetadata: # scenario 13
   for key in metadataKeys:
     var j = makeEmailJson()
     j.delete(key)
-    let res = emailFromJson(j)
+    let res = Email.fromWire(j)
     assertOk res
     let e = res.get()
     case key
@@ -163,40 +163,46 @@ testCase fromJsonMissingMetadata: # scenario 13
       discard
 
 testCase fromJsonConvHeaderWrongType: # scenario 14
+  ## Spec §5.4: an optional member of the wrong kind reads as none.
   var j = makeEmailJson()
   j["from"] = %42
-  assertErr emailFromJson(j)
+  assertNone Email.fromWire(j).get().fromAddr
+  # The right kind that is wrong inside is still refused.
+  j["from"] = %*[42]
+  assertErr Email.fromWire(j)
 
 testCase fromJsonMalformedDynamicHeader: # scenario 15
   # Empty name after header: prefix
   var j1 = makeEmailJson()
   j1["header:"] = %"test"
-  assertErr emailFromJson(j1)
+  assertErr Email.fromWire(j1)
 
   # Unknown form suffix
   var j2 = makeEmailJson()
   j2["header:From:asUnknown"] = %"test"
-  assertErr emailFromJson(j2)
+  assertErr Email.fromWire(j2)
 
   # Too many segments
   var j3 = makeEmailJson()
   j3["header:From:asText:all:extra"] = %"test"
-  assertErr emailFromJson(j3)
+  assertErr Email.fromWire(j3)
 
 testCase fromJsonMailboxIdsNull: # scenario 16
   ## ``mailboxIds: null`` parses to ``Opt.none(MailboxIdSet)``.
   var j = makeEmailJson()
   j["mailboxIds"] = newJNull()
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertNone res.get().mailboxIds
 
 testCase fromJsonKeywordsWrongType: # scenario 17
-  ## Wrong-kind keywords (JArray when JObject expected) still errs —
-  ## the Opt parser short-circuits only on absence/null, not wrong kind.
+  ## Spec §5.4: wrong-kind keywords (an array where an object is expected)
+  ## read as none; an object whose value is not ``true`` is still refused.
   var j = makeEmailJson()
   j["keywords"] = %*[1, 2, 3]
-  assertErr emailFromJson(j)
+  assertNone Email.fromWire(j).get().keywords
+  j["keywords"] = %*{"$seen": 1}
+  assertErr Email.fromWire(j)
 
 testCase fromJsonStep38PartialShape: # scenario 17a — sparse property-filter shape
   ## Mirrors Step 38: ``properties = ["id", "subject", "from", "mailboxIds"]``.
@@ -206,7 +212,7 @@ testCase fromJsonStep38PartialShape: # scenario 17a — sparse property-filter s
     "from": [{"name": "Alice", "email": "alice@example.com"}],
     "mailboxIds": {"mbx1": true},
   }
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.id
@@ -236,7 +242,7 @@ testCase fromJsonBodyValuesWithoutBodyStructureIsCoherent: # scenario 17b
       "1": {"value": "hello world\n", "isEncodingProblem": false, "isTruncated": false}
     },
   }
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.id
@@ -259,7 +265,7 @@ testCase fromJsonAttachmentsOnlyPartialShape: # scenario 17c — attachments-onl
       }
     ],
   }
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.id
@@ -335,27 +341,27 @@ testCase toJsonEmptyCollections: # scenario 23
 testCase parsedEmailThreadIdNull: # scenario 24
   var j = makeParsedEmailJson()
   j["threadId"] = newJNull()
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
   assertNone res.get().threadId
 
 testCase parsedEmailThreadIdPresent: # scenario 25
   var j = makeParsedEmailJson()
   j["threadId"] = %"t1"
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
   assertSome res.get().threadId
 
 testCase parsedEmailAbsentMetadata: # scenario 26
   let j = makeParsedEmailJson()
   # makeParsedEmailJson() has no metadata keys — should parse fine
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
 
 testCase parsedEmailFromKey: # scenario 27
   var j = makeParsedEmailJson()
   j["from"] = %*[{"name": nil, "email": "alice@test.com"}]
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
   assertSome res.get().fromAddr
   assertEq res.get().fromAddr.get()[0].email, "alice@test.com"
@@ -364,7 +370,7 @@ testCase parsedEmailDynamicHeaders: # scenario 28
   var j = makeParsedEmailJson()
   j["header:Subject:asText"] = %"subj"
   j["header:From:asAddresses:all"] = %*[%*[{"name": nil, "email": "a@b"}]]
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
   let pe = res.get()
   assertSome pe.requestedHeaders
@@ -373,9 +379,13 @@ testCase parsedEmailDynamicHeaders: # scenario 28
   assertEq pe.requestedHeadersAll.unsafeGet.len, 1
 
 testCase parsedEmailThreadIdWrongType: # scenario 29
+  ## Spec §5.4: ``threadId`` of the wrong kind reads as none; a string that
+  ## is not an id is still refused.
   var j = makeParsedEmailJson()
   j["threadId"] = %42
-  assertErr parsedEmailFromJson(j)
+  assertNone ParsedEmail.fromWire(j).get().threadId
+  j["threadId"] = %""
+  assertErr ParsedEmail.fromWire(j)
 
 testCase parsedEmailExtraMetadataIgnored: # scenario 30
   var j = makeParsedEmailJson()
@@ -385,7 +395,7 @@ testCase parsedEmailExtraMetadataIgnored: # scenario 30
   j["keywords"] = %*{"$seen": true}
   j["size"] = %100
   j["receivedAt"] = %"2025-01-15T09:00:00Z"
-  let res = parsedEmailFromJson(j)
+  let res = ParsedEmail.fromWire(j)
   assertOk res
 
 testCase parsedEmailToJsonNoMetadata: # scenario 31
@@ -406,12 +416,12 @@ testCase parsedEmailToJsonFromKey: # scenario 32
 
 testCase parsedEmailRoundTrip: # scenario 33
   let j = makeParsedEmail().toJson()
-  let first = parsedEmailFromJson(j)
+  let first = ParsedEmail.fromWire(j)
   assertOk first
   # Round-trip: parse → serialize → parse produces identical result.
   # Cannot compare with original fixture because parseCharsetField
   # applies C20 defaults (text/* → us-ascii).
-  let rt = parsedEmailFromJson(first.get().toJson())
+  let rt = ParsedEmail.fromWire(first.get().toJson())
   assertOk rt
   doAssert parsedEmailEq(rt.get(), first.get()), "round-trip mismatch"
 
@@ -446,21 +456,21 @@ testCase comparatorToJsonAllKeys: # scenario 37
   assertJsonFieldEq node, "collation", %"i;unicode-casemap"
 
 testCase comparatorFromJsonPlain: # scenario 38
-  let res = emailComparatorFromJson(%*{"property": "receivedAt"})
+  let res = EmailComparator.fromWire(%*{"property": "receivedAt"})
   assertOk res
   let c = res.get()
   assertEq c.kind, eckPlain
   assertEq c.property, pspReceivedAt
 
 testCase comparatorFromJsonHasKeyword: # scenario 39
-  let res = emailComparatorFromJson(%*{"property": "hasKeyword", "keyword": "$seen"})
+  let res = EmailComparator.fromWire(%*{"property": "hasKeyword", "keyword": "$seen"})
   assertOk res
   let c = res.get()
   assertEq c.kind, eckKeyword
   assertEq c.keywordProperty, kspHasKeyword
 
 testCase comparatorFromJsonAllInThread: # scenario 40
-  let res = emailComparatorFromJson(
+  let res = EmailComparator.fromWire(
     %*{"property": "allInThreadHaveKeyword", "keyword": "$seen"}
   )
   assertOk res
@@ -468,7 +478,7 @@ testCase comparatorFromJsonAllInThread: # scenario 40
   assertEq res.get().keywordProperty, kspAllInThreadHaveKeyword
 
 testCase comparatorFromJsonSomeInThread: # scenario 41
-  let res = emailComparatorFromJson(
+  let res = EmailComparator.fromWire(
     %*{"property": "someInThreadHaveKeyword", "keyword": "$seen"}
   )
   assertOk res
@@ -476,19 +486,19 @@ testCase comparatorFromJsonSomeInThread: # scenario 41
   assertEq res.get().keywordProperty, kspSomeInThreadHaveKeyword
 
 testCase comparatorFromJsonKeywordMissing: # scenario 42
-  assertErr emailComparatorFromJson(%*{"property": "hasKeyword"})
+  assertErr EmailComparator.fromWire(%*{"property": "hasKeyword"})
 
 testCase comparatorFromJsonUnknownProp: # scenario 43
-  assertErr emailComparatorFromJson(%*{"property": "unknownSort"})
+  assertErr EmailComparator.fromWire(%*{"property": "unknownSort"})
 
 testCase comparatorFromJsonIsAscending: # scenario 44
-  let res = emailComparatorFromJson(%*{"property": "size", "isAscending": false})
+  let res = EmailComparator.fromWire(%*{"property": "size", "isAscending": false})
   assertOk res
   assertEq res.get().direction, sdDescending
 
 testCase comparatorFromJsonCollation: # scenario 45
   let res =
-    emailComparatorFromJson(%*{"property": "size", "collation": "i;unicode-casemap"})
+    EmailComparator.fromWire(%*{"property": "size", "collation": "i;unicode-casemap"})
   assertOk res
   assertSomeEq res.get().collation, CollationUnicodeCasemap
 

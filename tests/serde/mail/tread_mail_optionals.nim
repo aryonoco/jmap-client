@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Aryan Ameri
 
-## The sparse projections of RFC 8621 §2 and §6: on ``PartialMailbox`` and
-## ``PartialIdentity`` every member the wire may omit, given each JSON kind
-## it does not expect, reads as none (an ``Opt``) or absent (a
-## ``FieldEcho``); the right kind reads as a value; and the members whose
-## ``null`` means something keep absent, ``null`` and a value apart.
+## The sparse projections of RFC 8621 §2, §4 and §6, and the email shapes:
+## on ``PartialMailbox``, ``PartialIdentity``, ``PartialEmail``, ``Email``
+## and ``ParsedEmail`` every member the wire may omit, given each JSON kind
+## it does not expect, reads as none (an ``Opt``), absent (a ``FieldEcho``)
+## or the default the type holds; the right kind reads as a value; and the
+## members whose ``null`` means something keep absent, ``null`` and a value
+## apart.
 
 import results
 
+import jmap_client/internal/mail/email
 import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/mailbox
 import jmap_client/internal/types/field_echo
+import jmap_client/internal/types/wire_containers
 
 import ../../mdecode
 import ../../mtestblock
@@ -62,17 +66,64 @@ const identityMembers = [
   Member(name: "mayDelete", expected: jkBool, valid: "true"),
 ]
 
+const leafPart = """{"type":"text/plain","partId":"1","blobId":"b1","size":1}"""
+
+const emailMembers = [
+  Member(name: "id", expected: jkString, valid: "\"e1\""),
+  Member(name: "blobId", expected: jkString, valid: "\"b1\""),
+  Member(name: "threadId", expected: jkString, valid: "\"t1\""),
+  Member(name: "mailboxIds", expected: jkObject, valid: """{"m1":true}"""),
+  Member(name: "keywords", expected: jkObject, valid: """{"$seen":true}"""),
+  Member(name: "size", expected: jkInteger, valid: "5"),
+  Member(name: "receivedAt", expected: jkString, valid: "\"2026-01-15T09:00:00Z\""),
+  Member(name: "messageId", expected: jkArray, valid: """["a@b"]"""),
+  Member(name: "inReplyTo", expected: jkArray, valid: """["a@b"]"""),
+  Member(name: "references", expected: jkArray, valid: """["a@b"]"""),
+  Member(name: "sender", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "from", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "to", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "cc", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "bcc", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "replyTo", expected: jkArray, valid: """[{"email":"a@b"}]"""),
+  Member(name: "subject", expected: jkString, valid: "\"s\""),
+  Member(name: "sentAt", expected: jkString, valid: "\"2026-01-15T09:00:00+01:00\""),
+  Member(name: "headers", expected: jkArray, valid: """[{"name":"X","value":"y"}]"""),
+  Member(name: "bodyStructure", expected: jkObject, valid: leafPart),
+  Member(name: "bodyValues", expected: jkObject, valid: """{"1":{"value":"v"}}"""),
+  Member(name: "textBody", expected: jkArray, valid: "[" & leafPart & "]"),
+  Member(name: "htmlBody", expected: jkArray, valid: "[" & leafPart & "]"),
+  Member(name: "attachments", expected: jkArray, valid: "[" & leafPart & "]"),
+  Member(name: "hasAttachment", expected: jkBool, valid: "true"),
+  Member(name: "preview", expected: jkString, valid: "\"p\""),
+]
+
+const namedHeaderMaps = 2
+  ## ``requestedHeaders`` and ``requestedHeadersAll``, filled from members
+  ## named ``header:...`` rather than from one member each.
+
+const storedOnly = ["id", "blobId", "mailboxIds", "keywords", "size", "receivedAt"]
+  ## The metadata of a stored email that a parsed one does not have.
+
+func fieldName(member: string): string =
+  ## The field a member is held in: ``from`` is a Nim keyword.
+  if member == "from": "fromAddr" else: member
+
 proc isUnset[T](v: T, member: string): bool =
-  ## Whether ``member`` of ``v`` holds nothing: none, or absent.
+  ## Whether ``member`` of ``v`` holds nothing: none, absent, or the
+  ## default of a member held with one.
   result = false
   var found = false
   for name, field in fieldPairs(v):
-    if name == member:
+    if name == fieldName(member):
       found = true
       when typeof(field) is FieldEcho:
         result = field.kind == fekAbsent
-      else:
+      elif typeof(field) is Opt:
         result = field.isNone
+      elif typeof(field) is bool:
+        result = not field
+      else:
+        result = field.len == 0
   doAssert found, "no member " & member
 
 proc memberCount[T](v: T): int =
@@ -117,6 +168,38 @@ testCase partialMailboxWrongKindsReadAsNone:
 testCase partialIdentityWrongKindsReadAsNone:
   everyMemberListed[PartialIdentity](identityMembers)
   wrongKindsReadAsNone[PartialIdentity](identityMembers)
+
+testCase emailShapesWrongKindsReadAsNone:
+  doAssert memberCount(default(PartialEmail)) == emailMembers.len + namedHeaderMaps
+  doAssert memberCount(default(Email)) == emailMembers.len + namedHeaderMaps
+  wrongKindsReadAsNone[PartialEmail](emailMembers)
+  wrongKindsReadAsNone[Email](emailMembers)
+  var parsed: seq[Member] = @[]
+  for m in emailMembers:
+    if m.name notin storedOnly:
+      parsed.add m
+  doAssert memberCount(default(ParsedEmail)) == parsed.len + namedHeaderMaps
+  wrongKindsReadAsNone[ParsedEmail](parsed)
+
+testCase partialEmailKeepsThreeStates:
+  threeStates[PartialEmail](
+    "subject",
+    "\"s\"",
+    proc(v: PartialEmail): FieldEchoKind =
+      v.subject.kind,
+  )
+  threeStates[PartialEmail](
+    "from",
+    """[{"email":"a@b"}]""",
+    proc(v: PartialEmail): FieldEchoKind =
+      v.fromAddr.kind,
+  )
+  threeStates[PartialEmail](
+    "bodyStructure",
+    leafPart,
+    proc(v: PartialEmail): FieldEchoKind =
+      v.bodyStructure.kind,
+  )
 
 testCase partialMailboxKeepsThreeStates:
   threeStates[PartialMailbox](

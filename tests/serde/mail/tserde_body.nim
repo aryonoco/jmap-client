@@ -31,7 +31,7 @@ testCase fromJsonLeafPart: # scenario 77
     "size": 100,
     "charset": "utf-8",
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   let part = res.get()
   assertEq part.isMultipart, false
@@ -45,22 +45,22 @@ testCase fromJsonMultipart: # scenario 78
     "type": "multipart/mixed",
     "subParts": [{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 100}],
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, true
   assertLen res.get().subParts, 1
 
 testCase fromJsonMultipartAbsentSubParts: # scenario 79
   let node = %*{"type": "multipart/mixed"}
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertLen res.get().subParts, 0
 
 testCase fromJsonLeafAbsentPartId: # scenario 80
-  assertErr EmailBodyPart.fromJson(%*{"type": "text/plain", "blobId": "abc", "size": 1})
+  assertErr EmailBodyPart.fromWire(%*{"type": "text/plain", "blobId": "abc", "size": 1})
 
 testCase fromJsonLeafAbsentBlobId: # scenario 81
-  assertErr EmailBodyPart.fromJson(%*{"type": "text/plain", "partId": "1", "size": 1})
+  assertErr EmailBodyPart.fromWire(%*{"type": "text/plain", "partId": "1", "size": 1})
 
 testCase isMultipartFromContentType: # scenario 82
   # text/plain with subParts key present is still a leaf
@@ -71,19 +71,19 @@ testCase isMultipartFromContentType: # scenario 82
     "size": 100,
     "subParts": [{"type": "text/html", "partId": "2", "blobId": "def", "size": 50}],
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, false
 
 # ============= B. Size handling (scenarios 83–84) =============
 
 testCase sizeRequiredOnLeaf: # scenario 83
-  assertErr EmailBodyPart.fromJson(
+  assertErr EmailBodyPart.fromWire(
     %*{"type": "text/plain", "partId": "1", "blobId": "abc"}
   )
 
 testCase sizeDefaultOnMultipart: # scenario 84
-  let res = EmailBodyPart.fromJson(%*{"type": "multipart/mixed"})
+  let res = EmailBodyPart.fromWire(%*{"type": "multipart/mixed"})
   assertOk res
   assertEq res.get().size, parseUnsignedInt(0).get()
 
@@ -91,38 +91,38 @@ testCase sizeDefaultOnMultipart: # scenario 84
 
 testCase charsetAbsentTextPlain: # scenario 85
   let node = %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1}
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "us-ascii"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "us-ascii"
 
 testCase charsetPresentTextPlain: # scenario 86
   let node = %*{
     "type": "text/plain", "partId": "1", "blobId": "abc", "size": 1, "charset": "utf-8"
   }
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "utf-8"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "utf-8"
 
 testCase charsetNullTextHtml: # scenario 87
   let node =
     %*{"type": "text/html", "partId": "1", "blobId": "abc", "size": 1, "charset": nil}
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "us-ascii"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "us-ascii"
 
 testCase charsetAbsentImagePng: # scenario 88
   let node = %*{"type": "image/png", "partId": "1", "blobId": "abc", "size": 1}
-  assertNone EmailBodyPart.fromJson(node).get().charset
+  assertNone EmailBodyPart.fromWire(node).get().charset
 
 testCase charsetAbsentMultipart: # scenario 89
   let node = %*{"type": "multipart/mixed"}
-  assertNone EmailBodyPart.fromJson(node).get().charset
+  assertNone EmailBodyPart.fromWire(node).get().charset
 
 testCase charsetPresentImagePng: # scenario 90
   let node = %*{
     "type": "image/png", "partId": "1", "blobId": "abc", "size": 1, "charset": "binary"
   }
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "binary"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "binary"
 
 # ============= D. Headers (scenarios 91–92) =============
 
 testCase headersAbsent: # scenario 91
   let node = %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1}
-  assertLen EmailBodyPart.fromJson(node).get().headers, 0
+  assertLen EmailBodyPart.fromWire(node).get().headers, 0
 
 testCase headersPresent: # scenario 92
   let node = %*{
@@ -132,7 +132,7 @@ testCase headersPresent: # scenario 92
     "size": 1,
     "headers": [{"name": "Content-Type", "value": "text/plain; charset=utf-8"}],
   }
-  let part = EmailBodyPart.fromJson(node).get()
+  let part = EmailBodyPart.fromWire(node).get()
   assertLen part.headers, 1
   assertEq part.headers[0].name, "Content-Type"
 
@@ -143,14 +143,14 @@ testCase depthLimit129: # scenario 93
   var node = %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1}
   for i in 0 ..< 128:
     node = %*{"type": "multipart/mixed", "subParts": [node]}
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 testCase depthLimitExact128: # scenario 104
   # 127 multipart wrappers + 1 leaf = 128 parse calls → ok
   var node = %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1}
   for i in 0 ..< 127:
     node = %*{"type": "multipart/mixed", "subParts": [node]}
-  assertOk EmailBodyPart.fromJson(node)
+  assertOk EmailBodyPart.fromWire(node)
 
 # ============= F. Round-trips (scenarios 94–95) =============
 
@@ -168,8 +168,8 @@ testCase roundTripLeaf: # scenario 94
     "location": "https://example.com",
     "headers": [{"name": "X-Custom", "value": "val"}],
   }
-  let part = EmailBodyPart.fromJson(node).get()
-  let rt = EmailBodyPart.fromJson(part.toJson()).get()
+  let part = EmailBodyPart.fromWire(node).get()
+  let rt = EmailBodyPart.fromWire(part.toJson()).get()
   assertEq rt.contentType, part.contentType
   assertEq rt.partId, part.partId
   assertEq rt.blobId, part.blobId
@@ -194,8 +194,8 @@ testCase roundTripMultipart: # scenario 95
       {"type": "image/png", "partId": "2", "blobId": "b", "size": 4900},
     ],
   }
-  let part = EmailBodyPart.fromJson(node).get()
-  let rt = EmailBodyPart.fromJson(part.toJson()).get()
+  let part = EmailBodyPart.fromWire(node).get()
+  let rt = EmailBodyPart.fromWire(part.toJson()).get()
   assertEq rt.isMultipart, true
   assertLen rt.subParts, 2
   assertEq rt.subParts[0].partId, parsePartIdFromServer("1").get()
@@ -275,15 +275,15 @@ testCase toJsonDepthExact128: # scenario 108
 # ============= H. ContentType edge cases (scenarios 97, 97a–97b, 98–99, 99a–99d, 108c) =============
 
 testCase absentContentType: # scenario 97
-  assertErr EmailBodyPart.fromJson(%*{"partId": "1", "blobId": "abc", "size": 1})
+  assertErr EmailBodyPart.fromWire(%*{"partId": "1", "blobId": "abc", "size": 1})
 
 testCase nonObjectInput: # scenario 97a
-  assertErr EmailBodyPart.fromJson(%*[1, 2, 3])
-  assertErr EmailBodyPart.fromJson(newJNull())
-  assertErr EmailBodyPart.fromJson(%"string")
+  assertErr EmailBodyPart.fromWire(%*[1, 2, 3])
+  assertErr EmailBodyPart.fromWire(newJNull())
+  assertErr EmailBodyPart.fromWire(%"string")
 
 testCase typeWrongKind: # scenario 97b
-  assertErr EmailBodyPart.fromJson(
+  assertErr EmailBodyPart.fromWire(
     %*{"type": 42, "partId": "1", "blobId": "abc", "size": 1}
   )
 
@@ -292,42 +292,42 @@ testCase uppercaseMultipart: # scenario 98
     "type": "MULTIPART/MIXED",
     "subParts": [{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1}],
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, true
 
 testCase charsetDefaultUppercaseText: # scenario 98a
   let node = %*{"type": "TEXT/PLAIN", "partId": "1", "blobId": "abc", "size": 1}
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "us-ascii"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "us-ascii"
 
 testCase multipartSlashOnly: # scenario 99
-  let res = EmailBodyPart.fromJson(%*{"type": "multipart/"})
+  let res = EmailBodyPart.fromWire(%*{"type": "multipart/"})
   assertOk res
   assertEq res.get().isMultipart, true
 
 testCase textSlashCharsetDefault: # scenario 99a
   let node = %*{"type": "text/", "partId": "1", "blobId": "abc", "size": 1}
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, "us-ascii"
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, "us-ascii"
 
 testCase textplainNoSlash: # scenario 99b
   # "textplain" does not start with "multipart/" → leaf
-  assertErr EmailBodyPart.fromJson(%*{"type": "textplain"})
+  assertErr EmailBodyPart.fromWire(%*{"type": "textplain"})
   # Requires partId/blobId since it's a leaf
 
 testCase multipartNoTrailingSlash: # scenario 99c
   # "multipart" does not start with "multipart/" → not multipart
-  assertErr EmailBodyPart.fromJson(%*{"type": "multipart"})
+  assertErr EmailBodyPart.fromWire(%*{"type": "multipart"})
 
 testCase emptyContentType: # scenario 99d
   # Empty string: not multipart, not text/* → leaf
-  assertErr EmailBodyPart.fromJson(%*{"type": ""})
+  assertErr EmailBodyPart.fromWire(%*{"type": ""})
   # Requires partId/blobId since it's a leaf
 
 testCase duplicateTypeKey: # scenario 108c
   # std/json last-wins: second "type" value overrides first
   const raw = """{"type": "text/plain", "type": "multipart/mixed"}"""
   let node = parseJson(raw)
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, true
   assertLen res.get().subParts, 0
@@ -342,7 +342,7 @@ testCase leafWithSubPartsIgnored: # scenario 100
     "size": 1,
     "subParts": [{"type": "text/html", "partId": "2", "blobId": "def", "size": 1}],
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, false
 
@@ -353,7 +353,7 @@ testCase multipartWithPartIdBlobIdIgnored: # scenario 101
     "blobId": "abc",
     "subParts": [{"type": "text/plain", "partId": "2", "blobId": "def", "size": 1}],
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertEq res.get().isMultipart, true
 
@@ -361,37 +361,37 @@ testCase nullInHeadersArray: # scenario 102
   let node = %*{
     "type": "text/plain", "partId": "1", "blobId": "abc", "size": 1, "headers": [nil]
   }
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 testCase nonStringInLanguageArray: # scenario 102a
   let node = %*{
     "type": "text/plain", "partId": "1", "blobId": "abc", "size": 1, "language": [42]
   }
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 testCase nullInSubPartsArray: # scenario 103
   let node = %*{"type": "multipart/mixed", "subParts": [nil]}
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 testCase emptyCharsetString: # scenario 105
   let node =
     %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1, "charset": ""}
-  assertSomeEq EmailBodyPart.fromJson(node).get().charset, ""
+  assertSomeEq EmailBodyPart.fromWire(node).get().charset, ""
 
 testCase sizeNegative: # scenario 106
   let node = %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": -1}
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 testCase sizeExceeding: # scenario 107
   let node =
     %*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 9007199254740992}
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)
 
 # ============= J. EmailBodyValue serde (scenarios 109–118, 115a, 118a–118b) =============
 
 testCase bodyValueAllFields: # scenario 109
   let node = %*{"value": "Hello", "isEncodingProblem": false, "isTruncated": false}
-  let res = EmailBodyValue.fromJson(node)
+  let res = EmailBodyValue.fromWire(node)
   assertOk res
   let bv = res.get()
   assertEq bv.value, "Hello"
@@ -400,57 +400,64 @@ testCase bodyValueAllFields: # scenario 109
 
 testCase bodyValueEncodingProblem: # scenario 110
   let node = %*{"value": "Hello", "isEncodingProblem": true}
-  assertEq EmailBodyValue.fromJson(node).get().isEncodingProblem, true
+  assertEq EmailBodyValue.fromWire(node).get().isEncodingProblem, true
 
 testCase bodyValueTruncated: # scenario 111
   let node = %*{"value": "Hello", "isTruncated": true}
-  assertEq EmailBodyValue.fromJson(node).get().isTruncated, true
+  assertEq EmailBodyValue.fromWire(node).get().isTruncated, true
 
 testCase bodyValueBothFlags: # scenario 112
   let node = %*{"value": "Hello", "isEncodingProblem": true, "isTruncated": true}
-  let bv = EmailBodyValue.fromJson(node).get()
+  let bv = EmailBodyValue.fromWire(node).get()
   assertEq bv.isEncodingProblem, true
   assertEq bv.isTruncated, true
 
 testCase bodyValueFlagsDefault: # scenario 113
   let node = %*{"value": "Hello"}
-  let bv = EmailBodyValue.fromJson(node).get()
+  let bv = EmailBodyValue.fromWire(node).get()
   assertEq bv.isEncodingProblem, false
   assertEq bv.isTruncated, false
 
 testCase bodyValueRoundTrip: # scenario 114
   let original =
     EmailBodyValue(value: "Hello", isEncodingProblem: true, isTruncated: false)
-  let rt = EmailBodyValue.fromJson(original.toJson()).get()
+  let rt = EmailBodyValue.fromWire(original.toJson()).get()
   assertEq rt.value, original.value
   assertEq rt.isEncodingProblem, original.isEncodingProblem
   assertEq rt.isTruncated, original.isTruncated
 
 testCase bodyValueAbsentValue: # scenario 115
-  assertErr EmailBodyValue.fromJson(%*{"isEncodingProblem": false})
+  assertErr EmailBodyValue.fromWire(%*{"isEncodingProblem": false})
 
 testCase bodyValueNonObject: # scenario 115a
-  assertErr EmailBodyValue.fromJson(%*[1, 2])
-  assertErr EmailBodyValue.fromJson(newJNull())
+  assertErr EmailBodyValue.fromWire(%*[1, 2])
+  assertErr EmailBodyValue.fromWire(newJNull())
 
 testCase bodyValueNullValue: # scenario 116
-  assertErr EmailBodyValue.fromJson(%*{"value": nil})
+  assertErr EmailBodyValue.fromWire(%*{"value": nil})
 
 testCase bodyValueWrongKindValue: # scenario 117
-  assertErr EmailBodyValue.fromJson(%*{"value": 42})
+  assertErr EmailBodyValue.fromWire(%*{"value": 42})
 
 testCase bodyValueWrongKindFlags: # scenario 118
-  assertErr EmailBodyValue.fromJson(%*{"value": "Hi", "isEncodingProblem": "true"})
-  assertErr EmailBodyValue.fromJson(%*{"value": "Hi", "isTruncated": "true"})
+  # Spec §5.4: a flag the wire may omit reads as its default, false, when it
+  # is of the wrong kind; ``true`` of the right kind still reads as true.
+  let encoding = EmailBodyValue.fromWire(%*{"value": "Hi", "isEncodingProblem": "true"})
+  assertEq encoding.get().isEncodingProblem, false
+  let truncated = EmailBodyValue.fromWire(%*{"value": "Hi", "isTruncated": "true"})
+  assertEq truncated.get().isTruncated, false
+  assertEq EmailBodyValue
+    .fromWire(%*{"value": "Hi", "isTruncated": true})
+    .get().isTruncated, true
 
 testCase bodyValueEmptyValue: # scenario 118a
-  let bv = EmailBodyValue.fromJson(%*{"value": ""}).get()
+  let bv = EmailBodyValue.fromWire(%*{"value": ""}).get()
   assertEq bv.value, ""
 
 testCase bodyValueNullFlag: # scenario 118b
   # null for bool flag treated as absent → default false
   let node = %*{"value": "Hi", "isEncodingProblem": nil}
-  let bv = EmailBodyValue.fromJson(node).get()
+  let bv = EmailBodyValue.fromWire(node).get()
   assertEq bv.isEncodingProblem, false
 
 # ============= K. BlueprintBodyPart.toJson (scenarios 119–131, 125, 127a, 130a–130b) =============
@@ -608,7 +615,7 @@ testCase adversarialNulInContentType: # scenario A3
   let node = %*{
     "type": "text/plain\x00multipart/mixed", "partId": "1", "blobId": "abc", "size": 1
   }
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   # startsWith("multipart/") on full byte sequence → false (NUL ≠ '/')
   assertEq res.get().isMultipart, false
@@ -618,11 +625,11 @@ testCase adversarial10kChildren: # scenario A4
   for i in 0 ..< 10_000:
     children.add(%*{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 1})
   let node = %*{"type": "multipart/mixed", "subParts": children}
-  let res = EmailBodyPart.fromJson(node)
+  let res = EmailBodyPart.fromWire(node)
   assertOk res
   assertLen res.get().subParts, 10_000
 
 testCase adversarialFloatSize: # scenario A6
   const raw = """{"type": "text/plain", "partId": "1", "blobId": "abc", "size": 3.14}"""
   let node = parseJson(raw)
-  assertErr EmailBodyPart.fromJson(node)
+  assertErr EmailBodyPart.fromWire(node)

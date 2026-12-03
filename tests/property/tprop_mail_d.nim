@@ -16,6 +16,7 @@ import jmap_client/internal/mail/mail_filters
 import jmap_client/internal/mail/serde_email
 import jmap_client/internal/mail/serde_mail_filters
 
+import ../mdecode
 import ../mproperty
 import ../mfixtures
 import ../mtestblock
@@ -25,43 +26,43 @@ import ../mtestblock
 # =============================================================================
 
 testCase propRoundTripEmailComparator:
-  checkProperty "EmailComparator round-trip: emailComparatorFromJson(toJson(ec)) == ec":
+  checkProperty "EmailComparator round-trip: EmailComparator.fromWire(toJson(ec)) == ec":
     let ec = rng.genEmailComparator()
     lastInput = $ec.kind
     let j = ec.toJson()
-    let rt = emailComparatorFromJson(j).get()
+    let rt = EmailComparator.fromWire(j).get()
     doAssert emailComparatorEq(rt, ec), "EmailComparator round-trip identity violated"
 
 testCase propRoundTripEmail:
   # genEmail covers the B11 "bodyValues populated + bodyStructure absent" shape
   # (the RFC 8621 §4.2 default Email/get shape); this round-trip proving Ok is
   # the property-level evidence that the parser must NOT reject it.
-  checkPropertyN "Email round-trip: emailFromJson(toJsonForFixture(e)) == e",
+  checkPropertyN "Email round-trip: Email.fromWire(toJsonForFixture(e)) == e",
     ThoroughTrials:
     let e = rng.genEmail()
     lastInput = (if e.id.isSome: $e.id.unsafeGet else: "Opt.none")
     let j = e.toJsonForFixture()
-    let rtResult = emailFromJson(j)
+    let rtResult = Email.fromWire(j)
     doAssert rtResult.isOk, "Email round-trip fromJson failed"
     doAssert emailEq(rtResult.get(), e), "Email round-trip identity violated"
 
 testCase propRoundTripPartialEmail:
-  checkPropertyN "Partial Email round-trip: emailFromJson(toJson(p)) == p",
+  checkPropertyN "Partial Email round-trip: Email.fromWire(toJson(p)) == p",
     ThoroughTrials:
     let p = rng.genPartialEmail()
     lastInput = (if p.id.isSome: $p.id.unsafeGet else: "Opt.none")
     let j = p.toJsonForFixture()
-    let rtResult = emailFromJson(j)
+    let rtResult = Email.fromWire(j)
     doAssert rtResult.isOk, "Partial Email round-trip fromJson failed"
     doAssert emailEq(rtResult.get(), p), "Partial Email round-trip identity violated"
 
 testCase propRoundTripParsedEmail:
-  checkPropertyN "ParsedEmail round-trip: parsedEmailFromJson(toJson(pe)) == pe",
+  checkPropertyN "ParsedEmail round-trip: ParsedEmail.fromWire(toJson(pe)) == pe",
     ThoroughTrials:
     let pe = rng.genParsedEmail()
     lastInput = "parsedEmail"
     let j = pe.toJson()
-    let rtResult = parsedEmailFromJson(j)
+    let rtResult = ParsedEmail.fromWire(j)
     doAssert rtResult.isOk, "ParsedEmail round-trip fromJson failed"
     doAssert parsedEmailEq(rtResult.get(), pe),
       "ParsedEmail round-trip identity violated"
@@ -74,19 +75,19 @@ testCase propEmailFromJsonTotality:
   checkProperty "emailFromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(3)
     lastInput = $j.kind
-    discard emailFromJson(j)
+    discard Email.fromWire(j)
 
 testCase propParsedEmailFromJsonTotality:
   checkProperty "parsedEmailFromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(3)
     lastInput = $j.kind
-    discard parsedEmailFromJson(j)
+    discard ParsedEmail.fromWire(j)
 
 testCase propEmailComparatorFromJsonTotality:
   checkProperty "emailComparatorFromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard emailComparatorFromJson(j)
+    discard EmailComparator.fromWire(j)
 
 # =============================================================================
 # C. Structural invariant — BodyValueScope determines fetch keys

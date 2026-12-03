@@ -18,7 +18,9 @@ import ./read_thread
 import ./read_identity
 import ./read_vacation
 import ./read_snippet
+import ./read_body
+import ./read_email
 
 export
   decode, read_addresses, read_headers, read_keyword, read_mailbox, read_thread,
-  read_identity, read_vacation, read_snippet
+  read_identity, read_vacation, read_snippet, read_body, read_email

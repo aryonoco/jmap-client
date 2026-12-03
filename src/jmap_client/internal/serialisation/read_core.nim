@@ -545,6 +545,17 @@ proc hasMemberAhead*(
   let n = r.unread()
   n > 0 and memberNamed(r.ahead(n), 0, name)
 
+proc lastMemberStartsAhead*(
+    r: var JmapReader, name, prefix: string
+): bool {.raises: [JmapReadError].} =
+  ## Whether the last member called ``name`` of the object at the cursor is
+  ## a string beginning with the small-letter ASCII ``prefix``, ASCII
+  ## letters compared without regard to case, found by the scanner; nothing
+  ## is consumed. For a member whose value decides how others are read,
+  ## wherever it stands among them.
+  let n = r.unread()
+  n > 0 and lastMemberStarts(r.ahead(n), 0, name, prefix)
+
 proc memberStart*(r: JmapReader): int =
   ## Where the member being walked starts in the input: its name's opening
   ## quote. Valid in a walk's body until a nested object is walked, so taken
@@ -970,30 +981,39 @@ proc requireMembers[T](
         r.failMissing(name)
     inc at
 
+template readRecordAnd*(r: var JmapReader, v, key, other: untyped) =
+  ## As ``readRecord``, for a record with members, but a member the record
+  ## does not name is handed to ``other``, with its name as ``key``; ``other``
+  ## must read or skip its value. For an object whose member names are not
+  ## all known in advance. A template, so that it costs no frame of its own.
+  mixin readValue
+  const count = memberCount(default(typeof(v)))
+  var held = default(array[count, int])
+  r.forMembers(key):
+    let wanted = memberAt(v, key)
+    var at = 0
+    for name, field in fieldPairs(v):
+      if at == wanted:
+        r.readMember(field, name, held[at])
+      inc at
+    if wanted < 0:
+      other
+  when requiredCount(default(typeof(v))) > 0:
+    r.requireMembers(v, held)
+
 proc readRecord*[T: object](r: var JmapReader, v: var T) {.rd.} =
   ## For a plain record whose member names are its wire names. Unknown
   ## members are skipped, a repeated member keeps its last value, and an
   ## ``Opt`` member may be absent.
   mixin readValue
-  const count = memberCount(default(T))
-  when count == 0:
+  when memberCount(default(T)) == 0:
     # A record with no members still walks its object, so the object is
     # checked and every member skipped.
     r.forMembers(key):
       r.skipValue()
   else:
-    var held = default(array[count, int])
-    r.forMembers(key):
-      let wanted = memberAt(v, key)
-      var at = 0
-      for name, field in fieldPairs(v):
-        if at == wanted:
-          r.readMember(field, name, held[at])
-        inc at
-      if wanted < 0:
-        r.skipValue()
-    when requiredCount(default(T)) > 0:
-      r.requireMembers(v, held)
+    r.readRecordAnd(v, key):
+      r.skipValue()
 
 # ---------------------------------------------------------------------------
 # The carrier

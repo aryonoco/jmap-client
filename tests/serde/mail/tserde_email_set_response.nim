@@ -85,7 +85,7 @@ testCase setResponseEmailMergeCreateResults:
 
 testCase emailCreatedItemMinimalConstruction:
   let node = %*{"id": "e1", "blobId": "b1", "threadId": "t1", "size": 42}
-  let res = EmailCreatedItem.fromJson(node)
+  let res = EmailCreatedItem.fromWire(node)
   assertOk res
   let item = res.get()
   assertEq item.id, makeId("e1")
@@ -98,7 +98,7 @@ testCase emailCreatedItemMissingSizeRejected:
   ## successful create; a server omitting ``size`` has produced a malformed
   ## response and we reject at the parser rather than defaulting silently.
   let node = %*{"id": "e1", "blobId": "b1", "threadId": "t1"}
-  assertSvKind EmailCreatedItem.fromJson(node), svkMissingField
+  assertSvKind EmailCreatedItem.fromWire(node), svkMissingField
 
 # ============= C. ``updated`` three-state inside the merged map =============
 
