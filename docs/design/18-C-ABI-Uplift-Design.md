@@ -7,9 +7,11 @@ Copyright (c) 2026 Aryan Ameri
 
 **Date:** 2026-11-30
 
-**Status:** Phase 0 complete ([doc 19](19-Phase-0-Spike-Results.md));
-phase 1 next. Amended at the phase 0 close as the owner ruled on the
-spike results.
+**Status:** Phases 0 and 1 complete ([doc 19](19-Phase-0-Spike-Results.md));
+phase 2 built ([doc 20](20-Phase-2-Probe-Results.md)). Amended at the
+phase 0 close as the owner ruled on the spike results, and again on
+2026-12-03 for phase 2 (typed decoding): §5, §6.5, §6.6, §8 item 3, §9,
+§10, §12, §14 and §15 record what phase 2 built, measured and decided.
 
 **Supersedes, once approved:**
 - `17-L5-FFI-Principles.md` (rewritten in phase 8)
@@ -222,15 +224,37 @@ accepted by the owner.
   `func` can wrap `nim-json-serialization`'s decoder, catching its
   exceptions at the boundary. A decode wrapper binds the decoded value
   with `let` before `ok(…)`, never `ok(decode(…))`: Nim 2.2.14's ARC leaks
-  a raising call's in-place `result` (Nim #26094; doc 19 S6).
+  a raising call's in-place `result` (Nim #26094; doc 19 S6). For the same
+  reason a reader returns what it reads through a `var` parameter, never
+  through `result` (Nim #25919).
 
   Two documented exceptions, enforced by review because the compiler's
   purity check proves nothing at these foreign boundaries:
-  - **Decode hooks** are `proc` under `{.push raises: [].}` in dedicated
-    L2 hook modules, reached only through the pure wrapper. They cannot be
-    `func`, because faststreams' stream procs are not `noSideEffect`; the
-    pure wrapper compiles only because upstream wraps the read in a
-    `{.noSideEffect.}:` block (doc 19 S7).
+  - **Readers** *(amended for phase 2)*. The exception covers the readers
+    of one format of our own and nothing else. `JmapJson` is a
+    nim-serialization format whose reader, `JmapReader`, holds the
+    library's lexer beside the limits, the remaining budget and the
+    current path; it never uses the library's `JsonReader`. Its
+    `readValue` overloads are `proc` under `{.push raises: [].}` in
+    dedicated reader modules (`read_*.nim`, beside the `serde_*.nim`
+    modules whose encoders stay pure). They cannot be `func`, because
+    faststreams' stream procs are not `noSideEffect`. A reader module is
+    imported only by another reader module or by one of **three pure
+    doors**: `serialisation/decode.nim` holds the generic doors
+    (`decodeBody`, `decodeSlice`, `decodeResponse`) with the core
+    readers, and `protocol/decode_methods.nim` and `mail/decode_mail.nim`
+    re-export them with the readers of their layer. Three, not one,
+    because a generic finds an entity's reader in the scope of the module
+    that instantiates it, and the core never imports `mail/` (doc 20 B1).
+    The doors compile as `func` only because nim-serialization's `decode`
+    wraps the read in its own `{.noSideEffect.}:` block; two `reject`
+    tests show that a reader called any other way from a `func` does not
+    compile (doc 20 Q1). Lint H23 (`just lint-reader-modules`) holds the
+    import rule; it also holds that nothing under `src/` casts
+    `noSideEffect` away or opens a `{.noSideEffect.}:` block, that
+    readers, doors and the scanner contain no cast of any kind and import
+    no `std/json`, and that `parseJson` and tree `fromJson` decoders
+    appear nowhere under `src/`.
   - **BearSSL calls** are pure by inspection. nim-bearssl marks every C
     import `noSideEffect`, the OS entropy seeder included, so a `func`
     could read OS entropy and the compiler would accept it. The seeder is
@@ -239,16 +263,22 @@ accepted by the owner.
   decomposition.
 - **Errors.** Railway-oriented, via `nim-results`; no exceptions cross a
   layer.
-- **Dependencies after the uplift:**
-  - `nim-results`: forked, carrying the vendored strictCaseObjects
-    patches as a fork commit, and locked by URL like the other forks;
-    `vendor/nim-results` is dropped. One copy of the library then serves
-    jmap and the `nim-json-serialization` chain, which requires upstream
-    `results` 0.5.1. Today the vendored copy wins only because
-    `config.nims` includes `nimble.paths` before it adds
-    `vendor/nim-results` (doc 19 S7). Decided at the phase 0 close and
-    carried out in phase 2, which also updates CLAUDE.md's
-    "Dependencies"; this follows tracker D4's devendoring direction.
+- **Dependencies after the uplift** *(amended for phase 2, which pinned
+  the decode set)*. `jmap_client.nimble` requires each fork by URL and
+  full commit, the head of its `jmap-client/battery` branch; nimble
+  resolves the rest by name, and `nimble.lock` is committed. A branch may
+  carry more than one commit, one per separately upstreamable change
+  (§15).
+  - `nim-results`: forked (`aryonoco/nim-results`, `7aee79c`, one commit
+    on upstream 0.5.1 carrying the strictCaseObjects case-wraps and the
+    pure defect-value probe that `vendor/nim-results` held), and locked by
+    URL like the other forks. `vendor/` and its path switch in
+    `config.nims` are gone, so one copy of the library serves jmap and
+    the `nim-json-serialization` chain, which asks for `results` by name.
+    Lint H24 (`just lint-one-results`) compiles a probe importing every
+    decode dependency and fails unless exactly one `results.nim` is
+    compiled, the one whose checksum the lock records. This follows
+    tracker D4's devendoring direction.
   - `nim-bearssl`: v0.3.1, pinned exactly (`requires "bearssl == 0.3.1"`)
     and locked (D34); it compiles clean under the battery, so no fork. Its
     BearSSL C sources are compiled in. `nimble lock` pins nim-bearssl's
@@ -258,14 +288,29 @@ accepted by the owner.
     is therefore only as trustworthy as the fetch: a missing tree surfaces
     as a C compile error, not a lock error, and an altered one passes lock
     verification (doc 19 S4).
-  - `nim-json-serialization` and `nim-serialization`: forked
-    (`aryonoco/…`, branch `jmap-client/battery`, one `Uninit` commit each,
-    both upstream suites passing), pinned to a commit and locked (D37).
-    `nim-faststreams` is forked too, in phase 2, with one commit fixing
-    the `NULL + 0` it computes on empty input, which the fail-closed UBSan
-    fuzz gate stops on (§9). `nim-stew` is locked unmodified from
-    status-im, and `nim-unittest2` joins the lock as a transitive
-    dependency (doc 19 S6, S7).
+  - `nim-json-serialization`: forked (`aryonoco/…`, branch
+    `jmap-client/battery`), pinned at `f9b0b11`, two commits on upstream
+    v0.5.0. The first (`49fa64d`, doc 19 S7) fixes the `Uninit` sites the
+    battery trips. The second adds two reader flags, both off by default,
+    in upstream's flag style: `rawControlChars` accepts U+0001 to U+001F
+    raw inside strings, and `leadingZeros` accepts leading zeros on a
+    number's integer part. Upstream's suite passes on the patched tree
+    with the flags off in the four `--threads` × `--mm` combinations, and
+    the commit adds tests for both flags on. The ten further `Uninit`
+    sites the probe found (doc 20 Q8) are in reader-level procs our
+    reader never calls, and are not patched.
+  - `nim-serialization`: forked, `e3f2831`, one `Uninit` commit, unchanged
+    from doc 19 S7.
+  - `nim-faststreams`: forked in phase 2 (`aryonoco/nim-faststreams`),
+    `393c6d7`, one commit on upstream 0.6.0 that stops it computing
+    `NULL + 0` when an input is built from an empty string, which the
+    fail-closed UBSan fuzz gate stops on (§9). A second `NULL + 0`, on the
+    output side (`buffers.nim`), is not reached by decoding and is left.
+  - `nim-stew` is locked unmodified from status-im, and `nim-unittest2`
+    joins the lock as a transitive dependency (doc 19 S6, S7).
+  - All four forks' patches are listed for the owner to report upstream
+    in `docs/TODO/upstream-reports.md`, with the library defects doc 20
+    found.
   - libcurl 7.87.0 or later (`CURLOPT_QUICK_EXIT`,
     `CURL_WRITEFUNC_ERROR`), from the system, linked normally, in the
     driver product only (D42). Creating a driver checks
@@ -291,7 +336,7 @@ accepted by the owner.
 | Layer | Contents | Effects |
 |---|---|---|
 | L1 types | Domain types, errors, credentials, budgets, strings | Pure |
-| L2 serde | Typed streaming decode of responses on the forked `nim-json-serialization` (D37), with UTF-8 validation and memory accounting in our decode hooks; request encoding | Pure |
+| L2 serde | Typed streaming decode of responses on the forked `nim-json-serialization` (D37), with UTF-8 validation and memory accounting in our readers; request encoding | Pure, except the reader modules (§5) |
 | L3 protocol | Request builder, typed method calls and results, back-references | Pure |
 | L3c core engine (new) | Sans-I/O state machines: session bootstrap, API exchange, blob upload/download, composite one-shot exchanges, the EventSource parser, push payload decoding, autodiscovery helpers | Pure: no sockets, threads, clocks, allocator choice or environment |
 | L4 driver | Blocking executor over libcurl: performs exchanges, deadlines, cancellation, TLS/proxy configuration, trace events, EventSource listening, blob streaming | Imperative shell; driver product only (D42) |
@@ -369,8 +414,8 @@ blob *k* directly. The driver's one-shots simply run composite exchanges.
 
 **Budgets on the way in.** Body chunks count against the response-size
 budget as they arrive, and the exchange aborts with `JMAP_E_LIMIT` as soon as
-that budget is exceeded. The typed decoders then enforce the memory budget
-exactly (§6.6).
+that budget is exceeded. The typed decoders then hold every decode call
+under the memory budget (§6.6).
 
 **Blob exchanges are zero-copy (D24).**
 - **Upload:** the exchange emits the URL and headers, and the caller streams
@@ -491,10 +536,16 @@ Entity-level decode failures (D38) are also data on the response (§6.5).
 - Accessors return `jmap_str_t { const char *ptr; size_t len; }` by value.
   `ptr` is always NUL-terminated as well.
 - An absent value is `{NULL, 0}`; an empty one is `{"", 0}`.
-- **Output.** Every string leaving the library is valid UTF-8. L2 validates
-  server text in its string decode hook, because the forked parser accepts
-  raw invalid bytes. Escaped lone surrogates are already rejected by the
-  parser.
+- **Output** *(amended for phase 2)*. Every string leaving the library is
+  valid UTF-8 by RFC 3629. Every string the decoder keeps (member values,
+  map keys and raw JSON text) is checked by a strict validator of our
+  own, a pure L1 `func` that refuses encoded surrogates, overlong forms,
+  values above U+10FFFF and stray continuation octets. It is needed
+  because the forked parser accepts raw invalid octets, and because its
+  surrogate handling is incomplete: it rejects only a high surrogate not
+  followed by `\u`, and turns `\udc00` and `\ud800A` into encoded
+  surrogates (doc 20 Q6). `std/unicode.validateUtf8` accepts all three
+  of those forms and is not used. An escaped U+0000 is kept.
 - **Inputs.** Identifiers and tokens take `const char *`; they are
   validated and can never legitimately contain U+0000. Free text (bodies,
   subjects, names) takes a pointer and a length. Inputs are validated as
@@ -508,30 +559,139 @@ Entity-level decode failures (D38) are also data on the response (§6.5).
 - **Dates.** Exposed as the RFC 3339 string. Integer conveniences (Unix
   seconds) are added where they cannot lose information.
 
-**Typed streaming decode (D37).** Responses decode straight into typed
-values, with no intermediate JSON tree.
-- **Forward compatibility.** Unknown properties are allowed, as JMAP
-  requires.
+**Typed streaming decode (D37)** *(amended for phase 2, which built
+it)*. Responses decode straight into typed values, with no intermediate
+JSON tree: `parseJson` appears nowhere under `src/`, and no `std/json`
+value is reachable from anything the decoder returns. Requests are still
+built as `std/json` trees; they are small, bounded and ours.
+- **Forward compatibility.** Unknown members are allowed, as JMAP
+  requires, and are never refused for what they hold, whatever their
+  depth, length or content: the structural scanner (below) finds where
+  the value ends and the lexer's stream is advanced past it, using no
+  stack (doc 20 B3).
+- **Accepted grammar.** Lenient in what is received: everything
+  `std/json` accepted, the decoder accepts. The reader passes exactly
+  `allowUnknownFields`, `trailingComma`, `allowComments`,
+  `leadingFraction`, `rawControlChars` and `leadingZeros`, never the
+  library's default flag set, so a version bump cannot change the
+  grammar.
+
+  | Input | Outcome |
+  |---|---|
+  | Trailing commas; `/* */` and `//` comments; `.5`; raw U+0001 to U+001F in a string; leading zeros | accepted |
+  | A UTF-8 byte-order mark before the value | accepted: the door steps over it, and offsets stay in the whole body |
+  | Duplicate member names | the last wins; each repeat is read in turn and the replaced value's charge refunded, so an invalid earlier repeat is refused where `std/json` dropped it unread |
+  | Text after the top-level value; two values | refused (`svkTrailingData`); the library does not check, so the reader does |
+  | `+1`, `NaN`, single quotes, an empty body | refused |
+  | A body that is not JSON at all | `jeProtocol`, as any other malformed response (§6.4) |
+  | Raw invalid UTF-8 in a string; an ill-formed surrogate escape | **refused** (`svkInvalidUtf8`): the two tightenings, ruled by F6 and D15; inside an entity they cost that entity, not the response |
+
+- **Numbers.** The reader reads integers itself from the lexer's token,
+  because the library's typed reads are wrong for exponents: `1e2` reads
+  as the integer 1 (doc 20 Q6). An integer member whose number has a
+  fraction or an exponent is a wrong-kind violation, and one outside the
+  64-bit range is refused. The range checks of `UnsignedInt` and `Int`
+  apply through their smart constructors. No type under `src/` holds a
+  float, so there is no float reader.
+- **Optional members.** An `Opt[T]` member that is absent, `null` or of
+  the wrong JSON kind reads as none, silently: one rule for every
+  optional member, on full records, on the `Partial*` types and on the
+  envelope. A member the wire may omit that the type holds with a
+  default reads as its default by the same rule. The leniency is about
+  the JSON kind only: a value of the right kind that is wrong inside (a
+  string that is not a date, a list with a bad element) is a violation.
 - **Absent versus `null`.** `Opt[T]` cannot tell an absent member from a
   `null` one. Members where RFC 8620 or RFC 8621 give `null` a meaning
-  decode into a dedicated three-state type (absent, `null`, value) with
-  its own reader (doc 19 S7).
-- **Parser limits.** Depth, array size, object size, string length and
-  number digits come from the session's budgets.
-- **Invocations.** An invocation's arguments are captured as a raw slice
-  and decoded once its call id is known, because JMAP puts the id last in
-  `[name, args, callId]`.
+  decode into the existing three-state `FieldEcho[T]` (absent, `null`,
+  value) with its own reader; a wrong kind there reads as absent.
+- **Smart constructors keep their privilege.** A reader reads the wire
+  pieces, then calls the type's existing constructor; a refusal becomes a
+  violation at that path.
+- **Parser limits.** In phase 2 they are one `Limits` value set on the
+  client (§6.6); phase 3 moves them to the session.
+- **Invocations.** The envelope reader decodes `sessionState`,
+  `createdIds`, and each invocation's name and call id. It checks that
+  the arguments start as an object and records their span, `[a, b)` in
+  the body, by the scanner; nothing is copied. The response keeps the
+  body and the spans, private to it, and `get` decodes an invocation's
+  arguments from its slice only when its typed result is asked for.
+  Errors inside a slice report offsets in the whole body.
+- **Raw JSON text.** Where the library keeps a value it does not model
+  (`extras` on the three error types, `asRawData` on capabilities, the
+  results of `addEcho` and `addCapabilityInvocation`), it keeps `RawJson`:
+  the octets of the value's span exactly as the server sent them, copied
+  once, charged first and valid UTF-8. It is delimited by the scanner,
+  not checked to be well-formed JSON, and may hold anything the grammar
+  above accepts. Only the decoder constructs it. No encoder under `src/`
+  parses JSON text, so the encoders of types that now hold raw text left
+  `src/` for test support.
+- **The structural scanner.** A small pure L2 module over
+  `openArray[char]`, with no library underneath and no recursion. It
+  tracks string boundaries, backslashes, comments and a bracket depth,
+  and answers where a value ends, how many elements or members it holds,
+  and how long a string is between its quotes. It does not check
+  escapes, numbers or literals, and does not match bracket kinds: what
+  it delimits is either decoded afterwards by the lexer, which checks
+  everything, or not decoded at all.
 
-**Partial failure (D38).**
-- When one entity in a list fails to decode or validate (invalid UTF-8, a
-  string over budget, an illegal value), the parser skips that value and
-  carries on.
-- The failure is reported on the response as an item-level entry: the
-  entity's id when it could be recovered, plus a diagnostic, alongside
-  `notFound`-style data. Every valid entity is delivered.
-- Structural failures (the envelope, an invocation's shape, a method name
-  that doesn't match its call) still fail the response with
-  `JMAP_E_PROTOCOL`.
+**Partial failure (D38)** *(amended for phase 2)*.
+- **Where.** Entity records only: the `list` of every `/get` and of
+  SearchSnippet/get; the created and updated echoes of `/set`; the
+  created echoes of `/copy` and Email/import; `parsed` of Email/parse. A
+  malformed element of a bare id list (`ids`, `notFound`, the `/changes`
+  lists, `destroyed`) fails the method call, because a hole there would
+  look like a complete answer.
+- **How a bad entity is skipped.** The first read of a method result
+  records each entity's span with the scanner; a list is walked in one
+  pass that also checks the array's own grammar (doc 20 B2). Each entity is then decoded
+  by a fresh reader over its slice, through an internal entry, called only by the doors, that trusts
+  the scanner's span and so does not scan it again; the lexer still
+  reads every octet and every allocation is still charged first. A
+  failure inside the slice is caught at the entity, and the next entity
+  starts clean. Because the scanner does not look inside strings, a
+  lexical fault inside one entity costs that entity alone; the library's
+  skipper would have failed the response (doc 20 Q4).
+- **Which faults.**
+
+  | Fault inside one entity | Outcome |
+  |---|---|
+  | wrong JSON kind for a required member; a missing required member | item failure |
+  | invalid UTF-8; an ill-formed surrogate escape | item failure |
+  | a string, a list or nesting over its limit | item failure |
+  | a value a smart constructor refuses | item failure |
+  | text that is not JSON | item failure |
+  | the body ends inside the entity | the response fails |
+  | the memory budget runs out | the call fails with `jeLimit` |
+
+- **Representation.** Each result type that carries entity records
+  (`GetResponse`, `SetResponse`, `CopyResponse`, `EmailImportResponse`,
+  `EmailParseResponse`, `SearchSnippetGetResponse`) has a `failures`
+  list of `ItemFailure`: where the entity stood (its index, or its map
+  key), its id when it could be recovered, and the violation with its
+  path from the method result. A failed entity appears nowhere else in
+  the result. The id is recovered by a second, lenient read of that
+  entity alone, taking a string `id` member wherever it sits; it is none
+  when the id is itself the fault or the entity cannot be walked.
+  `ItemFailure`, `ItemPositionKind` and `message(ItemFailure)` are
+  public, because a public list whose elements cannot be read would lose
+  the failure.
+- **No silent loss.** The one-shot helpers return the failure lists with
+  their results. Until phase 4 exposes item failures to C, an export
+  whose result holds any fails with `JMAP_E_PROTOCOL` and `jmap_errmsg`
+  names the count and the first failure. `jmap_send` is the one gap: it
+  never reads the implicit Email/set `onSuccess` response, so a failure
+  there is unseen (`docs/TODO/l5-c-abi-deferred-items.md`).
+- **Structural failures** (the envelope, an invocation's shape, a broken
+  session, a broken non-entity part of a method result) still fail with
+  `jeProtocol`, which C sees as `JMAP_E_PROTOCOL`. A limit that ends a
+  call is `jeLimit` (`JMAP_E_LIMIT`). As built there is one exception: a
+  limit met while decoding an `"error"` invocation's arguments is
+  reported as a malformed method error (`jeProtocol`), not `jeLimit`.
+- **Violations.** `SerdeViolation`'s wrong-kind arm names a JSON kind
+  enum of our own, not `std/json`'s, and it has kinds for invalid UTF-8,
+  a syntax fault, trailing data and a limit met inside an entity. A
+  body-part tree nested more than 128 parts deep is still refused, as
+  `svkFieldParserFailed` with a value that names the cap.
 
 ### 6.6 Memory, ownership and fatal paths (D9, D26, D37)
 
@@ -548,21 +708,95 @@ Diagnostics follow D39. Every owned object is released only by its paired
 - **Response side.** Library caps cover response size, nesting depth,
   string length, list length and a **per-exchange memory budget**.
 
-  The memory budget is exact: our decode hooks count every element and
-  string allocation as it is decoded, using the element's `sizeof` and the
-  string's length, and abort with `JMAP_E_LIMIT` before the budget is
-  exceeded. No calibration of Nim internals is needed. Measured in §8,
-  typed decoding uses 2–16× the input size where a `std/json` tree used
-  18–138×.
-- **Stack depth.** Each recursive decoder has a nesting-depth budget.
-  Its depth limit times the decoder's stack frames per level stays below
-  Nim's call-depth limit of 2,000 frames in debug builds, and below the
-  stack the host gives the calling thread in release builds, so hostile
-  nesting is rejected with `JMAP_E_LIMIT` before it reaches either.
-  json-serialization's `nestedDepthLimit` (default 512) already rejects
-  deeper input; phase 2 measures the frames per level of each decoder
-  (doc 19 S1b, S6).
-- Exceeding any budget is `JMAP_E_LIMIT`.
+  *Amended for phase 2, which built the response side.* The caps are one
+  L1 value, `Limits`, built by a smart constructor (`parseLimits`).
+  Every field is a positive count; there is no "unlimited" value, and a
+  caller who wants none passes a large number.
+
+  | Field | Bounds | Default |
+  |---|---|---|
+  | `maxResponseBytes` | the body | 50,000,000 |
+  | `maxDepth` | JSON nesting levels of a typed value | 300; at most 880 (below) |
+  | `maxStringBytes` | one string | `maxResponseBytes` |
+  | `maxListLength` | elements of one array, members of one object | 1,000,000 |
+  | `maxMemoryBytes` | one decode call | 4 × `maxResponseBytes` |
+
+  Inside an entity, a depth, string or list overrun is an item failure
+  (§6.5); elsewhere, and for the size cap and the memory budget, the
+  call fails with `jeLimit` (`JMAP_E_LIMIT`), whose payload names the
+  limit, its configured value, and the path and offset when known. In
+  phase 2 the limits are set when the client is built and copied into
+  each dispatched response; phase 3 moves them to the session and
+  defaults them from its caps, and joins the decode calls of one exchange
+  under one budget. Until then a decode call is a session, a response
+  envelope, one `get` of a method result, or a problem-details body, and
+  the budget bounds one call, not what the application keeps.
+
+  The size cap has two checks until phase 3: the response classifier
+  enforces `maxResponseBytes` for every transport, before it looks at the
+  HTTP status, and the built-in transport keeps its own cap and early
+  check (zero there still means none), reported as
+  `tekResponseTooLarge` and surfaced as `jeLimit`. `initJmapClient`
+  passes the limits' cap to the transport it builds; an application that
+  sets them apart gets the smaller.
+
+  **What the memory budget means.** It is an upper bound on the octets
+  the library requests from the allocator on behalf of one decode call.
+  It excludes the body, the allocator's own overhead, and a fixed
+  allowance of 4,096 octets per call for the stream object and one
+  exception. The original wording here ("exact … no calibration of Nim
+  internals is needed") did not survive measurement: a count by `sizeof`
+  and length was exceeded by the heap 1.8× to 6.9× (doc 20 Q2).
+
+  It holds because the reader charges capacity, not length, and always
+  before the allocation:
+  - **Lists** are counted by the scanner first and allocated once at that
+    size; nothing grows.
+  - **Strings** are measured by the scanner between their quotes (the
+    decoded form is never longer) and allocated once.
+  - **Maps and sets** are our own (below), allocated once from a counted
+    size.
+  - **Item failures, spans and raw text** are charged like anything
+    else; the reader's own path and key buffers are charged as they grow.
+  - **Smart constructors** the reader calls may allocate on their own (a
+    lower-cased copy, a URI template's variable set, the rejected value
+    inside a `ValidationError`); the reader charges a bound for each
+    before the call.
+  - **Refunds.** A replaced duplicate member and a failed entity's
+    half-built value are refunded when freed.
+
+  Two constants of Nim's are restated, the 8-octet capacity word of a
+  seq or string payload and a string's terminator, and a test fails
+  closed if either changes. A counting allocator linked in by `--wrap`
+  checks the bound on real emails and sessions and on the amplifying
+  inputs (lists of zeros, of empty objects, of maps): peak requested
+  never exceeds peak charged plus 4,096, and a decode refused at half its
+  budget never requested more than the budget plus 4,096.
+
+  **Maps and sets of our own.** `WireMap[K, V]` and `WireSet[T]` are L1
+  containers, immutable once built from a counted run of pairs, iterated
+  in wire order, with lookup better than linear and no operation that
+  raises. Every map or set the decoder fills is one (the session's
+  account maps and capability sets, `createdIds`, the `/set`, `/copy` and
+  import result maps, `parsed`, the email maps, and the insides of
+  `KeywordSet`, `MailboxIdSet`, `NonEmptyMailboxIdSet`, the
+  delivery-status map, the submission-parameter maps and a URI template's
+  variable set). `std/tables` allocates 64 slots for a one-entry map, and
+  two such maps per email were 83% of the heap on realistic input (doc 20
+  Q2). Maps the application builds to send stay `std/tables`.
+- **Stack depth** *(amended for phase 2)*. Measured: typed records cost
+  1.5 to 2 Nim frames per JSON nesting level, the library's skipper 2,
+  and the scanner none; the fixed cost is under 25 frames (doc 20 Q5).
+  The rule the limits constructor enforces is that `2 × maxDepth + 25`
+  leave 200 of the 2,000 frames a debug build allows, so `maxDepth` may
+  not exceed 880, and the default of 300 needs about 625. Every recursive
+  reader is held to two frames per level: the filter reader was cut from
+  five frames per operator node to three for its two levels, and a test
+  decodes nesting at 880 in a debug build. `maxDepth` counts JSON levels,
+  not body parts: the existing cap of 128 body parts, about 256 levels,
+  stays as it is. Unknown members are skipped by the scanner and so are
+  not held to `maxDepth` at all (§6.5).
+- Exceeding any budget outside an entity is `JMAP_E_LIMIT`.
 
 **Allocator hooks.**
 - `jmap_global_set_allocator()` installs malloc, realloc and free plus user
@@ -1142,25 +1376,64 @@ renaming to accommodate it (P20, P23).
      `result` (Nim #26094; doc 19 S6).
    - **Validation:** custom decode hooks validate typed values.
    - **Limits:** string-length and array-size limits are enforced.
-   - **Surrogates and NUL:** escaped lone surrogates are rejected; an
-     escaped U+0000 is decoded and preserved.
+   - **Surrogates and NUL** *(corrected for phase 2)*: only a high
+     surrogate not followed by `\u` is rejected. A lone low surrogate
+     (`\udc00`) and a high surrogate followed by a non-surrogate escape
+     (`\ud800\u0041`) are accepted and decoded into ill-formed UTF-8, so
+     our own validator refuses them (§6.5; doc 20 Q6). An escaped U+0000
+     is decoded and preserved.
    - **Raw invalid UTF-8 is accepted,** so we validate it ourselves.
-   - **Unknown fields** are rejected by default, so we enable them. The
-     library's default reader flags also accept non-RFC 8259 input
-     (comments, trailing commas); the decoder passes
-     `{allowUnknownFields}` explicitly, never `defaultJsonReaderFlags`
-     (doc 19 S7).
-   - **Raw-slice capture works** for deferred invocation decoding.
+   - **Reader flags** *(amended for phase 2)*. Unknown fields are rejected
+     by default, so we enable them, and the decoder never passes
+     `defaultJsonReaderFlags`. It passes exactly `allowUnknownFields`,
+     `trailingComma`, `allowComments`, `leadingFraction` and the fork's
+     `rawControlChars` and `leadingZeros`: with them it accepts
+     everything `std/json` accepted (§6.5). No upstream flag set accepts
+     leading zeros, raw control characters in strings or a byte-order
+     mark; the fork adds the first two, and the door steps over the third
+     (doc 20 Q6).
+   - **Raw-slice capture works** for deferred invocation decoding. Only a
+     span of the original octets is byte-exact; the library's
+     `parseAsString` re-serialises, and its lexer's string sink emits
+     invalid JSON for a string holding `\"` (doc 20 Q9).
    - **The compiler battery:** its code fails our `Uninit` warning-as-error,
-     which is why it is forked (D37). The fork-set spike is S7.
-   - **Peak heap growth while decoding:**
+     which is why it is forked (D37). The fork-set spike is S7; doc 20 Q8
+     found ten more sites, none reached by our reader.
+   - **Peak heap growth while decoding** *(corrected for phase 2)*. The
+     first table is the phase 0 probe's. Its typed column cannot have
+     been for a record holding maps: with an email's `mailboxIds` and
+     `keywords` as `std/tables` maps, a typed decode peaks at 9.2× to
+     9.7× the input, and at 2.7× to 3.2× when the maps start small (doc
+     20 Q2). The worst case is not 16× but `sizeof(T)` over the three
+     octets of `{},`, times up to three for growth: 40× was measured for
+     a 64-octet record, and a narrow `properties` list on `Email` would
+     give about 130× (*inferred*). The memory budget, not a ratio, is
+     what bounds a decode (§6.6).
 
-     | Input | `std/json` tree | Typed decode |
+     | Input | `std/json` tree | Typed decode (phase 0 probe) |
      |---|---|---|
      | 4.9 MiB of 100k realistic emails | 85 MiB (17.6×) | 10 MiB (2.2×) |
      | 1 MiB of zeros | 35 MiB (37×) | 3 MiB (4.1×) |
-     | 0.6 MiB of empty objects, the worst case | 79 MiB (138×) | 9 MiB (16×) |
+     | 0.6 MiB of empty objects | 79 MiB (138×) | 9 MiB (16×) |
 
+     The decoder phase 2 built, on 321,513,944 octets of 100,000
+     realistic emails as an Email/get result, release build: the heap
+     grew by about 632 MB (about 2.0×) against about 4,237 MB (about
+     13.2×) for the `std/json` tree and its typed read, and it ran in
+     0.901 of the tree path's time (doc 20 B2).
+   - **Library defects found** (doc 20 Q6, Q8; doc 19 S6), recorded for the
+     owner to report upstream in `docs/TODO/upstream-reports.md`:
+     - its typed number reads are wrong for exponents: `1e2` reads as the
+       integer 1 and the float 1.0, and `1e23` as 1.0;
+     - `decode` never checks for the end of input, so `[1] x` and
+       `[1] [2]` decode as `[1]`;
+     - the surrogate handling above;
+     - the escapes `\'`, `\v` and `\0`, outside RFC 8259, are accepted
+       (harmless; left);
+     - ten `Uninit` sites in reader-level procs;
+     - faststreams computes `NULL + 0` for an input built from an empty
+       string (fixed in the fork), and once more on the output side
+       (left).
    - **Maintenance:** v0.5.0 released October 2026, with commits in November
      2026. Its CI runs ASan and UBSan, it has a fuzzer, and it passes
      JSONTestSuite.
@@ -1238,7 +1511,7 @@ Every phase adds its own tests; the proof phase completes the set.
 | Budget ctests | Lying `Content-Length`, unbounded chunked bodies, deep nesting, giant strings, huge lists and allocation amplification (empty-object floods) all yield `JMAP_E_LIMIT`, with peak heap under the configured memory budget |
 | Partial-failure ctests | One malformed entity in a list yields an item-level failure, with every other entity delivered |
 | ThreadSanitizer ctest | Concurrent reads of one immutable session from several threads |
-| Fuzzing (libFuzzer; Debian clang 19.1.7 with `libclang-rt-19-dev` and `llvm-19`, the latter for `llvm-ar` and `llvm-symbolizer`) | One fuzz target each: session, response envelope, every method result, problem details, EventSource stream, push payload decode and decrypt, URL template expansion. Seeded from `tests/testdata/captured/`. UBSan fails closed (`-fno-sanitize-recover=undefined`). Until the compiler carries the fixes for Nim #26094 and #25919, the gate is crash-only: leak detection is off (`-detect_leaks=0` and `ASAN_OPTIONS=detect_leaks=0`, because the flag alone leaves ASan's exit-time leak check on), with a high RSS limit and short runs. Restoring leak detection on a Nim release that carries both fixes is a tracked item (doc 19 S6) |
+| Fuzzing (libFuzzer; Debian clang 19.1.7 with `libclang-rt-19-dev` and `llvm-19`, the latter for `llvm-ar` and `llvm-symbolizer`) | One fuzz target each: session, response envelope, every method result, problem details, EventSource stream, push payload decode and decrypt, URL template expansion. Seeded from `tests/testdata/captured/`. UBSan fails closed (`-fno-sanitize-recover=undefined`). Phase 2's 25 decode targets (session, envelope, problem details, method error, every method result the library decodes, and the scanner checked against the library's skipper) run with leak detection **on**, and all ran clean: the readers return through `var` parameters and the doors bind before `ok(…)`, so neither Nim #26094 nor #25919 is reached. The first run found undefined behaviour in our own door (`NULL + 0` on an empty body), since fixed. `just fuzz-ci` runs each target for a fixed seed and run count under a 10 s cap, in `just ci` and in CI, and fails a target that stops short of its run count; a planted crash must abort first. A later target that reaches the leaking paths (doc 19 S6) runs crash-only (`-detect_leaks=0` and `ASAN_OPTIONS=detect_leaks=0`, because the flag alone leaves ASan's exit-time leak check on) until the compiler carries both fixes, with restoring it a tracked item. `just fuzz <target> <seconds>` runs one target for as long as asked |
 | Live conformance | Every method and endpoint against Stalwart, James and Cyrus, with deviations recorded rather than hidden. PushSubscription delivery is tested against a `push-receiver` compose service (HTTPS, compose profile `push`) and a James image overlay that trusts the test CA and sets `webpush.prevent.server.side.request.forgery=false`, in the throwaway test container only. The push suite runs locally (`just test-integration` with the profile), not in CI, and is built in a later phase. Stalwart v0.15.5 cannot deliver here (it refuses `http://` push URLs and trusts no private CA), so its delivery is recorded as untestable and its create, `/get`, `expires` and key acceptance are tested instead (doc 19 S5) |
 | Header compile matrix | C99, C11, C17, C23 and C++11, C++17, C++20, under `-pedantic -Werror`, for both products' config headers |
 | ABI gates | The symbol allowlist (shared and static); a libabigail `abidiff` against the previous tag (libabigail added to the devcontainer); H18–H20 against the generated header, plus a compile-only 32-bit H20 run; H21 version agreement |
@@ -1260,7 +1533,7 @@ Each phase:
 |---|---|---|---|
 | 0. Spikes | S1–S8 (§11) | — | A written result for each; this spec amended wherever a spike changes a decision |
 | 1. Runtime and binary hygiene | Lazy init, the renamed entry point, `noSignalHandler`, fatal callback + `abort()`, no stderr, allocator hooks. The build pipeline (`ld -r` and `objcopy` over a Nim static archive, shared library linked from the same object, version script, SONAME), the static archive and the binary gates over both, version 0.2.0 and the H21 version lint, the symbol-allowlist gate and hygiene ctests. `jmap_init` and `jmap_cleanup` are removed from the current ABI | F1, F2, F9; part of F3 and F4 | Hygiene ctests green on the shared library and the archive; allowlist and archive gates in CI |
-| 2. Typed decoding | The `nim-json-serialization` fork set pinned and locked. The decode half of L2 rewritten onto it, with UTF-8 validation, memory accounting, per-entity partial failure and deferred invocation decoding. The existing Nim API is unchanged otherwise | Part of F6 and F7; D37, D38 | The full Nim suite green; budget and partial-failure tests; decode fuzz targets |
+| 2. Typed decoding | The `nim-json-serialization` fork set pinned and locked, `vendor/` gone. The decode half of L2 rewritten onto it, with UTF-8 validation, memory accounting, per-entity partial failure and deferred invocation decoding. *Amended:* the Nim API changes the rulings require (`RawJson` for kept unknown values, `WireMap` and `WireSet` for decoded maps and sets, item-failure lists on the result types, `Limits` on the client, the public `fromJson` and `ParseProc` gone); `jeLimit` and `JMAP_E_LIMIT = 9` in the current C enum, brought forward from phase 3; a body that is not JSON is `jeProtocol`; the short decode fuzz run in `just ci` and CI. The old L5 fails a call whose result holds item failures | Part of F6 and F7; D37, D38 | The full Nim suite green; budget and partial-failure tests; decode fuzz targets |
 | 3. Core and driver | The sans-I/O core (immutable session, request, exchange, response, composite exchanges), errors and statuses, `jmap_str_t`, budgets, auth and cleartext policy. The libcurl driver with deadlines, cancellation, typed configuration and trace events. `std/httpclient`, `Transport` and `JmapClient` retired, and the Nim API and tests ported. The old L5 and its ctests retire at the start of this phase; H18–H20 are suspended, as a tracked item, until phase 4. The whole-library audits for `exit`, stderr, environment reads and `dlopen`, which phase 1 does not have, are written here | F3, F4, F5, F7, F8, F11 (Nim side) | The Nim suite and live integration green on the new core; core fuzz targets; the whole-library audits for `exit`, stderr, environment reads and `dlopen` return an empty result |
 | 4. Generator and C surface | Spec tables, the generator, and generated exports and header for everything in phase 3 plus the full existing RFC 8621 method surface. Both products (phase 1 builds the existing single library and its archive) and their static archives, and a fully static executable (`gcc -static`) linking either. H18–H20 restored on the generated header. New ctests and the header compile matrix | F5, F6, F10 (minus Blob and Push), F11, F12, F13, F14 | C suite green under the sanitizers; gates green; static-archive gate green; the fully static executable links and runs |
 | 5. Blob and Push | Upload, download and Blob/copy. Email/import and Email/parse end to end. Attachments both ways. The EventSource parser and the driver's listen. PushSubscription with RFC 8291 through the crypto interface and the BearSSL default. Autodiscovery. Nim and C | The rest of F10; G2 | RFC 8291 vectors pass; live conformance for the new methods |
@@ -1307,10 +1580,11 @@ These are recorded as dated amendments in the documents named, following doc
   - the dependency list is as in §5, with the fork-pin policy (D34, D37):
     `nim-results` becomes a locked fork and `vendor/` is dropped, so
     "Dependencies" changes when phase 2 carries that out
-  - proposed: the func-only rule for L1–L3 gains the L2 decode-hook
-    exception of §5 (hooks are `proc` under `{.push raises: [].}` in
-    dedicated hook modules, reached only through a pure wrapper).
-    CLAUDE.md is not changed in phase 0
+  - the func-only rule for L1–L3 gains the reader-module exception of
+    §5 (readers are `proc` under `{.push raises: [].}` in `read_*.nim`
+    modules, reached only through the three pure doors, held by H23).
+    Not changed in phase 0; carried out in phase 2, with the serde
+    conventions, `JMAP_E_LIMIT` and the new recipes
   - the C ABI section is rewritten for two products and the static archive
   - the snapshot-lock table gains the allowlist and H21
 - **`docs/TODO/l5-c-abi-deferred-items.md`.** Mark the items this design
@@ -1323,10 +1597,10 @@ These are recorded as dated amendments in the documents named, following doc
 |---|---|---|---|
 | F1 | `--nimMainPrefix` + version script + lazy init; a localised static archive | ctests loading beside a second Nim library, shared and static (both forms from phase 1) | 1, 4 |
 | F2 | `-d:noSignalHandler`; `CURLOPT_NOSIGNAL` | ctest comparing signal dispositions | 1, 3 |
-| F3 | Budgets with an exact memory ceiling; fatal callback + `abort()`; no stderr; no `dlopen` | Budget and fatal-path ctests | 1, 2, 3 |
+| F3 | Budgets with a memory ceiling on requested octets (§6.6); fatal callback + `abort()`; no stderr; no `dlopen` | Budget and fatal-path ctests | 1, 2, 3 |
 | F4 | Version script, SONAMEs, allowlist gate, libcurl as `DT_NEEDED` in the driver product only, pkg-config and CMake | Allowlist gate; `readelf` check | 1, 3, 4, 7 |
 | F5 | Fine-grained statuses; object diagnostics with HTTP status and Retry-After | ctests per status | 3, 4 |
-| F6 | `jmap_str_t`; UTF-8 validation in the decode hooks | NUL and invalid-UTF-8 ctests; fuzzing | 2, 4 |
+| F6 | `jmap_str_t`; strict UTF-8 validation of every string the readers keep | NUL and invalid-UTF-8 ctests; fuzzing | 2, 4 |
 | F7 | Sans-I/O + driver deadlines, cancellation and typed TLS/proxy config; streamed size and memory budgets | Driver tests; budget ctests | 2, 3 |
 | F8 | Bearer and custom auth; credential rotation by session derivation; cleartext refusal | ctests; live tests | 3, 4 |
 | F9 | Lazy init; doc 17 corrected | Race ctest | 1, 8 |
@@ -1343,7 +1617,13 @@ These are settled within the constraints above, in the phase plans:
 
 - exact function and type names, under §7.1
 - the final status list and its numbering (§6.4)
-- default budget values
+- default budget values: *settled for phase 2* (§6.6). Phase 3 defaults
+  them from the session's caps. Under the phase 2 defaults the session
+  decode costs 15 to 19 times its size in charged memory, against a
+  budget of 4 × `maxResponseBytes`: a caller who lowers
+  `maxResponseBytes` below about four or five times the session's size
+  without raising `maxMemoryBytes` has the session refused with `jeLimit`
+  (§15)
 - the type-level encoding of exchange states in Nim
 - per-session versus global crypto override (preferring per-session)
 - the generator's input format
@@ -1351,7 +1631,9 @@ These are settled within the constraints above, in the phase plans:
 - the reference daemon's storage format
 - whether request encoding moves from `std/json` to the forked library's
   writer
-- the representation of item-level decode failures (§6.5), within D38
+- the representation of item-level decode failures (§6.5), within D38:
+  *settled in phase 2*, a `failures` list of `ItemFailure` on each result
+  type that carries entity records; phase 4 decides how C reads it
 
 ## 15. Risks accepted
 
@@ -1361,8 +1643,11 @@ These are settled within the constraints above, in the phase plans:
 - **Forks.** `nim-json-serialization` and `nim-serialization` (confirmed,
   doc 19 S7), `nim-faststreams` (created in phase 2, for the UBSan fix of
   §9) and `nim-results` (§5) are carried as forks until the owner
-  upstreams the fixes. Each fork pin is a single commit, and the patches
-  are kept minimal and upstreamable. Upstream's own in-tree suppressions
+  upstreams the fixes (`docs/TODO/upstream-reports.md`). *Amended for
+  phase 2:* a fork's `jmap-client/battery` branch may carry more than one
+  commit, one per separately upstreamable change, and the pin names the
+  branch head (json-serialization carries two). The patches are kept
+  minimal and upstreamable. Upstream's own in-tree suppressions
   (`{.noSideEffect.}:` blocks, `warning[…]: off` pushes) are left in the
   forks, which patch only what the battery trips; so suppressions exist
   in the dependency closure, out of the battery's reach.
@@ -1376,7 +1661,22 @@ These are settled within the constraints above, in the phase plans:
   call depth of 2,000 still writes to stderr and calls `exit(1)` there
   (§2.3, §6.6).
 - **Fuzzing without leak detection.** Until the compiler carries the
-  fixes for Nim #26094 and #25919, the fuzz gate cannot see leaks (§9).
+  fixes for Nim #26094 and #25919, a fuzz target that reaches the leaking
+  paths cannot see leaks (§9). *Amended for phase 2:* the decode targets
+  do not reach them and run with leak detection on.
+- **Session memory under a lowered size cap** *(phase 2)*. The session
+  decode charges 15 to 19 times its size (a 1,313-octet session charges
+  20,071 octets), mostly for its account and capability maps, charged by
+  capacity. The derived budget of 4 × `maxResponseBytes` therefore
+  refuses a session with `jeLimit` once `maxResponseBytes` is set below
+  about four or five times the session's size. The defaults are far from
+  it. Accepted as a known consequence for callers who lower the cap:
+  they raise `maxMemoryBytes` with it. Phase 3 derives budgets from the
+  session's own caps.
+- **`jmap_send` and item failures** *(phase 2)*. `jmap_send` never reads
+  the implicit Email/set `onSuccess` response, so an item failure there
+  is unseen; tracked for phase 4 in
+  `docs/TODO/l5-c-abi-deferred-items.md`.
 - **Warnings off in compiled-in C.** jmap's own C and BearSSL's C build
   with `-w` (§5).
 - **`_t` suffix.** POSIX reserves it. Accepted for collision-free naming

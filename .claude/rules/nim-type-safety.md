@@ -230,7 +230,7 @@ type
     errorType*: MethodErrorType
     rawType*: string               # always populated, lossless round-trip
     description*: Opt[string]
-    extras*: Opt[JsonNode]         # preserves non-standard server fields
+    extras*: Opt[RawJson]          # non-standard server fields, as sent
 ```
 
 When a few variants carry extra fields, use `case` with `else: discard`:
@@ -239,7 +239,7 @@ When a few variants carry extra fields, use `case` with `else: discard`:
 type SetError* = object
   rawType*: string
   description*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
   case errorType*: SetErrorType
   of setInvalidProperties: properties*: seq[string]
   of setAlreadyExists: existingId*: Id

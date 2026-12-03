@@ -136,6 +136,10 @@ C has no `Result` types. Error handling projects to C as:
 - **Method and set errors**: data on the response below L5. The
   exported one-shots fail fast, so they reach C on the rail as
   `jsMethod` / `jsSet`
+- **Item failures** (`ItemFailure`, an entity record that did not
+  decode): data on the result below L5. C has no way to read them yet,
+  so an export whose result holds any fails with `jsProtocol` through
+  one helper, `refuseItemFailures`, and writes no out parameter
 
 Three error-reporting shapes are common in C ABIs: an integer status code
 returned from every call; a thread-local last error fetched by a separate
@@ -166,6 +170,7 @@ type JmapStatus {.size: sizeof(cint).} = enum
   jsProtocol = 6 ## malformed or non-conforming server response
   jsMethod = 7 ## method-level error on the one-shot path
   jsSet = 8 ## /set error on the one-shot path
+  jsLimit = 9 ## a configured limit was exceeded (jeLimit)
 ```
 
 Enums cannot carry `{.exportc.}` (see [nim-ffi-reference.md](nim-ffi-reference.md)),
@@ -190,6 +195,7 @@ func statusOf(kind: JmapErrorKind): JmapStatus =
   of jeProtocol: jsProtocol
   of jeMethod: jsMethod
   of jeSet: jsSet
+  of jeLimit: jsLimit
 ```
 
 ### The Handle's Error Slot
@@ -327,6 +333,7 @@ func statusText(s: JmapStatus): cstring =
   of jsProtocol: cstring"malformed server response"
   of jsMethod: cstring"method-level error"
   of jsSet: cstring"set-level error"
+  of jsLimit: cstring"limit exceeded"
 
 proc jmapStrerror(code: cint): cstring
     {.exportc: "jmap_strerror", dynlib, cdecl, raises: [].} =

@@ -1,5 +1,14 @@
 # RFC 8621 JMAP Mail — Design H1: Type-Lift Completion
 
+> **Currency banner — 2026-12-03.** Phase 2 of the C ABI uplift (typed
+> decoding) replaced the `std/tables` maps and `std/sets` sets the decoder
+> fills with the library's own `WireMap` and `WireSet` (for example
+> `emailQuerySortOptions` is a `WireSet[string]`), renamed `toHashSet`,
+> `toTable` and `toOrderedTable` accessors to `toWireSet` and `toWireMap`,
+> and turned every `fromJson` into a `readValue` reader. See
+> [doc 18 §6.6](18-C-ABI-Uplift-Design.md#66-memory-ownership-and-fatal-paths-d9-d26-d37);
+> read `src/` where this document names a container.
+
 H1 closes the RFC 8621 type-lift surface. Every RFC 8621 invariant is
 either encoded in the type system or carried by a smart constructor
 whose failure lives on the `Result` error rail.

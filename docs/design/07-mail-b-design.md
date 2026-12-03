@@ -1,5 +1,15 @@
 # RFC 8621 JMAP Mail — Design B: Keyword, Mailbox
 
+> **Currency banner — 2026-12-03.** Phase 2 of the C ABI uplift (typed
+> decoding) changed the containers described below. `KeywordSet`,
+> `MailboxIdSet` and `NonEmptyMailboxIdSet` are sealed objects over the
+> library's own `WireSet` (wire order, sized once from a counted run), no
+> longer `distinct HashSet`, and their `toHashSet` accessors are now
+> `toWireSet`. Their `fromJson` decoders became `readValue` readers in
+> `read_keyword.nim` and `read_mailbox.nim`. See
+> [doc 18 §6.6](18-C-ABI-Uplift-Design.md#66-memory-ownership-and-fatal-paths-d9-d26-d37);
+> read `src/` for these types.
+
 This document is the detailed specification for the `Keyword` shared
 sub-type, the `Mailbox` entity, and their supporting types. It covers all
 layers (L1 types, L2 serde, L3 entity registration and builder

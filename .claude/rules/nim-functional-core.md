@@ -12,6 +12,11 @@ Applies to **L1 (types), L2 (serde), L3 (protocol)** modules under
 (C ABI) are NOT governed by this rule — those layers legitimately mutate,
 raise, and perform IO; see `nim-ffi-boundary.md`.
 Test files are also NOT governed by this rule.
+Nor are the typed decoder's reader modules (`read_*.nim`), the one
+exception to L1–L3 purity: they are `proc` under `{.push raises: [].}`,
+reached only through the three pure decode doors (see "Readers" in
+`nim-conventions.md`). The doors, the structural scanner and every pure
+helper a door calls are governed by this rule.
 Module boilerplate and
 the layer pragma split live in `nim-conventions.md`.
 
@@ -33,6 +38,7 @@ effects are not.
 | Table mutation | `[]=`, `del` on local `var` | — | local mutation is not observable |
 | HashSet construction | `initHashSet`, `toHashSet`, `incl` | — | |
 | HashSet algebra | `*` `+` `-` `-+-`, `<` `<=` `==`, `disjoint`, `card` | — | set-theoretic, total |
+| Decoded maps and sets | `WireMap`/`WireSet`: `get(k): Opt[V]`, `contains`, `len`, `pairs`/`keys`/`values`/`items` | `std/tables`, `std/sets` for anything the decoder fills | ours: built once from a counted run, wire order, no operation raises, every allocation size computed by our code so the memory budget can charge it |
 | Seq FP | `mapIt`, `filterIt`, `foldl`, `toSeq`, `concat`, `allIt`, `anyIt`, `&` | nested `It`-templates | templates expand inline — inherit caller's purity |
 | Closure-taking procs | `seq.map(p)` / `seq.filter(p)` with `effectsOf: op` | — | pass a pure callback; the call stays pure |
 | List comprehension | `collect` (std/sugar) | — | expands to `var res = newSeq(); res.add(...); res` — local only |
