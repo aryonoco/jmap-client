@@ -53,7 +53,8 @@ func decodeRange[T](
     let decoded = JmapJson.decode(body.toOpenArray(first, last), Decoded[T], ctx)
     ok(decoded)
   except JmapReadError as e:
-    err(DecodeError(violation: e.violation, offset: e.offset))
+    # Moved, not copied: the violation was charged once, when it was built.
+    err(DecodeError(violation: move(e.violation), offset: e.offset))
   except SerializationError as e:
     err(syntaxError(e.msg, -1))
 

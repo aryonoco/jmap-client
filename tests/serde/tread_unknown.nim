@@ -58,6 +58,13 @@ testCase scalarsAndComments:
   for unknown in ["1e999", "-0.5", "true", "null", "\"a\\\"]}\"", "/* } */ 1"]:
     keepsNeighbours(unknown)
 
+testCase notGrammarChecked:
+  # Spec section 5.7: a skipped value is delimited by the scanner and never
+  # lexed, so text that is not JSON inside it is not refused.
+  for unknown in ["hello", "+1", "NaN", "'a'"]:
+    keepsNeighbours(unknown)
+  doAssert Rec.fromWireText("""{"a":1,"zz":hello,"t":"y"}""").isOk
+
 testCase theKnownStillChecked:
   doAssert Rec.fromWireText("""{"a":7,"zz":[1],"t":"y","s":5}""", tight).get().s.isNone
   doAssert Rec.fromWireText("""{"a":7,"zz":[1}""", tight).isErr

@@ -54,8 +54,12 @@ type
     ## The carrier: ``decode`` returns only the record, so what the reader
     ## counted leaves inside it.
     value*: T
-    charged*: int ## charged and still held when the decode ended
-    peakCharged*: int ## the most that was charged at any one moment
+    charged*: int
+      ## charged for the value and still held when the decode ended; the
+      ## reader's own buffers die with the reader and are not counted
+    peakCharged*: int
+      ## the most that was charged at any one moment, the reader's own
+      ## buffers included
 
   JmapReader* {.ruleOff: "objects".} = object
     ## Sealed Pattern-A object; every field is module-private, because a
@@ -67,6 +71,9 @@ type
     budget: int
     remaining: int
     lowWater: int ## the least ``remaining`` has been; refunds leave it
+    own: int
+      ## Of what is charged, the octets the reader's own buffers hold. They
+      ## outlive any one member, so a repeated member never refunds them.
     baseOffset: int
     path: string
       ## One buffer for the path, appended to on the way in and truncated on
@@ -120,6 +127,7 @@ proc init*(T: type JmapReader, stream: InputStream, ctx: ReadContext): T =
     budget: ctx.budget,
     remaining: ctx.budget,
     lowWater: ctx.budget,
+    own: 0,
     baseOffset: ctx.baseOffset,
     path: "",
     key: "",
@@ -170,9 +178,16 @@ func digitRun(buf: string, start: int, stop: var int): int =
     inc stop
   n
 
-func toJsonPath(buf: string): JsonPath =
-  ## The path buffer as a ``JsonPath``; built only when a violation is.
-  var path = JsonPath(rawValue: @[])
+type Segment = object
+  ## One segment of the path buffer: a member name at ``[first, first +
+  ## size)`` of the buffer, or an element index.
+  kind*: JsonPathElementKind
+  first*: int
+  size*: int
+  index*: int
+
+iterator segments(buf: string): Segment =
+  ## The path buffer's segments, outermost first.
   var i = 0
   while i < buf.len:
     let tag = buf[i]
@@ -181,10 +196,43 @@ func toJsonPath(buf: string): JsonPath =
     i = stop + 1
     if tag == 'k':
       let last = min(buf.len, plusSaturating(i, n))
-      path.rawValue.add JsonPathElement(kind: jpeKey, key: buf[i ..< last])
+      yield Segment(kind: jpeKey, first: i, size: last - i, index: 0)
       i = last
     else:
-      path.rawValue.add JsonPathElement(kind: jpeIndex, idx: n)
+      yield Segment(kind: jpeIndex, first: i, size: 0, index: n)
+
+func segmentCount(buf: string): int =
+  ## How many segments the path holds.
+  result = 0
+  for _ in segments(buf):
+    inc result
+
+func pathOctets(buf: string, count: int): int =
+  ## What a ``JsonPath`` of the first ``count`` segments requests: its
+  ## sequence, allocated once at that size, and a copy of each name.
+  result = seqOctets(count, sizeof(JsonPathElement))
+  var seen = 0
+  for seg in segments(buf):
+    if seen >= count:
+      break
+    if seg.kind == jpeKey:
+      result = plusSaturating(result, stringOctets(seg.size))
+    inc seen
+
+func toJsonPath(buf: string, count: int): JsonPath =
+  ## The first ``count`` segments as a ``JsonPath``; built only when a
+  ## violation is, and allocated as ``pathOctets`` counts.
+  var path = JsonPath(rawValue: newSeqOfCap[JsonPathElement](count))
+  for seg in segments(buf):
+    if path.rawValue.len >= count:
+      break
+    case seg.kind
+    of jpeKey:
+      path.rawValue.add JsonPathElement(
+        kind: jpeKey, key: buf[seg.first ..< seg.first + seg.size]
+      )
+    of jpeIndex:
+      path.rawValue.add JsonPathElement(kind: jpeIndex, idx: seg.index)
   path
 
 func offset(r: JmapReader): int =
@@ -195,14 +243,33 @@ func offset(r: JmapReader): int =
 # Failing
 # ---------------------------------------------------------------------------
 
+proc raiseAt(
+    r: var JmapReader, v: SerdeViolation, count: int
+) {.noreturn, raises: [JmapReadError].} =
+  ## Raises ``v`` with the first ``count`` segments of the path.
+  let e = (ref JmapReadError)(msg: $v.kind, violation: v, offset: r.offset)
+  e.violation.path = toJsonPath(r.path, count)
+  raise e
+
 proc failWith*(
     r: var JmapReader, v: SerdeViolation
 ) {.noreturn, raises: [JmapReadError].} =
   ## Raises ``v`` at the current path and offset; ``v``'s own path is
-  ## overwritten.
-  let e = (ref JmapReadError)(msg: $v.kind, violation: v, offset: r.offset)
-  e.violation.path = toJsonPath(r.path)
-  raise e
+  ## overwritten. The rendered path is memory like any other: when what is
+  ## left of the budget cannot hold it, the failure is the memory limit
+  ## instead, at the longest outer part of the path that fits.
+  let total = segmentCount(r.path)
+  if pathOctets(r.path, total) <= r.remaining:
+    r.raiseAt(v, total)
+  var fits = total
+  while fits > 0 and pathOctets(r.path, fits) > r.remaining:
+    dec fits
+  r.raiseAt(
+    SerdeViolation(
+      kind: svkLimit, limit: lkMemoryBytes, configured: r.limits.maxMemoryBytes
+    ),
+    fits,
+  )
 
 proc failLimit(r: var JmapReader, k: LimitKind) {.noreturn, raises: [JmapReadError].} =
   ## A configured limit was met.
@@ -263,8 +330,9 @@ proc refund*(r: var JmapReader, octets: int) =
   r.remaining = min(r.budget, plusSaturating(r.remaining, max(octets, 0)))
 
 func charged(r: JmapReader): int =
-  ## Charged and still held.
-  r.budget - r.remaining
+  ## Charged for values and still held: everything but the reader's own
+  ## buffers.
+  r.budget - r.remaining - r.own
 
 template reserveIn(r: var JmapReader, buf: untyped, extra: int) =
   ## Makes room in one of the reader's own buffers for ``extra`` more
@@ -274,10 +342,12 @@ template reserveIn(r: var JmapReader, buf: untyped, extra: int) =
   if need > cap:
     let grownCap = max(need, plusSaturating(cap, cap))
     r.charge(stringOctets(grownCap))
+    r.own += stringOctets(grownCap)
     var grown = newStringOfCap(grownCap)
     grown.add buf
     buf = move(grown)
     r.refund(stringOctets(cap))
+    r.own -= stringOctets(cap)
 
 # ---------------------------------------------------------------------------
 # The path, pushed and popped
@@ -346,10 +416,8 @@ proc spanAhead(r: var JmapReader): Span {.raises: [JmapReadError].} =
 
 func isIntegerToken(s: openArray[char], token: Span): bool =
   ## A number token without fraction or exponent.
-  for i, c in s:
-    if i >= token.b:
-      break
-    if c in {'.', 'e', 'E'}:
+  for i in max(token.a, 0) ..< min(token.b, s.len):
+    if s[i] in {'.', 'e', 'E'}:
       return false
   true
 

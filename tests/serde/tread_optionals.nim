@@ -81,6 +81,12 @@ testCase rightKindWrongInside:
   failsAt[int64]("""{"l":""" & repeat('9', 30) & "}", "/l")
   failsAt[string]("{\"l\":\"\xFF\"}", "/l")
 
+testCase wrongKindNotGrammarChecked:
+  # Spec section 5.7: a wrong-kind optional is skipped by the scanner, not
+  # lexed, so `+1` (which no integer read accepts) reads as none here.
+  doAssert Holder[string].fromWireText("""{"l":+1}""").get().l.isNone
+  doAssert Holder[int64].fromWireText("""{"l":+1}""").isErr
+
 testCase mapAndSetValues:
   let m =
     Holder[WireMap[string, string]].fromWireText("""{"l":{"a":"1","b":"2","a":"3"}}""")
