@@ -33,6 +33,10 @@ _Static_assert(JMAP_CLIENT_VERSION_PATCH == 0, "version macro");
   "." JMAP_STRINGIFY(JMAP_CLIENT_VERSION_MINOR) "." JMAP_STRINGIFY(            \
       JMAP_CLIENT_VERSION_PATCH)
 
+/* Read by the hooks run: this test calls only functions that never
+ * start the library, so it must not make a single allocation. */
+const int canned_never_starts = 1;
+
 int main(void) {
   for (int c = 0; c <= 8; c++) {
     const char *m = jmap_strerror((jmap_status)c);

@@ -277,9 +277,8 @@ test-c-hygiene flavour="debug": (_build-lib flavour)
 # not return, and hold nothing once every handle is freed and the
 # library cleaned up. The two mains are compiled apart, because a
 # -Dmain=canned_main on one compile of both would rename both. Every
-# test runs, so one failure does not hide the rest. t01_version is not
-# run: it calls only jmap_version() and jmap_strerror(), which never
-# start the library, so it has no allocation for the hooks to see.
+# test runs, so one failure does not hide the rest. A test that defines
+# canned_never_starts is held to zero allocations instead of some.
 test-c-hooks flavour="debug": (_build-lib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
@@ -293,9 +292,6 @@ test-c-hooks flavour="debug": (_build-lib flavour)
     failed=()
     for f in ctests/t*.c; do
         name=$(basename "$f" .c)
-        if [ "$name" = t01_version ]; then
-            continue
-        fi
         gcc -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
             -fsanitize=address,undefined -Dmain=canned_main \
             -Iinclude -c "$f" -o "$out/$name.o"
