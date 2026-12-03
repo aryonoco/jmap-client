@@ -532,10 +532,16 @@ func unlisted(
   if not budget.take(wireSetOctets(Id, listed.len) - seqOctets(listed.len, sizeof(Id))):
     return err(memoryError(limits, at, -1))
   let found = wireSetFromOwned(move(listed))
+  # The kept list is allocated while ``ids`` still holds its own, so it is
+  # charged first; the ids' list is given back once the strings have moved
+  # out, as it dies with this call.
+  if not budget.take(seqOctets(ids.len, sizeof(Id))):
+    return err(memoryError(limits, at, -1))
   var kept: seq[Id] = newSeqOfCap[Id](ids.len)
   for id in ids.mitems:
     if id notin found:
       kept.add move(id)
+  budget.giveBack(seqOctets(ids.len, sizeof(Id)))
   ok(kept)
 
 # =============================================================================

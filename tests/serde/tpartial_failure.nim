@@ -369,12 +369,16 @@ testCase theListItselfMalformedFailsTheCall:
   doAssert r.error().violation.kind == svkSyntax, $r.error().violation.kind
 
 testCase theListOverItsLengthFailsTheCall:
+  # Five records under a limit of four: the result's own four members fit,
+  # and the records are empty, so only the list itself can be refused.
   let r = GetResponse[Mailbox].fromWireText(
-    getBody(mailbox("mb2")), limitsWith(maxListLength = 2)
+    """{"accountId":"a","state":"s","list":[{},{},{},{},{}],"notFound":[]}""",
+    limitsWith(maxListLength = 4),
   )
   doAssert r.isErr
   doAssert r.error().violation.kind == svkLimit
   doAssert r.error().violation.limit == lkListLength
+  doAssert $r.error().violation.path == "/list", $r.error().violation.path
 
 testCase theListOfSpansIsCharged:
   # The record positions are collected in one pass, so their list grows as

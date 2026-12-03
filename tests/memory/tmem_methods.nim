@@ -49,3 +49,36 @@ testCase emailGetSweep:
       doAssert isMemoryLimit(r.error()), $r.error().violation.kind
       inc refused
   doAssert passed > 0 and refused > 0, $passed & " passed, " & $refused & " refused"
+
+testCase largeNotFoundSweep:
+  # The reconciled ``notFound`` is a second list beside the one the first
+  # read holds, so it too is charged before it is allocated.
+  const ids = 50_000
+  var missing = ""
+  for i in 0 ..< ids:
+    if i > 0:
+      missing.add ','
+    missing.add "\"n" & $i & "\""
+  let body =
+    "{\"accountId\":\"a\",\"state\":\"s\",\"list\":" & realisticEmailsJson(2) &
+    ",\"notFound\":[" & missing & "]}"
+  let whole = Span(a: 0, b: body.len)
+  var passed = 0
+  var refused = 0
+  for step in 0 .. 40:
+    let budget = body.len + step * (body.len div 8)
+    let limits = withMemory(defaultLimits(), budget)
+    shimMark()
+    let base = shimLive()
+    let r = decodeMethod(GetResponse[Email], body, whole, limits)
+    let requested = shimPeak() - base
+    echo "ROW notFound budget=" & $budget & " requested=" & $requested & " ok=" & $r.isOk
+    doAssert requested <= budget + allowanceOctets,
+      "budget " & $budget & " requested " & $requested
+    if r.isOk:
+      doAssert r.get().notFound.len == ids
+      inc passed
+    else:
+      doAssert isMemoryLimit(r.error()), $r.error().violation.kind
+      inc refused
+  doAssert passed > 0 and refused > 0, $passed & " passed, " & $refused & " refused"
