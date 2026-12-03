@@ -37,6 +37,18 @@ testCase emptyAndBlankBodies:
     let r = seq[string].fromWireText(body)
     doAssert r.isErr and r.error().violation.kind == svkSyntax, body.escape
 
+testCase bodyWithNoOctetsIsRefusedBeforeTheRead:
+  # The reader never sees an empty range: viewing an empty string offsets
+  # its nil data pointer, which UBSan stops on in the fuzz build.
+  for (body, offset) in [("", 0), ("\xEF\xBB\xBF", 3)]:
+    let e = decodeBody[seq[string]](body, defaultLimits()).error()
+    case e.violation.kind
+    of svkSyntax:
+      doAssert e.violation.syntaxDetail == "no value", e.violation.syntaxDetail
+    else:
+      doAssert false, $e.violation.kind
+    doAssert e.offset == offset, $e.offset
+
 testCase bomIsStripped:
   doAssert seq[string].fromWireText("\xEF\xBB\xBF[\"a\"]").get() == @["a"]
 

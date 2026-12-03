@@ -60,6 +60,11 @@ func decodeRange[T](
 ): Result[Decoded[T], DecodeError] =
   ## ``body[first .. last]``, with offsets reported in the whole of ``body``.
   ## The caller has checked the range.
+  if last < first:
+    # Refused before the view is taken: the view of an empty string starts
+    # at its nil data pointer, and the offset added to it is then undefined
+    # behaviour in C, even when it is zero.
+    return err(syntaxError("no value", first))
   let ctx = ReadContext(limits: limits, budget: budget, baseOffset: first, slice: slice)
   try:
     # Bound before `ok`: Nim 2.2.14 leaks a raising call's in-place result.

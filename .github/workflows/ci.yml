@@ -239,3 +239,16 @@ jobs:
 
       - name: Run tests
         run: just test
+
+      # The fuzz build's toolchain: clang-19 compiles the Nim objects with
+      # libFuzzer's coverage counters, libclang-rt-19-dev carries libFuzzer
+      # and the sanitiser runtimes, and llvm-19 provides llvm-ar (which
+      # Nim's clang profile calls by that bare name) and llvm-symbolizer.
+      # The devcontainer installs the same three packages.
+      - name: Install clang 19 (fuzzing)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev llvm-19
+
+      - name: Run fuzz targets (fixed seed and run count, 10 s cap each)
+        run: just fuzz-ci

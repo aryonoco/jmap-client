@@ -30,6 +30,7 @@ tests/unit/tclient.nim
 tests/serde/mail/tserde_email.nim
 tests/serde/tserde_adversarial.nim
 tests/stress/tbulk_decode.nim
+tests/memory/tmem_no_leak.nim
 
 # -- Live integration tests: require 'just stalwart-up' --
 tests/integration/live/tsession_discovery_live.nim

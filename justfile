@@ -504,6 +504,119 @@ test-file file:
     @echo "Running test: {{ file }}"
     testament pat {{ file }}
 
+# =============================================================================
+# FUZZING
+# =============================================================================
+
+# Build every libFuzzer target of fuzz/targets.nim into tmp/fuzz/bin/
+# (clang-19, libclang-rt-19-dev and llvm-19 from apt).
+fuzz-build:
+    scripts/build_fuzz.sh
+
+# The short fuzz run of `ci`. The planted control runs first and must
+# crash, with libFuzzer's deadly-signal report and an abort frame: a build
+# that lost its coverage counters or its fatal hooks would otherwise pass
+# every target without finding anything. Then each decode target replays
+# the captured fixtures and fuzzes from a fixed seed for a fixed run
+# count, the whole process killed at 10 s. Each corpus is rebuilt from the
+# seeds every time, so two runs fuzz the same inputs. Leak detection is
+# on: every target ran clean with it on Nim 2.2.14, because the readers
+# return through var parameters and the doors bind before ok().
+# A target whose seeds and runs do not fit well inside 8 s on a CI runner
+# gets a lower count here; the 10 s cap is never raised. The counts below
+# 20,000 each finish in about 3 s on one devcontainer core: a target that
+# runs out of time stops at 8 s and passes, but its run count is then no
+# longer fixed, and it sits close to the kill.
+fuzz-ci: fuzz-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s inherit_errexit
+    declare -A runs=(
+        [fuzz_session]=12000 [fuzz_envelope]=20000 [fuzz_problem]=20000
+        [fuzz_method_error]=20000
+        [fuzz_get_email]=5000 [fuzz_get_partial_email]=5000
+        [fuzz_get_mailbox]=3000 [fuzz_get_thread]=5000 [fuzz_get_identity]=6000
+        [fuzz_get_submission]=5000 [fuzz_get_vacation]=6000
+        [fuzz_set_email]=12000 [fuzz_set_mailbox]=12000 [fuzz_set_identity]=12000
+        [fuzz_set_submission]=12000 [fuzz_set_vacation]=12000
+        [fuzz_copy_email]=12000 [fuzz_import_email]=12000
+        [fuzz_parse_email]=12000 [fuzz_snippets]=5000
+        [fuzz_changes]=12000 [fuzz_mailbox_changes]=12000 [fuzz_query]=5000
+        [fuzz_query_changes]=12000 [fuzz_scanner]=20000
+    )
+    fuzz=tmp/fuzz
+    mkdir -p "$fuzz/logs"
+    # The table and the library must name the same targets: a target added
+    # to fuzz/targets.nim and not here would never run.
+    built=$(scripts/build_fuzz.sh --list | grep -vx fuzz_planted)
+    listed=$(printf '%s\n' "${!runs[@]}" | sort)
+    if [ "$built" != "$listed" ]; then
+        diff <(echo "$listed") <(echo "$built") >&2 || true
+        echo "fuzz-ci: the run table (<) and the built targets (>) differ" >&2
+        exit 1
+    fi
+    log="$fuzz/logs/fuzz_planted.txt"
+    status=0
+    timeout --signal=KILL 10 "$fuzz/bin/fuzz_planted" -seed=1 -max_total_time=8 \
+        -artifact_prefix="$fuzz/" >"$log" 2>&1 || status=$?
+    if [ "$status" -eq 0 ] || [ "$status" -eq 137 ] ||
+        ! grep -q 'ERROR: libFuzzer: deadly signal' "$log" ||
+        ! grep -qE '#[0-9]+ .* in abort ' "$log"; then
+        tail -n 30 "$log" >&2
+        echo "fuzz-ci: the planted control did not crash through abort() (exit $status)" >&2
+        exit 1
+    fi
+    echo "fuzz_planted: crashed as planted (exit $status)"
+    failed=()
+    for name in $listed; do
+        bin="$fuzz/bin/$name"
+        corpus="$fuzz/corpus/$name"
+        log="$fuzz/logs/$name.txt"
+        if [ ! -x "$bin" ]; then
+            echo "$name: no binary at $bin" >&2
+            failed+=("$name")
+            continue
+        fi
+        rm -rf "$corpus"
+        mkdir -p "$corpus"
+        cp tests/testdata/captured/*.json "$corpus/"
+        status=0
+        timeout --signal=KILL 10 "$bin" "$corpus" -seed=1 -runs="${runs[$name]}" \
+            -max_total_time=8 -rss_limit_mb=4096 -detect_leaks=1 \
+            -artifact_prefix="$fuzz/" >"$log" 2>&1 || status=$?
+        case "$status" in
+        0) echo "$name: $(grep -E '^Done ' "$log" || echo 'no Done line')" ;;
+        137)
+            echo "$name: killed at 10 s" >&2
+            failed+=("$name")
+            ;;
+        *)
+            tail -n 40 "$log" >&2
+            echo "$name: exit $status (log: $log)" >&2
+            failed+=("$name")
+            ;;
+        esac
+    done
+    if [ "${#failed[@]}" -gt 0 ]; then
+        echo "fuzz-ci: failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "fuzz-ci passed: $(echo "$listed" | wc -l) targets"
+
+# Fuzz one target for as long as asked, from a corpus kept between runs in
+# tmp/fuzz/campaign/<name>/ (fuzz-ci rebuilds its own every time):
+# `just fuzz get_email 600`.
+fuzz name seconds: fuzz-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="tmp/fuzz/bin/fuzz_{{ name }}"
+    test -x "$bin" || { echo "no fuzz target {{ name }}: $(scripts/build_fuzz.sh --list | sed 's/^fuzz_//' | tr '\n' ' ')" >&2; exit 1; }
+    corpus="tmp/fuzz/campaign/{{ name }}"
+    mkdir -p "$corpus"
+    cp -n tests/testdata/captured/*.json "$corpus/"
+    "$bin" "$corpus" -max_total_time={{ seconds }} -rss_limit_mb=4096 -detect_leaks=1 \
+        -artifact_prefix=tmp/fuzz/
+
 # Run unit tests only
 test-unit:
     @echo "Running unit tests..."
@@ -702,24 +815,24 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c fuzz/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
     @echo "Formatting source files..."
-    nph src/ tests/ ctests/
+    nph src/ tests/ ctests/ fuzz/
     @echo "Formatting complete"
 
 # Check formatting without modifying (CI-friendly)
 fmt-check: fmt-c-check
     @echo "Checking formatting..."
-    nph --check src/ tests/ ctests/
+    nph --check src/ tests/ ctests/ fuzz/
     @echo "Formatting check passed"
 
 # Show diff of formatting changes
 fmt-diff:
     @echo "Showing formatting diff..."
-    nph --diff src/ tests/ ctests/
+    nph --diff src/ tests/ ctests/ fuzz/
 
 # Format C sources against the stock LLVM style in .clang-format
 fmt-c:
@@ -1123,7 +1236,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test fuzz-ci
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"
