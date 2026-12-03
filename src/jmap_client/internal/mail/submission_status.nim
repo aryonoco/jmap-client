@@ -527,7 +527,7 @@ type DeliveryStatusMap* {.ruleOff: "objects".} = object
   ## local-part casing are distinct keys, matching the RFC 5321 §2.4
   ## "local-part case is server-defined" semantics. Consumption is via
   ## the named domain operations (``countDelivered``, ``anyFailed``)
-  ## and the ``toTable`` value-projection accessor.
+  ## and the ``toWireMap`` value-projection accessor.
   rawValue: WireMap[RFC5321Mailbox, DeliveryStatus]
 
 func initDeliveryStatusMap*(
@@ -539,7 +539,7 @@ func initDeliveryStatusMap*(
   ## ``PartialEmailSubmission``.
   DeliveryStatusMap(rawValue: toWireMap(toSeq(t.pairs)))
 
-func toTable*(
+func toWireMap*(
     m: DeliveryStatusMap
 ): WireMap[RFC5321Mailbox, DeliveryStatus] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying map.

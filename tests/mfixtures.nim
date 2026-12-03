@@ -988,13 +988,13 @@ proc optMailboxIdSetEq(a, b: Opt[MailboxIdSet]): bool =
   ## Sealed ``MailboxIdSet`` excludes ``==`` (from ``defineSealedWireSetOps``);
   ## project to ``WireSet[Id]`` for comparison when both sides are some.
   if a.isSome and b.isSome:
-    return a.unsafeGet.toHashSet == b.unsafeGet.toHashSet
+    return a.unsafeGet.toWireSet == b.unsafeGet.toWireSet
   return a.isSome == b.isSome
 
 proc optKeywordSetEq(a, b: Opt[KeywordSet]): bool =
   ## Same shape as ``optMailboxIdSetEq`` for ``KeywordSet``.
   if a.isSome and b.isSome:
-    return a.unsafeGet.toHashSet == b.unsafeGet.toHashSet
+    return a.unsafeGet.toWireSet == b.unsafeGet.toWireSet
   return a.isSome == b.isSome
 
 proc optHeaderTableEq(a, b: Opt[WireMap[HeaderPropertyKey, HeaderValue]]): bool =
@@ -1577,9 +1577,9 @@ proc blueprintHeaderMultiValueEq*(a, b: BlueprintHeaderMultiValue): bool =
 # K-8 ------------------------------------------------------------------------
 proc nonEmptyMailboxIdSetEq*(a, b: NonEmptyMailboxIdSet): bool =
   ## Compares via the value-projection accessor — ``==`` IS defined for
-  ## ``NonEmptyMailboxIdSet`` (sealed creation context), but ``toHashSet``
+  ## ``NonEmptyMailboxIdSet`` (sealed creation context), but ``toWireSet``
   ## projection makes the legacy comparison call site explicit.
-  a.toHashSet == b.toHashSet
+  a.toWireSet == b.toWireSet
 
 # K-3 ------------------------------------------------------------------------
 proc bodyPartLocationEq*(a, b: BodyPartLocation): bool =
@@ -1808,9 +1808,9 @@ proc emailBlueprintMetadataEq(a, b: EmailBlueprint): bool =
   ## Mailbox set, keywords set, receivedAt, and the eleven convenience
   ## fields. Uses UFCS accessors throughout because the ``raw*`` fields
   ## are module-private to ``email_blueprint.nim``. Keywords compared
-  ## via HashSet-unwrap since ``KeywordSet`` has no ``==`` by design.
+  ## via WireSet-unwrap since ``KeywordSet`` has no ``==`` by design.
   nonEmptyMailboxIdSetEq(a.mailboxIds, b.mailboxIds) and
-    a.keywords.toHashSet == b.keywords.toHashSet and a.receivedAt == b.receivedAt and
+    a.keywords.toWireSet == b.keywords.toWireSet and a.receivedAt == b.receivedAt and
     blueprintAddrFieldsEq(a, b) and blueprintScalarFieldsEq(a, b)
 
 # K-7 ------------------------------------------------------------------------
@@ -2153,13 +2153,13 @@ proc idOrCreationRefEq*(a, b: IdOrCreationRef): bool =
   a == b
 
 proc keywordSetEq*(a, b: KeywordSet): bool =
-  ## ``KeywordSet`` is ``distinct HashSet[Keyword]`` and deliberately does
+  ## ``KeywordSet`` wraps a ``WireSet[Keyword]`` and deliberately does
   ## NOT borrow ``==`` (Decision B3 in ``defineHashSetDistinctOps`` —
   ## read-model sets are queried, never compared as wholes in the source
-  ## domain). Cast through the underlying ``HashSet`` so its stdlib ``==``
+  ## domain). Project to the underlying ``WireSet`` so its ``==``
   ## dispatches via the borrowed ``Keyword.==``. Required by
   ## ``emailUpdateEq`` for the ``euSetKeywords`` arm.
-  a.toHashSet == b.toHashSet
+  a.toWireSet == b.toWireSet
 
 proc emailUpdateEq*(a, b: EmailUpdate): bool =
   ## Arm-dispatched structural equality for the ``EmailUpdate`` case

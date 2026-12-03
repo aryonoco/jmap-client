@@ -39,7 +39,7 @@ testCase tcapturedEmailSubmissionGetDeliveryStatusStalwart:
   let sub = finalOpt.unsafeGet
 
   doAssert sub.deliveryStatus.isSome, "deliveryStatus must be populated"
-  let dsMap = sub.deliveryStatus.unsafeGet.toTable
+  let dsMap = sub.deliveryStatus.unsafeGet.toWireMap
   let bobMailbox =
     parseRFC5321Mailbox("bob@example.com").expect("parseRFC5321Mailbox bob")
   doAssert bobMailbox in dsMap,

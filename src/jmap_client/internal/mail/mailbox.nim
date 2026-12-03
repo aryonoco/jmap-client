@@ -292,7 +292,7 @@ func initMailboxIdSet*(ids: openArray[Id]): MailboxIdSet =
   ## WireSet.
   MailboxIdSet(rawValue: toWireSet(ids))
 
-func toHashSet*(ms: MailboxIdSet): WireSet[Id] {.inline.} =
+func toWireSet*(ms: MailboxIdSet): WireSet[Id] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ms.rawValue
 
@@ -315,7 +315,7 @@ type NonEmptyMailboxIdSet* {.ruleOff: "objects".} = object
 
 defineSealedNonEmptyWireSetOps(NonEmptyMailboxIdSet, Id)
 
-func toHashSet*(ms: NonEmptyMailboxIdSet): WireSet[Id] {.inline.} =
+func toWireSet*(ms: NonEmptyMailboxIdSet): WireSet[Id] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ms.rawValue
 

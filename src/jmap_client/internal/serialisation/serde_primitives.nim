@@ -97,7 +97,7 @@ func fromJson*[K, V](
   ## via ``mixin parseFromString(K, raw)`` (returning
   ## ``Result[K, ValidationError]``, bridged via ``wrapInner``); each
   ## value resolves via ``mixin V.fromJson``. Nil/non-object nodes parse
-  ## to the empty table (lenient — consistent with ``parseKeyedTable``).
+  ## to the empty table (lenient, as ``parseKeyedTable`` is).
   mixin parseFromString
   mixin fromJson
   discard $T

@@ -210,7 +210,7 @@ testCase tEmailSubmissionOnSuccessUpdateLive:
       getResp.list.len == 1, "Email/get must return one entry for the patched draft"
     let email = getResp.list[0]
     assertOn target, email.mailboxIds.isSome, "Email/get must include mailboxIds"
-    let mbIds = email.mailboxIds.unsafeGet.toHashSet
+    let mbIds = email.mailboxIds.unsafeGet.toWireSet
     assertOn target,
       sentId in mbIds,
       "after onSuccessUpdateEmail, draft must be in Sent (mailboxIds=" & $mbIds & ")"
@@ -218,6 +218,6 @@ testCase tEmailSubmissionOnSuccessUpdateLive:
       draftsId notin mbIds,
       "after onSuccessUpdateEmail, draft must no longer be in Drafts"
     assertOn target, email.keywords.isSome, "Email/get must include keywords"
-    let kwSet = email.keywords.unsafeGet.toHashSet
+    let kwSet = email.keywords.unsafeGet.toWireSet
     assertOn target, seenKw in kwSet, "after patch, $seen must be present"
     assertOn target, draftKw notin kwSet, "after patch, $draft must be absent"

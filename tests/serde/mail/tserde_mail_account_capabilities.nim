@@ -165,7 +165,7 @@ testCase parseSubmissionAccountCapabilitiesValid:
   assertOk res
   let sc = res.get()
   assertEq sc.maxDelayedSend.toInt64, 300'i64
-  let extensions = sc.submissionExtensions.toOrderedTable()
+  let extensions = sc.submissionExtensions.toWireMap()
   let kwDeliverby = parseRFC5321Keyword("DELIVERBY").unsafeGet()
   let kwSize = parseRFC5321Keyword("SIZE").unsafeGet()
   assertEq extensions.len, 2
@@ -185,7 +185,7 @@ testCase submissionExtensionsMultiple:
     %*{"DELIVERBY": ["240"], "SIZE": ["50000000"], "8BITMIME": []}
   let res = SubmissionAccountCapabilities.fromJson(j)
   assertOk res
-  let extensions = res.get().submissionExtensions.toOrderedTable()
+  let extensions = res.get().submissionExtensions.toWireMap()
   let kwDeliverby = parseRFC5321Keyword("DELIVERBY").unsafeGet()
   let kwSize = parseRFC5321Keyword("SIZE").unsafeGet()
   let kw8bitmime = parseRFC5321Keyword("8BITMIME").unsafeGet()
@@ -231,7 +231,7 @@ testCase submissionExtensionMapRoundTripPreservesOrder:
     parseJson("""{"SIZE": ["50000000"], "8BITMIME": [], "DELIVERBY": ["240"]}""")
   let res = SubmissionAccountCapabilities.fromJson(j)
   assertOk res
-  let extensions = res.get().submissionExtensions.toOrderedTable()
+  let extensions = res.get().submissionExtensions.toWireMap()
   var observed: seq[string] = @[]
   for key, _ in extensions.pairs:
     observed.add($key)
@@ -246,7 +246,7 @@ testCase submissionExtensionMapCaseInsensitiveKey:
   j["submissionExtensions"] = extNode
   let res = SubmissionAccountCapabilities.fromJson(j)
   assertOk res
-  let extensions = res.get().submissionExtensions.toOrderedTable()
+  let extensions = res.get().submissionExtensions.toWireMap()
   assertEq extensions.len, 1
   let lookupUpper = parseRFC5321Keyword("X-FOO").unsafeGet()
   let lookupLower = parseRFC5321Keyword("x-foo").unsafeGet()
@@ -262,7 +262,7 @@ testCase submissionExtensionMapParsesLegacyWireShape:
     parseJson("""{"8BITMIME": [], "SMTPUTF8": [""], "DELIVERBY": ["240", "RT"]}""")
   let res = SubmissionAccountCapabilities.fromJson(j)
   assertOk res
-  let extensions = res.get().submissionExtensions.toOrderedTable()
+  let extensions = res.get().submissionExtensions.toWireMap()
   let kw8bitmime = parseRFC5321Keyword("8BITMIME").unsafeGet()
   let kwSmtpUtf8 = parseRFC5321Keyword("SMTPUTF8").unsafeGet()
   let kwDeliverby = parseRFC5321Keyword("DELIVERBY").unsafeGet()

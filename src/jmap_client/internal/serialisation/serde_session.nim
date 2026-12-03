@@ -235,7 +235,7 @@ func toJson*(s: SubmissionAccountCapabilities): JsonNode =
   var node = newJObject()
   node["maxDelayedSend"] = %s.maxDelayedSend.toInt64
   var ext = newJObject()
-  for k, v in s.submissionExtensions.toOrderedTable():
+  for k, v in s.submissionExtensions.toWireMap():
     var arr = newJArray()
     for s in v:
       arr.add(%s)

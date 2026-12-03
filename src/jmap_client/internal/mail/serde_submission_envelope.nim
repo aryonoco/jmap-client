@@ -409,7 +409,7 @@ func toJson*(params: SubmissionParams): JsonNode =
   ## ``SubmissionParam``, with the wire key from ``SubmissionParamKind``
   ## backing strings (or ``extName`` for the open-world variant).
   var obj = newJObject()
-  for key, param in pairs(params.toOrderedTable):
+  for key, param in pairs(params.toWireMap):
     let wireKey =
       case key.kind
       of spkExtension:

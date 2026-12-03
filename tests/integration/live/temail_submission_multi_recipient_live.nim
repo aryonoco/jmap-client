@@ -139,7 +139,7 @@ testCase tEmailSubmissionMultiRecipientLive:
       assertOn target,
         sub.deliveryStatus.isSome,
         "Stalwart must populate deliveryStatus once delivery is final"
-      let dsMap = sub.deliveryStatus.unsafeGet.toTable
+      let dsMap = sub.deliveryStatus.unsafeGet.toWireMap
       assertOn target,
         dsMap.len == 2,
         "two-recipient envelope (bob, alice-self) must produce two deliveryStatus " &

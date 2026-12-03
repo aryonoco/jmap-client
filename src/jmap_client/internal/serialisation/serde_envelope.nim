@@ -114,8 +114,10 @@ func parseCreatedIds(
   return ok(Opt.some(entries))
 
 func asTable(entries: Opt[seq[(CreationId, Id)]]): Opt[Table[CreationId, Id]] =
-  ## A request's ``createdIds`` is the application's own map. It grows entry
-  ## by entry, as the builder's does, so the two agree field by field.
+  ## A request's ``createdIds`` is the application's own map. ``Request`` has
+  ## no ``==`` of its own, so two requests compare field by field, the
+  ## table's capacity included; growing from ``initTable``'s default, as an
+  ## application-built table does, keeps a decoded request equal to it.
   for e in entries:
     var t = initTable[CreationId, Id]()
     for (cid, id) in e:

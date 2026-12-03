@@ -39,7 +39,7 @@ testCase tcapturedEmailSubmissionMultiRecipient:
   let sub = finalOpt.unsafeGet
 
   doAssert sub.deliveryStatus.isSome, "deliveryStatus must be populated"
-  let dsMap = sub.deliveryStatus.unsafeGet.toTable
+  let dsMap = sub.deliveryStatus.unsafeGet.toWireMap
   doAssert dsMap.len == 2,
     "two-recipient envelope must produce two deliveryStatus entries (got " & $dsMap.len &
       ")"

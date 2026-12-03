@@ -187,7 +187,7 @@ func initSubmissionExtensionMap*(
   ## Carries no invariant beyond type identity.
   SubmissionExtensionMap(rawValue: toWireMap(toSeq(t.pairs)))
 
-func toOrderedTable*(
+func toWireMap*(
     m: SubmissionExtensionMap
 ): WireMap[RFC5321Keyword, seq[string]] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying map.
@@ -199,5 +199,5 @@ func `==`*(a, b: SubmissionExtensionMap): bool =
   a.rawValue == b.rawValue
 
 func `$`*(a: SubmissionExtensionMap): string =
-  ## Table-rendered representation preserving wire order; for diagnostics.
+  ## Map-rendered representation preserving wire order; for diagnostics.
   $a.rawValue

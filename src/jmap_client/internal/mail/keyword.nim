@@ -64,7 +64,7 @@ func initKeywordSet*(keywords: openArray[Keyword]): KeywordSet =
   ## underlying WireSet.
   KeywordSet(rawValue: toWireSet(keywords))
 
-func toHashSet*(ks: KeywordSet): WireSet[Keyword] {.inline.} =
+func toWireSet*(ks: KeywordSet): WireSet[Keyword] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ks.rawValue
 

@@ -138,7 +138,7 @@ testCase propSubmissionParamsInsertionOrderRoundTrip: # C
     let sp = rng.genSubmissionParams(trial)
     lastInput = $sp
     var expected: seq[string] = @[]
-    for key in sp.toOrderedTable.keys:
+    for key in sp.toWireMap.keys:
       expected.add(wireKeyOf(key))
     let wire = sp.toJson()
     var actual: seq[string] = @[]

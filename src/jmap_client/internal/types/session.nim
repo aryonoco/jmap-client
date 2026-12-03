@@ -165,7 +165,7 @@ type UriTemplate* {.ruleOff: "objects".} = object
   ## ``rawParts``, ``rawVariables``, and ``rawSource`` are module-private;
   ## ``parseUriTemplate`` is the only path in. ``rawSource`` preserves
   ## the original text for lossless ``$`` round-trip; ``rawVariables``
-  ## supports O(1) ``hasVariable`` lookup.
+  ## supports ``hasVariable`` lookup.
   rawParts: seq[UriPart]
   rawVariables: WireSet[string]
   rawSource: string
@@ -179,7 +179,7 @@ func parts*(t: UriTemplate): lent seq[UriPart] =
 
 func variables*(t: UriTemplate): lent WireSet[string] =
   ## Set of variable names referenced by the template. Derived at parse
-  ## time — O(1) per membership check.
+  ## time, so a membership check does not re-scan the parts.
   ## Borrowed view (`lent`, P12) — read-only, no per-call deep copy of the
   ## sealed container.
   return t.rawVariables
@@ -384,7 +384,7 @@ func parseUriTemplate*(raw: string): Result[UriTemplate, ValidationError] =
   ok(UriTemplate(rawParts: parts, rawVariables: toWireSet(variables), rawSource: raw))
 
 func hasVariable*(tmpl: UriTemplate, name: string): bool =
-  ## O(1) membership test against the pre-built variable set.
+  ## Membership test against the pre-built variable set.
   return name in tmpl.rawVariables
 
 func expandUriTemplate*(

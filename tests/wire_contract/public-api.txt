@@ -521,7 +521,7 @@ const kwPhishing : Keyword
 const kwSeen : Keyword
 func parseKeyword (raw: string): Result[Keyword, ValidationError]
 func parseKeywordFromServer (raw: string): Result[Keyword, ValidationError]
-func toHashSet (ks: KeywordSet): WireSet[Keyword]
+func toWireSet (ks: KeywordSet): WireSet[Keyword]
 
 ## jmap_client/internal/mail/mail_builders
 const DefaultDisplayProperties : NonEmptySeq[email.EmailGetProperty]
@@ -679,9 +679,9 @@ func setName (name: string): MailboxUpdate
 func setParentId (parentId: Opt[Id]): MailboxUpdate
 func setRole (role: Opt[MailboxRole]): MailboxUpdate
 func setSortOrder (sortOrder: UnsignedInt): MailboxUpdate
-func toHashSet (ms: MailboxIdSet): WireSet[Id]
-func toHashSet (ms: NonEmptyMailboxIdSet): WireSet[Id]
 func toTable (s: NonEmptyMailboxUpdates): Table[Id, MailboxUpdateSet]
+func toWireSet (ms: MailboxIdSet): WireSet[Id]
+func toWireSet (ms: NonEmptyMailboxIdSet): WireSet[Id]
 func wireName (p: MailboxGetProperty): string
 
 ## jmap_client/internal/mail/mailbox_changes_response
@@ -799,7 +799,7 @@ enumfield spkSize
 enumfield spkSmtpUtf8
 func toInt (m: MtPriority): int
 func toInt64 (h: HoldForSeconds): int64
-func toOrderedTable (s: SubmissionParams): WireMap[SubmissionParamKey, SubmissionParam]
+func toWireMap (s: SubmissionParams): WireMap[SubmissionParamKey, SubmissionParam]
 
 ## jmap_client/internal/mail/submission_status
 func $ (a: DeliveryStatusMap): string
@@ -835,10 +835,10 @@ func renderSmtpReply (p: ParsedSmtpReply): string
 enumfield sccPermanentFailure
 enumfield sccSuccess
 enumfield sccTransientFailure
-func toTable (m: DeliveryStatusMap): WireMap[RFC5321Mailbox, DeliveryStatus]
 func toUint16 (d: DetailCode): uint16
 func toUint16 (r: ReplyCode): uint16
 func toUint16 (s: SubjectCode): uint16
+func toWireMap (m: DeliveryStatusMap): WireMap[RFC5321Mailbox, DeliveryStatus]
 enumfield usCanceled
 enumfield usFinal
 enumfield usPending
@@ -1481,7 +1481,7 @@ func initSubmissionExtensionMap (t: OrderedTable[RFC5321Keyword, seq[string]]): 
 func len (a: RFC5321Keyword): int
 func parseOrcptAddrType (raw: string): Result[OrcptAddrType, ValidationError]
 func parseRFC5321Keyword (raw: string): Result[RFC5321Keyword, ValidationError]
-func toOrderedTable (m: SubmissionExtensionMap): WireMap[RFC5321Keyword, seq[string]]
+func toWireMap (m: SubmissionExtensionMap): WireMap[RFC5321Keyword, seq[string]]
 
 ## jmap_client/internal/types/validation
 func $ (a: AccountId): string

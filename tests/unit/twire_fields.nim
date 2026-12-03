@@ -24,7 +24,7 @@ testCase fieldTypes:
   doAssert default(CoreCapabilities).collationAlgorithms is WireSet[CollationAlgorithm]
   doAssert default(MailAccountCapabilities).emailQuerySortOptions is WireSet[string]
   doAssert default(Response).createdIds is Opt[WireMap[CreationId, Id]]
-  doAssert default(SubmissionExtensionMap).toOrderedTable is
+  doAssert default(SubmissionExtensionMap).toWireMap is
     WireMap[RFC5321Keyword, seq[string]]
   doAssert default(SetResponse[MailboxCreatedItem, PartialMailbox]).createResults is
     WireMap[CreationId, Result[MailboxCreatedItem, SetError]]
@@ -54,11 +54,12 @@ testCase fieldTypes:
   doAssert default(EmailImportResponse).createResults is
     WireMap[CreationId, Result[EmailCreatedItem, SetError]]
   doAssert default(EmailParseResponse).parsed is WireMap[BlobId, ParsedEmail]
-  doAssert default(KeywordSet).toHashSet is WireSet[Keyword]
-  doAssert default(MailboxIdSet).toHashSet is WireSet[Id]
-  doAssert default(NonEmptyMailboxIdSet).toHashSet is WireSet[Id]
-  doAssert default(DeliveryStatusMap).toTable is WireMap[RFC5321Mailbox, DeliveryStatus]
-  doAssert default(SubmissionParams).toOrderedTable is
+  doAssert default(KeywordSet).toWireSet is WireSet[Keyword]
+  doAssert default(MailboxIdSet).toWireSet is WireSet[Id]
+  doAssert default(NonEmptyMailboxIdSet).toWireSet is WireSet[Id]
+  doAssert default(DeliveryStatusMap).toWireMap is
+    WireMap[RFC5321Mailbox, DeliveryStatus]
+  doAssert default(SubmissionParams).toWireMap is
     WireMap[SubmissionParamKey, SubmissionParam]
 
 testCase createdKeepsWireOrder:

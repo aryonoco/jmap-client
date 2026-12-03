@@ -152,5 +152,5 @@ func toJson*(m: DeliveryStatusMap): JsonNode =
   ## ``DeliveryStatusMap`` in production; this exists so the partial-echo
   ## ``toJson`` over ``FieldEcho[DeliveryStatusMap]`` resolves).
   result = newJObject()
-  for mbx, ds in m.toTable.pairs:
+  for mbx, ds in m.toWireMap.pairs:
     result[$mbx] = ds.toJson()

@@ -549,10 +549,10 @@ type SubmissionParams* {.ruleOff: "objects".} = object
   ## Pattern-A object — ``rawValue`` is module-private. Construction is
   ## gated by ``parseSubmissionParams``. Serde (Step 10) and per-address
   ## lookups (Step 3) reach the underlying ``WireMap`` via the
-  ## ``toOrderedTable`` accessor.
+  ## ``toWireMap`` accessor.
   rawValue: WireMap[SubmissionParamKey, SubmissionParam]
 
-func toOrderedTable*(
+func toWireMap*(
     s: SubmissionParams
 ): WireMap[SubmissionParamKey, SubmissionParam] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying map.

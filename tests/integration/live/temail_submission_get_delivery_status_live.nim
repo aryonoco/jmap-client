@@ -148,7 +148,7 @@ testCase tEmailSubmissionGetDeliveryStatusLive:
         # and the ``isSome == false`` is itself the universal contract
         # assertion.
         for dsMapValue in sub.deliveryStatus:
-          let dsMap = dsMapValue.toTable
+          let dsMap = dsMapValue.toWireMap
           let bobMailbox = parseRFC5321Mailbox("bob@example.com").expect(
               "parseRFC5321Mailbox bob[" & $target.kind & "]"
             )
