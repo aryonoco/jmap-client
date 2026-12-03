@@ -23,7 +23,7 @@ testCase tcapturedMethodErrorUnsupportedSort:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error",
     "method-level errors arrive on the literal 'error' rawName, got " & inv.rawName
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
   doAssert me.rawType == "unsupportedSort",
     "Stalwart returns the canonical 'unsupportedSort' rawType, got " & me.rawType
   doAssert me.kind == metUnsupportedSort,

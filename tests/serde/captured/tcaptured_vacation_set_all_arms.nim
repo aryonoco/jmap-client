@@ -21,7 +21,7 @@ import ../../mtestblock
 import ../../mwire_shims
 
 testCase tcapturedVacationSetAllArms:
-  forEachCapturedServer("vacation-set-all-arms", j):
+  forEachCapturedServer("vacation-set-all-arms", j, text):
     # Two server-specific shapes are RFC-conformant here:
     #   * Stalwart and James implement VacationResponse/set and emit
     #     an envelope.Response carrying the singleton ``updateResults``
@@ -50,6 +50,6 @@ testCase tcapturedVacationSetAllArms:
       doAssert outcome.isOk,
         "VacationResponse/set update with all six arms must succeed for the singleton"
     else:
-      let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+      let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
       doAssert re.kind == retUnknownCapability,
         "Cyrus rejection must project as retUnknownCapability; got " & $re.kind

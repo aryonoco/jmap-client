@@ -18,8 +18,6 @@ import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
-import jmap_client/internal/serialisation/serde_errors
-import jmap_client/internal/serialisation/serde_framework
 
 import ../massertions
 import ../mserde_fixtures
@@ -132,7 +130,7 @@ testCase regression_2026_03_extrasOverwriteStandardFields:
   j["type"] = %"serverFail"
   j["description"] = %"real desc"
   j["vendorField"] = %"vendor value"
-  let me = MethodError.fromJson(j).get()
+  let me = MethodError.fromWire(j).get()
   # extras from fromJson should NOT contain "type" or "description"
   if me.extras.isSome:
     let extras = parseJson(me.extras.get().text)
@@ -178,4 +176,4 @@ testCase regression_2026_03_filterFromJsonDepthGuard:
     inner = newJObject()
     inner["operator"] = %"AND"
     inner["conditions"] = conds
-  assertErr Filter[int].fromJson(inner, fromIntCondition)
+  assertErr Filter[int].fromWire(inner)

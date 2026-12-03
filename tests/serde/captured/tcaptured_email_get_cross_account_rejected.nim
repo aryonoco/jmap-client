@@ -24,7 +24,7 @@ testCase tcapturedEmailGetCrossAccountRejected:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error", "expected 'error' invocation, got " & inv.rawName
 
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
   doAssert me.kind == metForbidden,
     "Stalwart 0.15.5 cross-account rejection must project as metForbidden " & "(got " &
       $me.kind & ", rawType=" & me.rawType & ")"

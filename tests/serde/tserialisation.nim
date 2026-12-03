@@ -46,37 +46,37 @@ testCase sharedHelpers:
 
 testCase primitiveRoundTrips:
   let id = makeId()
-  assertOkEq Id.fromJson(id.toJson()), id
+  assertOkEq Id.fromWire(id.toJson()), id
 
   let aid = makeAccountId()
-  assertOkEq AccountId.fromJson(aid.toJson()), aid
+  assertOkEq AccountId.fromWire(aid.toJson()), aid
 
   let state = makeState()
-  assertOkEq JmapState.fromJson(state.toJson()), state
+  assertOkEq JmapState.fromWire(state.toJson()), state
 
   let mcid = makeMcid()
-  assertOkEq MethodCallId.fromJson(mcid.toJson()), mcid
+  assertOkEq MethodCallId.fromWire(mcid.toJson()), mcid
 
   let cid = makeCreationId()
-  assertOkEq CreationId.fromJson(cid.toJson()), cid
+  assertOkEq CreationId.fromWire(cid.toJson()), cid
 
   let tmpl = makeUriTemplate()
   assertOkEq UriTemplate.fromJson(tmpl.toJson()), tmpl
 
   let pn = makePropertyName()
-  assertOkEq PropertyName.fromJson(pn.toJson()), pn
+  assertOkEq PropertyName.fromWire(pn.toJson()), pn
 
   let d = parseDate("2014-10-30T14:12:00+08:00").get()
-  assertOkEq Date.fromJson(d.toJson()), d
+  assertOkEq Date.fromWire(d.toJson()), d
 
   let ud = parseUtcDate("2014-10-30T06:12:00Z").get()
-  assertOkEq UTCDate.fromJson(ud.toJson()), ud
+  assertOkEq UTCDate.fromWire(ud.toJson()), ud
 
   let ui = zeroUint()
-  assertOkEq UnsignedInt.fromJson(ui.toJson()), ui
+  assertOkEq UnsignedInt.fromWire(ui.toJson()), ui
 
   let ji = parseJmapInt(42).get()
-  assertOkEq JmapInt.fromJson(ji.toJson()), ji
+  assertOkEq JmapInt.fromWire(ji.toJson()), ji
 
 # =============================================================================
 # C. Session types (from serde_session)
@@ -99,7 +99,7 @@ testCase envelopeTypes:
   assertOkEq Invocation.fromJson(inv.toJson()), inv
 
   let rref = makeResultReference()
-  assertOkEq ResultReference.fromJson(rref.toJson()), rref
+  assertOkEq ResultReference.fromWire(rref.toJson()), rref
 
   let req = makeRequest()
   assertOk Request.fromJson(req.toJson())
@@ -112,13 +112,13 @@ testCase envelopeTypes:
 # =============================================================================
 
 testCase frameworkTypes:
-  assertOkEq FilterOperator.fromJson(foAnd.toJson()), foAnd
+  assertOkEq FilterOperator.fromWire(foAnd.toJson()), foAnd
 
   let comp = makeComparator()
-  assertOk Comparator.fromJson(comp.toJson())
+  assertOk Comparator.fromWire(comp.toJson())
 
   let item = makeAddedItem()
-  assertOk AddedItem.fromJson(item.toJson())
+  assertOk AddedItem.fromWire(item.toJson())
 
 # =============================================================================
 # F. Error types (from serde_errors)
@@ -126,13 +126,13 @@ testCase frameworkTypes:
 
 testCase errorTypes:
   let re = makeRequestError()
-  assertOkEq RequestError.fromJson(re.toJson()), re
+  assertOkEq RequestError.fromWire(re.toJson()), re
 
   let me = makeMethodError()
-  assertOkEq MethodError.fromJson(me.toJson()), me
+  assertOkEq MethodError.fromWire(me.toJson()), me
 
   let se = setError("forbidden")
-  assertOk SetError.fromJson(se.toJson())
+  assertOk SetError.fromWire(se.toJson())
 
 # =============================================================================
 # G. All type pairs accessible — comprehensive verification

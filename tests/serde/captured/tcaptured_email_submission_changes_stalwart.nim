@@ -43,7 +43,7 @@ testCase tcapturedEmailSubmissionChangesStalwart:
         "no destroyed entries expected (got " & $cr.destroyed.len & ")"
       happyFound = true
     elif inv.rawName == "error":
-      let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+      let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
       doAssert me.kind in {metCannotCalculateChanges, metInvalidArguments},
         "method error must project as cannotCalculateChanges or invalidArguments " &
           "(got " & $me.kind & ", rawType=" & me.rawType & ")"

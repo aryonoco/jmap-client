@@ -24,7 +24,7 @@ testCase tcapturedEmailChangesBogus:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "error",
       "method-level errors arrive under the literal rawName 'error'"
-    let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+    let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
     doAssert me.kind in {metCannotCalculateChanges, metInvalidArguments},
       "errorType must project as one of cannotCalculateChanges / invalidArguments " &
         "(got " & $me.kind & ", rawType=" & me.rawType & ")"

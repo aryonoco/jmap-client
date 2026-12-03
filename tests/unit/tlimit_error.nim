@@ -6,21 +6,21 @@
 ## ``jeProtocol``, and the wrong-kind violation names our own JSON kinds.
 
 import std/json
-import std/strutils
 
 import results
 
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/limits
-import jmap_client/internal/types/errors
 import jmap_client/internal/protocol/jmap_error
 import jmap_client/internal/protocol/decode_errors
 
 import ../mtestblock
+import ../mdecode
+import std/strutils
+import jmap_client/internal/types/errors
 
 testCase limitViolationBecomesJeLimit:
   let de = DecodeError(
@@ -70,7 +70,7 @@ testCase localisedViolationCarriesCallId:
     doAssert false, "expected jeProtocol"
 
 testCase wrongKindNamesOurOwnKinds:
-  let v = Id.fromJson(%*42).error()
+  let v = Id.fromWire(%*42).error()
   doAssert v.kind == svkWrongKind
   doAssert v.expectedKind == jkString and v.actualKind == jkInteger
 

@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+
+## The tree decoders and the typed reader agree. For every captured fixture
+## and every fixture value of ``mfixtures``, each part that decodes as one of
+## the ported types is decoded both ways: both succeed with equal values, or
+## both fail. Raw text (``extras``) is compared as parsed JSON. Where the two
+## differ by design, the case is named and the reader's outcome asserted.
+## The tree decoders, and this test with them, go in Task 18.
+
+import std/algorithm
+import std/json
+import std/macros
+import std/os
+import std/strutils
+
+import results
+
+import jmap_client/internal/serialisation/serde_envelope
+import jmap_client/internal/serialisation/serde_errors
+import jmap_client/internal/serialisation/serde_framework
+import jmap_client/internal/serialisation/serde_primitives
+import jmap_client/internal/types/envelope
+import jmap_client/internal/types/errors
+import jmap_client/internal/types/framework
+import jmap_client/internal/types/identifiers
+import jmap_client/internal/types/primitives
+
+import ../mdecode
+import ../mfixtures
+import ../mserde_fixtures
+import ../mwire_encode
+
+macro capturedFixtures(): untyped =
+  ## Every captured fixture, by name, embedded at compile time.
+  let dir = currentSourcePath().parentDir.parentDir / "testdata" / "captured"
+  var names: seq[string] = @[]
+  for kind, path in walkDir(dir):
+    if kind == pcFile and path.endsWith(".json"):
+      names.add path
+  names.sort()
+  result = nnkBracket.newTree()
+  for path in names:
+    result.add nnkTupleConstr.newTree(
+      newLit(path.extractFilename), newLit(staticRead(path))
+    )
+
+const captured = capturedFixtures()
+
+type Tally = object ## How many parts of each kind were compared.
+  compared*: int
+  bothFailed*: int
+
+var tally = Tally(compared: 0, bothFailed: 0)
+
+proc agree[T](node: JsonNode, where: string) =
+  ## ``T`` decoded from ``node`` by the tree decoder and by the reader.
+  let tree = T.fromJson(node)
+  let typed = T.fromWire(node)
+  doAssert tree.isOk == typed.isOk,
+    where & ": " & $T & " tree " & $tree.isOk & ", reader " & $typed.isOk & " for " &
+      $node
+  if tree.isOk:
+    when compiles(tree.get().toJson()):
+      doAssert tree.get().toJson() == typed.get().toJson(), where & ": " & $T
+    else:
+      doAssert tree.get() == typed.get(), where & ": " & $T
+    inc tally.compared
+  else:
+    inc tally.bothFailed
+
+const
+  stateKeys = [
+    "state", "oldState", "newState", "sessionState", "queryState", "oldQueryState",
+    "newQueryState",
+  ]
+  setErrorMaps = ["notCreated", "notUpdated", "notDestroyed", "notCopied"]
+  countKeys = ["total", "position"]
+
+proc visitMember(key: string, value: JsonNode, where: string)
+  ## A member, by its name; defined below, as it recurses through ``visit``.
+
+proc visit(node: JsonNode, where: string) =
+  ## Every part of ``node`` that is one of the ported types.
+  case node.kind
+  of JObject:
+    for key, value in node.pairs:
+      visitMember(key, value, where & "/" & key)
+  of JArray:
+    if node.len == 3 and node[0].kind == JString and node[0].getStr() == "error":
+      agree[MethodError](node[1], where & "/1")
+    for i, item in node.getElems():
+      visit(item, where & "/" & $i)
+  of JNull, JBool, JInt, JFloat, JString:
+    discard
+
+proc visitString(key: string, value: JsonNode, where: string) =
+  ## A string member whose name says which type it is.
+  if key == "accountId":
+    agree[AccountId](value, where)
+  elif key in stateKeys:
+    agree[JmapState](value, where)
+  elif key == "id":
+    agree[Id](value, where)
+  elif key == "blobId":
+    agree[BlobId](value, where)
+  elif key == "receivedAt":
+    agree[UTCDate](value, where)
+  elif key == "sentAt":
+    agree[Date](value, where)
+
+proc visitContainer(key: string, value: JsonNode, where: string) =
+  ## A map of set errors, or a list of added items.
+  if key in setErrorMaps and value.kind == JObject:
+    for id, err in value.pairs:
+      agree[SetError](err, where & "/" & id)
+  elif key == "added" and value.kind == JArray:
+    for i, item in value.getElems():
+      if item.kind == JObject:
+        agree[AddedItem](item, where & "/" & $i)
+
+proc visitMember(key: string, value: JsonNode, where: string) =
+  ## A member, by its name, then everything inside it.
+  case value.kind
+  of JString:
+    visitString(key, value, where)
+  of JInt:
+    if key in countKeys:
+      agree[UnsignedInt](value, where)
+  of JObject, JArray:
+    visitContainer(key, value, where)
+  of JNull, JBool, JFloat:
+    discard
+  visit(value, where)
+
+block capturedFixturesAgree:
+  for (name, text) in captured:
+    let node = parseJson(text)
+    if node.kind == JObject and not node.hasKey("methodResponses") and
+        node.hasKey("type") and not node.hasKey("capabilities"):
+      # A problem-details body: the reader decodes the server's own octets.
+      let tree = RequestError.fromJson(node)
+      let typed = RequestError.fromWireText(text)
+      doAssert tree.isOk and typed.isOk, name
+      doAssert tree.get().toJson() == typed.get().toJson(), name
+      inc tally.compared
+    visit(node, name)
+
+block fixtureValuesAgree:
+  let errors = [
+    makeRequestError().toJson(),
+    requestError(
+      "urn:ietf:params:jmap:error:limit",
+      status = Opt.some(400),
+      title = Opt.some("t"),
+      detail = Opt.some("d"),
+      limit = Opt.some("maxSizeRequest"),
+      extras = Opt.some(toRaw(%*{"vendor": [1, {"a": nil}]})),
+    )
+      .toJson(),
+  ]
+  for node in errors:
+    agree[RequestError](node, "requestError")
+  for node in [
+    makeMethodError().toJson(),
+    methodError("x", Opt.some("d"), Opt.some(toRaw(%*{"y": 1}))).toJson(),
+  ]:
+    agree[MethodError](node, "methodError")
+  for node in [
+    makeSetErrorInvalidProperties().toJson(),
+    makeSetErrorAlreadyExists().toJson(),
+    setErrorBlobNotFound("blobNotFound", @[makeBlobId()]).toJson(),
+    setErrorInvalidEmail("invalidEmail", @["from"]).toJson(),
+    setErrorTooManyRecipients("tooManyRecipients", zeroUint()).toJson(),
+    setErrorInvalidRecipients("invalidRecipients", @["a@b"]).toJson(),
+    setErrorTooLarge("tooLarge", Opt.some(zeroUint())).toJson(),
+    setError("forbidden", Opt.some("no"), Opt.some(toRaw(%*{"properties": ["p"]})))
+      .toJson(),
+  ]:
+    agree[SetError](node, "setError")
+  for node in [makeComparator().toJson(), makeComparatorWithCollation().toJson()]:
+    agree[Comparator](node, "comparator")
+  agree[AddedItem](makeAddedItem().toJson(), "addedItem")
+  agree[ResultReference](makeResultReference().toJson(), "resultReference")
+  agree[MaxChanges](makeMaxChanges().toJson(), "maxChanges")
+  agree[MethodCallId](makeMcid().toJson(), "methodCallId")
+  agree[CreationId](makeCreationId().toJson(), "creationId")
+  agree[PropertyName](makePropertyName().toJson(), "propertyName")
+  for node in [
+    goldenResponseJson(),
+    validResponseJson(),
+    goldenSessionJson(),
+    validSessionJson(),
+    makeGetResponseJson(),
+    makeChangesResponseJson(),
+    makeSetResponseJson(),
+    makeQueryResponseJson(),
+  ]:
+    visit(node, "mfixtures")
+  let leaf = makeFilterCondition()
+  let tree = makeFilterNot(makeFilterAnd(@[leaf, makeFilterOr(@[leaf, leaf])]))
+  let typed = Filter[int].fromWire(tree.toJson())
+  doAssert typed.isOk and typed.get().toJson() == tree.toJson()
+  inc tally.compared
+
+block byDesign:
+  # Spec §5.4: an optional member of the wrong JSON kind reads as none. The
+  # tree decoder refused ``isAscending`` of the wrong kind on a comparator.
+  let wrongKind = %*{"property": "subject", "isAscending": "yes"}
+  doAssert Comparator.fromJson(wrongKind).isErr
+  doAssert Comparator.fromWire(wrongKind).get().direction == sdServerDefault
+
+doAssert tally.compared > 1_000,
+  $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

@@ -25,7 +25,7 @@ testCase tcapturedEmailCopyDestroyOriginalRejected:
   doAssert inv.rawName == "error",
     "method-level errors arrive under the literal rawName 'error' (got " & inv.rawName &
       ")"
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
   doAssert me.kind == metInvalidArguments,
     "errorType must project as metInvalidArguments (got " & $me.kind & ", rawType=" &
       me.rawType & ")"

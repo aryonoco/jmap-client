@@ -59,3 +59,19 @@ template forEachCapturedServer*(baseName: static string, fixture, body: untyped)
   block:
     let fixture {.inject.} = loadCapturedFixture(baseName & "-cyrus")
     body
+
+template forEachCapturedServer*(baseName: static string, fixture, text, body: untyped) =
+  ## As above, with ``text`` bound to the fixture's octets as well, for a
+  ## body the typed decoder reads whole.
+  block:
+    let fixture {.inject, used.} = loadCapturedFixture(baseName & "-stalwart")
+    let text {.inject, used.} = loadCapturedText(baseName & "-stalwart")
+    body
+  block:
+    let fixture {.inject, used.} = loadCapturedFixture(baseName & "-james")
+    let text {.inject, used.} = loadCapturedText(baseName & "-james")
+    body
+  block:
+    let fixture {.inject, used.} = loadCapturedFixture(baseName & "-cyrus")
+    let text {.inject, used.} = loadCapturedText(baseName & "-cyrus")
+    body

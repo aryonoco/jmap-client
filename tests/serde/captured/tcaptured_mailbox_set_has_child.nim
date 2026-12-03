@@ -10,7 +10,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/types/envelope
@@ -30,7 +29,7 @@ testCase tcapturedMailboxSetHasChild:
   doAssert notDestroyedNode.len == 1,
     "exactly one destroy outcome expected (got " & $notDestroyedNode.len & ")"
   for id, errNode in notDestroyedNode.pairs:
-    let setErr = SetError.fromJson(errNode).expect("SetError.fromJson")
+    let setErr = SetError.fromWire(errNode).expect("SetError.fromJson")
     doAssert setErr.kind == setMailboxHasChild,
       "errorType must project as setMailboxHasChild (got " & $setErr.kind & ", rawType=" &
         setErr.rawType & ")"

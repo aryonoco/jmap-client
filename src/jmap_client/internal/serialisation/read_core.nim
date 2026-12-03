@@ -25,6 +25,7 @@ import serialization
 import json_serialization/lexer
 from stew/ptrops import makeUncheckedArray
 
+import ../types/field_echo
 import ../types/limits
 import ../types/raw_json
 import ../types/span
@@ -80,6 +81,10 @@ type
       ## the way out. A segment is ``k<len>:<octets>`` for a member name or
       ## ``i<index>;`` for an element, so a key never reads as an index.
     key: string ## the name of the member being read, reused member to member
+    keyAt: int ## where that name's opening quote stands in the input
+    origin: ptr byte
+      ## The input's first octet. A memory input is one contiguous span, so a
+      ## member already passed can still be copied as it was sent.
 
 serializationFormat JmapJson
 JmapJson.setReader JmapReader
@@ -131,6 +136,8 @@ proc init*(T: type JmapReader, stream: InputStream, ctx: ReadContext): T =
     baseOffset: ctx.baseOffset,
     path: "",
     key: "",
+    keyAt: 0,
+    origin: stream.span.startAddr,
   )
 
 # ---------------------------------------------------------------------------
@@ -144,14 +151,14 @@ func plusSaturating(a, b: int): int =
   else:
     a + b
 
-func stringOctets(cap: int): int =
+func stringOctets*(cap: int): int =
   ## What a string of capacity ``cap`` requests; an empty one requests nothing.
   if cap <= 0:
     0
   else:
     plusSaturating(cap, capacityWordOctets + terminatorOctets)
 
-func seqOctets(count, elem: int): int =
+func seqOctets*(count, elem: int): int =
   ## What a sequence of ``count`` elements of ``elem`` octets requests.
   if count <= 0:
     0
@@ -244,15 +251,16 @@ func offset(r: JmapReader): int =
 # ---------------------------------------------------------------------------
 
 proc raiseAt(
-    r: var JmapReader, v: SerdeViolation, count: int
+    r: var JmapReader, v: sink SerdeViolation, count: int
 ) {.noreturn, raises: [JmapReadError].} =
-  ## Raises ``v`` with the first ``count`` segments of the path.
-  let e = (ref JmapReadError)(msg: $v.kind, violation: v, offset: r.offset)
+  ## Raises ``v`` with the first ``count`` segments of the path. Moved, not
+  ## copied: a refused value can be as long as a string may be.
+  let e = (ref JmapReadError)(msg: $v.kind, violation: move(v), offset: r.offset)
   e.violation.path = toJsonPath(r.path, count)
   raise e
 
 proc failWith*(
-    r: var JmapReader, v: SerdeViolation
+    r: var JmapReader, v: sink SerdeViolation
 ) {.noreturn, raises: [JmapReadError].} =
   ## Raises ``v`` at the current path and offset; ``v``'s own path is
   ## overwritten. The rendered path is memory like any other: when what is
@@ -260,7 +268,7 @@ proc failWith*(
   ## instead, at the longest outer part of the path that fits.
   let total = segmentCount(r.path)
   if pathOctets(r.path, total) <= r.remaining:
-    r.raiseAt(v, total)
+    r.raiseAt(move(v), total)
   var fits = total
   while fits > 0 and pathOctets(r.path, fits) > r.remaining:
     dec fits
@@ -309,10 +317,12 @@ proc failMissing*(
   r.failWith(SerdeViolation(kind: svkMissingField, missingFieldName: member))
 
 proc failInner*(
-    r: var JmapReader, e: ValidationError
+    r: var JmapReader, e: sink ValidationError
 ) {.noreturn, raises: [JmapReadError].} =
-  ## A smart constructor refused what was read at the current path.
-  r.failWith(SerdeViolation(kind: svkFieldParserFailed, inner: e))
+  ## A smart constructor refused what was read at the current path. The
+  ## refusal holds the rejected value, which the caller charged before the
+  ## constructor ran; it is moved through, never copied.
+  r.failWith(SerdeViolation(kind: svkFieldParserFailed, inner: move(e)))
 
 # ---------------------------------------------------------------------------
 # The budget
@@ -333,6 +343,12 @@ func charged(r: JmapReader): int =
   ## Charged for values and still held: everything but the reader's own
   ## buffers.
   r.budget - r.remaining - r.own
+
+func heldOctets*(r: JmapReader): int =
+  ## What the values read so far hold charged. A reader that copies what it
+  ## read into a constructor measures the difference across the read, so it
+  ## can charge the copy and refund the original once that is dropped.
+  r.charged
 
 template reserveIn(r: var JmapReader, buf: untyped, extra: int) =
   ## Makes room in one of the reader's own buffers for ``extra`` more
@@ -373,6 +389,23 @@ proc pushIndex(r: var JmapReader, index: int): int {.raises: [JmapReadError].} =
 proc popTo(r: var JmapReader, mark: int) =
   ## Truncates the path; the buffer keeps its capacity.
   r.path.setLen(min(mark, r.path.len))
+
+proc failAt*(
+    r: var JmapReader, member: string, v: sink SerdeViolation
+) {.noreturn, raises: [JmapReadError].} =
+  ## Raises ``v`` at ``member`` of the object at the current path: for a
+  ## fault found once the whole object has been read.
+  discard r.pushMember(member)
+  r.failWith(move(v))
+
+proc failAtItem*(
+    r: var JmapReader, member: string, index: int, v: sink SerdeViolation
+) {.noreturn, raises: [JmapReadError].} =
+  ## Raises ``v`` at element ``index`` of ``member`` of the object at the
+  ## current path.
+  discard r.pushMember(member)
+  discard r.pushIndex(index)
+  r.failWith(move(v))
 
 template withMember*(r: var JmapReader, name: string, body: untyped) =
   ## Runs ``body`` with ``name`` on the path.
@@ -482,7 +515,7 @@ proc failWrongKind*(r: var JmapReader, expected: JsonKind) {.noreturn, rd.} =
     SerdeViolation(kind: svkWrongKind, expectedKind: expected, actualKind: actual)
   )
 
-proc expectKind(r: var JmapReader, expected: JsonKind) {.rd.} =
+proc expectKind*(r: var JmapReader, expected: JsonKind) {.rd.} =
   ## Refuses any other kind of value at the cursor.
   if r.kind() != expected:
     r.failWrongKind(expected)
@@ -500,6 +533,73 @@ proc skipValue*(r: var JmapReader) {.raises: [JmapReadError].} =
   let stop = found.valueOr:
     r.failSyntax("value expected")
   r.lex.stream.advance(stop)
+
+proc hasMemberAhead*(
+    r: var JmapReader, name: string
+): bool {.raises: [JmapReadError].} =
+  ## Whether the object at the cursor has a member called ``name``, found by
+  ## the scanner; nothing is consumed. Names are compared as sent, so a name
+  ## spelt with escapes is not found.
+  let n = r.unread()
+  n > 0 and memberNamed(r.ahead(n), 0, name)
+
+proc memberStart*(r: JmapReader): int =
+  ## Where the member being walked starts in the input: its name's opening
+  ## quote. Valid in a walk's body until a nested object is walked, so taken
+  ## before the value is read.
+  r.keyAt
+
+proc consumed*(r: JmapReader): int =
+  ## How far into the input the lexer has read.
+  r.lex.stream.pos
+
+func isPassed(r: JmapReader, piece: Span): bool =
+  ## A non-empty stretch of the input the lexer has already passed.
+  piece.a >= 0 and piece.a < piece.b and piece.b <= r.lex.stream.pos
+
+func joinedSize(r: JmapReader, pieces: openArray[Span]): int =
+  ## Octets of the pieces joined in braces; zero when no piece is kept.
+  result = 0
+  for piece in pieces:
+    if r.isPassed(piece):
+      result = plusSaturating(result, piece.b - piece.a + 1)
+  if result > 0:
+    result = plusSaturating(result, 1)
+
+proc copyPieces(r: JmapReader, pieces: openArray[Span], text: var string) =
+  ## Appends each piece as sent, a comma before all but the first.
+  for piece in pieces:
+    if r.isPassed(piece):
+      if text.len > 1:
+        text.add ','
+      for octet in makeUncheckedArray(r.origin).toOpenArray(piece.a, piece.b - 1):
+        text.add char(octet)
+
+proc rawObject*(
+    r: var JmapReader, pieces: openArray[Span], v: var Opt[RawJson]
+) {.raises: [JmapReadError].} =
+  ## The members at ``pieces``, octet for octet as sent and in that order,
+  ## joined by commas inside one pair of braces; none when there are none. The
+  ## text is measured, charged and allocated once, and checked as UTF-8.
+  let size = r.joinedSize(pieces)
+  if size == 0:
+    v = Opt.none(RawJson)
+    return
+  if size > r.limits.maxStringBytes:
+    r.failLimit(lkStringBytes)
+  r.charge(stringOctets(size))
+  var text = newStringOfCap(size)
+  text.add '{'
+  r.copyPieces(pieces, text)
+  text.add '}'
+  if not isStrictUtf8(text):
+    r.failUtf8()
+  var parsed = parseRawJson(move(text))
+  case parsed.isOk
+  of true:
+    v = Opt.some(move(parsed.unsafeValue))
+  of false:
+    r.failInner(move(parsed.unsafeError))
 
 proc lexer(r: var JmapReader): var JsonLexer =
   ## The lexer, for the walking templates.
@@ -531,6 +631,7 @@ template forMembers*(r: var JmapReader, key: untyped, body: untyped) =
   do:
     discard
   do:
+    r.keyAt = r.lex.stream.pos
     r.readKeyText()
   do:
     template key(): string {.used.} =
@@ -621,6 +722,49 @@ proc readValue*(r: var JmapReader, v: var int64) {.rd.} =
     r.failLex()
   r.toInt64(n, v)
 
+func magnitudeStart(token: openArray[char]): int =
+  ## Where the significant digits of a sign and a run of digits begin, past
+  ## any leading zeros; -1 when the token is not such a run.
+  let first = ord(token.len > 0 and token[0] == '-')
+  if first >= token.len:
+    return -1
+  for i in first ..< token.len:
+    if token[i] notin {'0' .. '9'}:
+      return -1
+  result = first
+  while result < token.len - 1 and token[result] == '0':
+    inc result
+
+func beyondInt64(token: openArray[char]): bool =
+  ## A sign and a run of digits whose value no ``int64`` holds. Anything
+  ## that is not such a run answers false and is left to the lexer to judge.
+  let first = magnitudeStart(token)
+  if first < 0:
+    return false
+  let negative = token.len > 0 and token[0] == '-'
+  let ceiling = if negative: "9223372036854775808" else: "9223372036854775807"
+  let digits = token.len - first
+  if digits != ceiling.len:
+    return digits > ceiling.len
+  for i, c in ceiling:
+    let at = first + i
+    if token[at] != c:
+      return token[at] > c
+  false
+
+proc readInt64OrNone*(r: var JmapReader, v: var Opt[int64]) {.rd.} =
+  ## An integer, or none when it is too wide for 64 bits: ``std/json`` kept
+  ## such a number as text, so a member that forgave every other kind
+  ## forgave it too. The caller has seen an integer at the cursor.
+  let token = r.spanAhead()
+  if beyondInt64(r.ahead(r.unread()).toOpenArray(token.a, token.b - 1)):
+    r.skipValue()
+    v = Opt.none(int64)
+  else:
+    var n = 0'i64
+    readValue(r, n)
+    v = Opt.some(n)
+
 proc readValue*(r: var JmapReader, v: var Span) {.rd.} =
   ## Where the value sits in the whole body; nothing is copied.
   discard r.kind()
@@ -649,7 +793,7 @@ proc readValue*(r: var JmapReader, v: var RawJson) {.raises: [JmapReadError].} =
   of false:
     r.failInner(parsed.unsafeError)
 
-proc readNull(r: var JmapReader) {.rd.} =
+proc readNull*(r: var JmapReader) {.rd.} =
   ## ``null``, checked.
   r.lex.scanNull()
   if r.lex.isErr:
@@ -783,6 +927,14 @@ func memberCount[T](probe: T): int {.compileTime.} =
   for _, _ in fieldPairs(probe):
     inc result
 
+func requiredCount[T](probe: T): int {.compileTime.} =
+  ## The number of members the wire must send: all but the ``Opt`` and
+  ## ``FieldEcho`` ones.
+  result = 0
+  for _, field in fieldPairs(probe):
+    when typeof(field) isnot Opt and typeof(field) isnot FieldEcho:
+      inc result
+
 func memberAt[T](v: T, key: string): int =
   ## The position of the member named ``key``, or -1.
   result = -1
@@ -792,7 +944,7 @@ func memberAt[T](v: T, key: string): int =
       result = at
     inc at
 
-template readMember(r: var JmapReader, field: untyped, name: string, held: var int) =
+template readMember*(r: var JmapReader, field: untyped, name: string, held: var int) =
   ## Reads one member. ``held`` is what it holds charged, plus one, and zero
   ## until it is seen; a repeat replaces the value and refunds the old one. A
   ## template, because what a member's reader can raise depends on its type.
@@ -807,10 +959,11 @@ template readMember(r: var JmapReader, field: untyped, name: string, held: var i
 proc requireMembers[T](
     r: var JmapReader, v: T, held: openArray[int]
 ) {.raises: [JmapReadError].} =
-  ## Every member that is not an ``Opt`` must have appeared.
+  ## Every member that is not an ``Opt`` or a ``FieldEcho`` must have
+  ## appeared; absence is one of a ``FieldEcho``'s three states.
   var at = 0
   for name, field in fieldPairs(v):
-    when typeof(field) isnot Opt:
+    when typeof(field) isnot Opt and typeof(field) isnot FieldEcho:
       if at < held.len and held[at] == 0:
         r.failMissing(name)
     inc at
@@ -837,7 +990,8 @@ proc readRecord*[T: object](r: var JmapReader, v: var T) {.rd.} =
         inc at
       if wanted < 0:
         r.skipValue()
-    r.requireMembers(v, held)
+    when requiredCount(default(T)) > 0:
+      r.requireMembers(v, held)
 
 # ---------------------------------------------------------------------------
 # The carrier

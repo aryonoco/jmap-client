@@ -16,7 +16,6 @@ import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_framework
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -80,33 +79,33 @@ checkPropertyN "Request serde round-trip", ThoroughTrials:
 
 checkProperty "Filter[int] serde round-trip":
   let original = rng.genFilter(4)
-  let rt = Filter[int].fromJson(original.toJson(), fromIntCondition).get()
+  let rt = Filter[int].fromWire(original.toJson()).get()
   doAssert filterEq(rt, original), "Filter round-trip values differ"
 
 checkProperty "Comparator serde round-trip":
   let original = rng.genComparator()
-  let v = Comparator.fromJson(original.toJson()).get()
+  let v = Comparator.fromWire(original.toJson()).get()
   doAssert v.property == original.property
   doAssert v.direction == original.direction
   doAssert v.collation == original.collation
 
 checkProperty "AddedItem serde round-trip":
   let original = rng.genAddedItem()
-  let v = AddedItem.fromJson(original.toJson()).get()
+  let v = AddedItem.fromWire(original.toJson()).get()
   doAssert v.id == original.id
   doAssert v.index == original.index
 
 checkProperty "RequestError serde round-trip":
   let original = rng.genRequestError()
-  assertOkEq RequestError.fromJson(original.toJson()), original
+  assertOkEq RequestError.fromWire(original.toJson()), original
 
 checkProperty "MethodError serde round-trip":
   let original = rng.genMethodError()
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 checkProperty "SetError serde round-trip":
   let original = rng.genSetError()
-  let rt = SetError.fromJson(original.toJson()).get()
+  let rt = SetError.fromWire(original.toJson()).get()
   doAssert setErrorEq(rt, original), "SetError round-trip values differ"
 
 checkProperty "ResultReference serde round-trip":
@@ -117,7 +116,7 @@ checkProperty "ResultReference serde round-trip":
   let original = initResultReference(
     resultOf = mcid, name = rng.oneOf(names), path = rng.oneOf(paths)
   )
-  assertOkEq ResultReference.fromJson(original.toJson()), original
+  assertOkEq ResultReference.fromWire(original.toJson()), original
 
 # =============================================================================
 # B. Totality properties: fromJson never crashes on arbitrary input
@@ -150,44 +149,44 @@ checkPropertyN "Response.fromJson never crashes on arbitrary JSON", QuickTrials:
   discard Response.fromJson(node)
 checkPropertyN "ResultReference.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
-  discard ResultReference.fromJson(node)
+  discard ResultReference.fromWire(node)
 checkPropertyN "FilterOperator.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard FilterOperator.fromJson(node)
+  discard FilterOperator.fromWire(node)
 checkPropertyN "Filter[int].fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(3)
-  discard Filter[int].fromJson(node, fromIntCondition)
+  discard Filter[int].fromWire(node)
 checkPropertyN "Comparator.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
-  discard Comparator.fromJson(node)
+  discard Comparator.fromWire(node)
 checkPropertyN "AddedItem.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
-  discard AddedItem.fromJson(node)
+  discard AddedItem.fromWire(node)
 checkPropertyN "RequestError.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonObject(2)
-  discard RequestError.fromJson(node)
+  discard RequestError.fromWire(node)
 checkPropertyN "MethodError.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonObject(2)
-  discard MethodError.fromJson(node)
+  discard MethodError.fromWire(node)
 checkPropertyN "SetError.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonObject(2)
-  discard SetError.fromJson(node)
+  discard SetError.fromWire(node)
 # Primitive/identifier totality (fromJson with arbitrary JSON kinds)
 checkPropertyN "Id.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard Id.fromJson(node)
+  discard Id.fromWire(node)
 checkPropertyN "UnsignedInt.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard UnsignedInt.fromJson(node)
+  discard UnsignedInt.fromWire(node)
 checkPropertyN "JmapInt.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard JmapInt.fromJson(node)
+  discard JmapInt.fromWire(node)
 checkPropertyN "Date.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard Date.fromJson(node)
+  discard Date.fromWire(node)
 checkPropertyN "UTCDate.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(1)
-  discard UTCDate.fromJson(node)
+  discard UTCDate.fromWire(node)
 # =============================================================================
 # C. Idempotence: toJson(fromJson(toJson(x))) == toJson(x)
 # =============================================================================
@@ -202,28 +201,28 @@ checkProperty "CoreCapabilities serialisation idempotence":
 checkProperty "RequestError serialisation idempotence":
   let original = rng.genRequestError()
   let j1 = original.toJson()
-  let parsed = RequestError.fromJson(j1).get()
+  let parsed = RequestError.fromWire(j1).get()
   let j2 = parsed.toJson()
   doAssert $j1 == $j2, "RequestError idempotence failed"
 
 checkProperty "MethodError serialisation idempotence":
   let original = rng.genMethodError()
   let j1 = original.toJson()
-  let parsed = MethodError.fromJson(j1).get()
+  let parsed = MethodError.fromWire(j1).get()
   let j2 = parsed.toJson()
   doAssert $j1 == $j2, "MethodError idempotence failed"
 
 checkProperty "Comparator serialisation idempotence":
   let original = rng.genComparator()
   let j1 = original.toJson()
-  let parsed = Comparator.fromJson(j1).get()
+  let parsed = Comparator.fromWire(j1).get()
   let j2 = parsed.toJson()
   doAssert $j1 == $j2, "Comparator idempotence failed"
 
 checkProperty "AddedItem serialisation idempotence":
   let original = rng.genAddedItem()
   let j1 = original.toJson()
-  let parsed = AddedItem.fromJson(j1).get()
+  let parsed = AddedItem.fromWire(j1).get()
   let j2 = parsed.toJson()
   doAssert $j1 == $j2, "AddedItem idempotence failed"
 
@@ -264,7 +263,7 @@ testCase compositionSetErrorVariantPreservation:
   ## SetError invalidProperties variant: properties list survives round-trip.
   let original =
     setErrorInvalidProperties("invalidProperties", @["from", "subject", "to"])
-  let v = SetError.fromJson(original.toJson()).get()
+  let v = SetError.fromWire(original.toJson()).get()
   doAssert v.kind == setInvalidProperties
   assertEq v.properties.len, 3
   doAssert "from" in v.properties
@@ -275,6 +274,6 @@ testCase compositionSetErrorAlreadyExistsPreservation:
   ## SetError alreadyExists variant: existingId survives round-trip.
   let eid = parseIdFromServer("msg42").get()
   let original = setErrorAlreadyExists("alreadyExists", eid)
-  let v = SetError.fromJson(original.toJson()).get()
+  let v = SetError.fromWire(original.toJson()).get()
   doAssert v.kind == setAlreadyExists
   assertEq $v.existingId, "msg42"

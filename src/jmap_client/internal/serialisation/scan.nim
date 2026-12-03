@@ -272,3 +272,79 @@ func stringLen*(s: openArray[char], start: int): Opt[int] =
     of vkContainer, vkScalar:
       return Opt.none(int)
   Opt.none(int)
+
+func opensComment(s: openArray[char], i: int, second: char): bool =
+  ## Whether a comment opened by ``/`` and ``second`` starts at ``i``.
+  let next = i + 1
+  next < s.len and s[i] == '/' and s[next] == second
+
+func lineCommentEnd(s: openArray[char], start: int): int =
+  ## One past the line comment at ``start``: at its line break, or the end.
+  var i = start + 2
+  while i < s.len and s[i] != '\n' and s[i] != '\r':
+    inc i
+  i
+
+func blockCommentEnd(s: openArray[char], start: int): int =
+  ## One past the ``*/`` closing the block comment at ``start``, or the end.
+  var i = start + 2
+  var next = i + 1
+  while next < s.len:
+    if s[i] == '*' and s[next] == '/':
+      return next + 1
+    i = next
+    inc next
+  s.len
+
+func blankEnd(s: openArray[char], start: int): int =
+  ## The first offset at or after ``start`` that is neither white space nor
+  ## inside a comment; ``s.len`` when there is none.
+  var i = max(start, 0)
+  while i < s.len:
+    if s[i].isSpace:
+      inc i
+    elif opensComment(s, i, '/'):
+      i = lineCommentEnd(s, i)
+    elif opensComment(s, i, '*'):
+      i = blockCommentEnd(s, i)
+    else:
+      return i
+  s.len
+
+func isNamed(s: openArray[char], key: Span, name: string): bool =
+  ## Whether the string token at ``key`` holds ``name``, octet for octet.
+  if key.b - key.a - 2 != name.len or s[key.a] != '"':
+    return false
+  for i, c in name:
+    let at = key.a + 1 + i
+    if s[at] != c:
+      return false
+  true
+
+func memberNamed*(s: openArray[char], start: int, name: string): bool =
+  ## Whether the object at ``start`` has a member called ``name``, compared
+  ## as sent. Only the object's own members are looked at. A malformed object
+  ## answers false; the real lexer reports it when it reads the object.
+  let whole = valueSpan(s, start).valueOr:
+    return false
+  if s[whole.a] != '{':
+    return false
+  var i = whole.a + 1
+  while i < whole.b:
+    i = blankEnd(s, i)
+    if i >= whole.b or s[i] == '}':
+      return false
+    if s[i] == ',':
+      inc i
+      continue
+    let key = valueSpan(s, i).valueOr:
+      return false
+    let colon = blankEnd(s, key.b)
+    if colon >= whole.b or s[colon] != ':':
+      return false
+    let value = valueSpan(s, colon + 1).valueOr:
+      return false
+    if isNamed(s, key, name):
+      return true
+    i = value.b
+  false

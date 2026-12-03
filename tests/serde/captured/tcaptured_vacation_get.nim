@@ -19,7 +19,7 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedVacationGet:
-  forEachCapturedServer("vacation-get-singleton", j):
+  forEachCapturedServer("vacation-get-singleton", j, text):
     # Two server-specific shapes are RFC-conformant here:
     #   * Stalwart and James implement VacationResponse and emit an
     #     envelope.Response carrying the singleton ``VacationResponse/
@@ -52,6 +52,6 @@ testCase tcapturedVacationGet:
       doAssert rt.subject == vr.subject, "subject must round-trip"
       doAssert rt.textBody == vr.textBody, "textBody must round-trip"
     else:
-      let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+      let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
       doAssert re.kind == retUnknownCapability,
         "Cyrus rejection must project as retUnknownCapability; got " & $re.kind

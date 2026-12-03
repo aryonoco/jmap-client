@@ -24,8 +24,8 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedRequestErrorUnknownCapability:
-  let j = loadCapturedFixture("request-error-unknown-capability-stalwart")
-  let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+  let text = loadCapturedText("request-error-unknown-capability-stalwart")
+  let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
   doAssert re.rawType == "urn:ietf:params:jmap:error:notRequest",
     "Stalwart 0.15.5 returns notRequest for unknown capability URI " &
       "(RFC mandates unknownCapability); got " & re.rawType

@@ -14,19 +14,19 @@ import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_framework
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
-import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/framework
-import jmap_client/internal/types/errors
 
 import ../mfixtures
 import ../mproperty
-import ../mserde_fixtures
 import ../mtestblock
+import ../mdecode
+import jmap_client/internal/types/session
+import jmap_client/internal/types/errors
+import ../mserde_fixtures
 
 # =============================================================================
 # A. Round-trip identity properties (Tier 1 -- Critical)
@@ -55,7 +55,7 @@ testCase propRoundTripComparator:
     let c = rng.genComparator()
     lastInput = $c.property
     let j = c.toJson()
-    let rt = Comparator.fromJson(j).get()
+    let rt = Comparator.fromWire(j).get()
     let v = rt
     doAssert $v.property == $c.property
     doAssert v.direction == c.direction
@@ -66,7 +66,7 @@ testCase propRoundTripAddedItem:
     let item = rng.genAddedItem()
     lastInput = $item.id & " @ " & $item.index.toInt64
     let j = item.toJson()
-    let rt = AddedItem.fromJson(j).get()
+    let rt = AddedItem.fromWire(j).get()
     doAssert rt.id == item.id
     doAssert rt.index == item.index
 
@@ -75,7 +75,7 @@ testCase propRoundTripResultReference:
     let rref = rng.genResultReference()
     lastInput = rref.rawName
     let j = rref.toJson()
-    let rt = ResultReference.fromJson(j).get()
+    let rt = ResultReference.fromWire(j).get()
     doAssert rt.resultOf == rref.resultOf
     doAssert rt.name == rref.name
     doAssert rt.path == rref.path
@@ -90,7 +90,7 @@ testCase propRoundTripRequestError:
     let re = rng.genRequestError()
     lastInput = re.rawType
     let j = re.toJson()
-    let rt = RequestError.fromJson(j).get()
+    let rt = RequestError.fromWire(j).get()
     doAssert rt.rawType == re.rawType
     doAssert rt.kind == re.kind
     doAssert rt.status == re.status
@@ -103,7 +103,7 @@ testCase propRoundTripMethodError:
     let me = rng.genMethodError()
     lastInput = me.rawType
     let j = me.toJson()
-    let rt = MethodError.fromJson(j).get()
+    let rt = MethodError.fromWire(j).get()
     doAssert rt.rawType == me.rawType
     doAssert rt.kind == me.kind
     doAssert rt.description == me.description
@@ -114,7 +114,7 @@ testCase propRoundTripSetErrorVariants:
     let se = rng.genSetError()
     lastInput = se.rawType & " (" & $se.kind & ")"
     let j = se.toJson()
-    let rt = SetError.fromJson(j).get()
+    let rt = SetError.fromWire(j).get()
     doAssert rt.rawType == se.rawType
     # Variant-specific fields (defensive fallback may remap)
     case se.kind
@@ -136,7 +136,7 @@ testCase propRoundTripFilterInt:
     let f = rng.genFilter(3)
     lastInput = $f.kind
     let j = f.toJson()
-    let rt = Filter[int].fromJson(j, fromIntCondition).get()
+    let rt = Filter[int].fromWire(j).get()
     doAssert filterEq(rt, f), "Filter[int] round-trip identity violated"
 
 # =============================================================================
@@ -167,27 +167,27 @@ testCase propTotalityComparatorArbitraryJson:
   checkProperty "Comparator.fromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard Comparator.fromJson(j)
+    discard Comparator.fromWire(j)
 testCase propTotalitySetErrorArbitraryJson:
   checkProperty "SetError.fromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard SetError.fromJson(j)
+    discard SetError.fromWire(j)
 testCase propTotalityRequestErrorArbitraryJson:
   checkProperty "RequestError.fromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard RequestError.fromJson(j)
+    discard RequestError.fromWire(j)
 testCase propTotalityMethodErrorArbitraryJson:
   checkProperty "MethodError.fromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard MethodError.fromJson(j)
+    discard MethodError.fromWire(j)
 testCase propTotalityAddedItemArbitraryJson:
   checkProperty "AddedItem.fromJson never crashes on arbitrary JSON":
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard AddedItem.fromJson(j)
+    discard AddedItem.fromWire(j)
 # =============================================================================
 # E. Idempotence: toJson(fromJson(toJson(x))) == toJson(x) (Tier 3)
 # =============================================================================
@@ -206,7 +206,7 @@ testCase propIdempotenceResultReference:
     let rref = rng.genResultReference()
     lastInput = rref.rawName
     let j1 = rref.toJson()
-    let parsed = ResultReference.fromJson(j1).get()
+    let parsed = ResultReference.fromWire(j1).get()
     let j2 = parsed.toJson()
     doAssert j1 == j2, "ResultReference toJson is not idempotent"
 
@@ -215,7 +215,7 @@ testCase propIdempotenceRequestError:
     let re = rng.genRequestError()
     lastInput = re.rawType
     let j1 = re.toJson()
-    let parsed = RequestError.fromJson(j1).get()
+    let parsed = RequestError.fromWire(j1).get()
     let j2 = parsed.toJson()
     doAssert j1 == j2, "RequestError toJson is not idempotent"
 
@@ -232,7 +232,7 @@ testCase propSetErrorInvalidPropertiesRoundTrip:
     lastInput = $props.len & " properties"
     let se = setErrorInvalidProperties("invalidProperties", props)
     let j = se.toJson()
-    let rt = SetError.fromJson(j).get()
+    let rt = SetError.fromWire(j).get()
     doAssert rt.kind == setInvalidProperties
     doAssert rt.properties == props, "properties list not preserved through round-trip"
 
@@ -243,7 +243,7 @@ testCase propSetErrorAlreadyExistsRoundTrip:
     let id = parseId(idStr).get()
     let se = setErrorAlreadyExists("alreadyExists", id)
     let j = se.toJson()
-    let rt = SetError.fromJson(j).get()
+    let rt = SetError.fromWire(j).get()
     doAssert rt.kind == setAlreadyExists
     doAssert rt.existingId == id, "existingId not preserved through round-trip"
 
@@ -354,21 +354,21 @@ testCase propRoundTripAccount:
 
 testCase propRoundTripDate:
   ## Date JSON round-trip: fromJson(toJson(date)) == date.
-  checkPropertyN "Date.fromJson(date.toJson()) == date", ThoroughTrials:
+  checkPropertyN "Date.fromWire(date.toJson()) == date", ThoroughTrials:
     let dateStr = rng.genValidDate()
     lastInput = dateStr
     let d = parseDate(dateStr).get()
     let j = d.toJson()
-    let rt = Date.fromJson(j).get()
+    let rt = Date.fromWire(j).get()
     doAssert rt == d, "Date round-trip identity violated"
 testCase propRoundTripUtcDate:
   ## UTCDate JSON round-trip: fromJson(toJson(utcDate)) == utcDate.
-  checkPropertyN "UTCDate.fromJson(utcDate.toJson()) == utcDate", ThoroughTrials:
+  checkPropertyN "UTCDate.fromWire(utcDate.toJson()) == utcDate", ThoroughTrials:
     let dateStr = rng.genValidUtcDate()
     lastInput = dateStr
     let d = parseUtcDate(dateStr).get()
     let j = d.toJson()
-    let rt = UTCDate.fromJson(j).get()
+    let rt = UTCDate.fromWire(j).get()
     doAssert rt == d, "UTCDate round-trip identity violated"
 testCase propRoundTripSession:
   ## Session JSON round-trip identity (Phase 4B). Uses sessionEq from mfixtures

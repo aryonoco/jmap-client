@@ -26,7 +26,6 @@
 ## variants per RFC 8620 §5.3 / §5.4.
 
 import std/json
-import std/strutils
 
 import results
 import jmap_client
@@ -35,6 +34,8 @@ import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
+import std/strutils
 
 testCase tsetErrorTypedProjectionLive:
   forEachLiveTarget(target):
@@ -135,7 +136,7 @@ testCase tsetErrorTypedProjectionLive:
           assertOn target, false, "Email/set must report an outcome for the seeded id"
         assertOn target, rejected
       else:
-        let me = MethodError.fromJson(inv.arguments).expect(
+        let me = MethodError.fromWire(inv.arguments).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -208,7 +209,7 @@ testCase tsetErrorTypedProjectionLive:
         assertOn target,
           inv.rawName == "error",
           "method-level rejection must surface as 'error', got " & inv.rawName
-        let me = MethodError.fromJson(inv.arguments).expect(
+        let me = MethodError.fromWire(inv.arguments).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -280,7 +281,7 @@ testCase tsetErrorTypedProjectionLive:
             false, "Email/import must report an outcome for the create label"
         assertOn target, rejected
       else:
-        let me = MethodError.fromJson(inv.arguments).expect(
+        let me = MethodError.fromWire(inv.arguments).expect(
             "MethodError.fromJson[" & $target.kind & "]"
           )
         assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

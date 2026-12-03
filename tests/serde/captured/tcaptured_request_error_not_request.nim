@@ -16,8 +16,8 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedRequestErrorNotRequest:
-  forEachCapturedServer("request-error-not-request", j):
-    let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+  forEachCapturedServer("request-error-not-request", j, text):
+    let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
     doAssert re.rawType == "urn:ietf:params:jmap:error:notRequest",
       "Stalwart returns notRequest for top-level non-Request JSON; got " & re.rawType
     doAssert re.kind == retNotRequest,

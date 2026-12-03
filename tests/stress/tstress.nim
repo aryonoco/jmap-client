@@ -230,18 +230,10 @@ testCase stressRequestWith1000MethodCalls:
 
 testCase stressFilterDeep100Serde:
   ## Filter tree 100 levels deep through serde round-trip.
-  proc fromIntCond(
-      n: JsonNode, path: JsonPath = emptyJsonPath()
-  ): Result[int, SerdeViolation] {.raises: [].} =
-    ## Deserialise int condition from {"value": N}.
-    ?expectKind(n, JObject, path)
-    let vNode = ?fieldJInt(n, "value", path)
-    ok(vNode.getInt(0))
-
   var f = filterCondition(0)
   for i in 1 .. 100:
     f = filterAnd(@[f]).get()
   # ``int.toJson`` lives in mserde_fixtures (UFCS) — the mixin cascade in
   # Filter[int].toJson picks it up at instantiation.
   let j = f.toJson()
-  discard Filter[int].fromJson(j, fromIntCond).get()
+  discard Filter[int].fromWire(j).get()

@@ -30,6 +30,7 @@ import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
 
 testCase tserverSideEnforcementParityLive:
   forEachLiveTarget(target):
@@ -97,7 +98,7 @@ testCase tserverSideEnforcementParityLive:
         assertOn target, env.methodResponses.len == 1
         let inv = env.methodResponses[0]
         if inv.rawName == "error":
-          let me = MethodError.fromJson(inv.arguments).expect(
+          let me = MethodError.fromWire(inv.arguments).expect(
               "MethodError.fromJson[" & $target.kind & "]"
             )
           assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

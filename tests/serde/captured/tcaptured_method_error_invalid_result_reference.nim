@@ -24,7 +24,7 @@ testCase tcapturedMethodErrorInvalidResultReference:
     let inv = resp.methodResponses[resp.methodResponses.len - 1]
     doAssert inv.rawName == "error",
       "method-level errors arrive on the literal 'error' rawName, got " & inv.rawName
-    let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+    let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
     doAssert me.rawType == "invalidResultReference",
       "Stalwart returns the canonical 'invalidResultReference' rawType, got " &
         me.rawType

@@ -26,6 +26,7 @@ import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
 
 testCase tcombinedAdversarialRoundTripLive:
   forEachLiveTarget(target):
@@ -134,7 +135,7 @@ testCase tcombinedAdversarialRoundTripLive:
     assertOn target,
       c2.rawName == "error",
       "c2 broken back-reference must surface as error, got " & c2.rawName
-    let me = MethodError.fromJson(c2.arguments).expect(
+    let me = MethodError.fromWire(c2.arguments).expect(
         "MethodError.fromJson c2[" & $target.kind & "]"
       )
     assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

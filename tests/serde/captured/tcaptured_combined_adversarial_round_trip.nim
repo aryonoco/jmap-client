@@ -47,7 +47,7 @@ testCase tcapturedCombinedAdversarialRoundTrip:
       )
     doAssert q.ids.len >= 1
 
-    let me = MethodError.fromJson(resp.methodResponses[2].arguments).expect(
+    let me = MethodError.fromWire(resp.methodResponses[2].arguments).expect(
         "MethodError.fromJson c2"
       )
     doAssert me.rawType.len > 0

@@ -14,8 +14,6 @@ import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
-import jmap_client/internal/serialisation/serde_framework
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -215,7 +213,7 @@ testCase filterDeepNesting50Levels:
     inner = newJObject()
     inner["operator"] = %"AND"
     inner["conditions"] = conds
-  let r = Filter[int].fromJson(inner, fromIntCondition).get()
+  let r = Filter[int].fromWire(inner).get()
   discard r
 
 testCase filterWideOperator1000Children:
@@ -228,7 +226,7 @@ testCase filterWideOperator1000Children:
   var j = newJObject()
   j["operator"] = %"AND"
   j["conditions"] = conds
-  let r = Filter[int].fromJson(j, fromIntCondition).get()
+  let r = Filter[int].fromWire(j).get()
   doAssert r.kind == fkOperator
   assertEq r.operands.len, 1000
 
@@ -239,7 +237,7 @@ testCase filterNullInConditions:
   var j = newJObject()
   j["operator"] = %"AND"
   j["conditions"] = conds
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterStringInConditions:
   ## {"operator":"AND","conditions":["not-object"]} -> assertErr.
@@ -248,29 +246,29 @@ testCase filterStringInConditions:
   var j = newJObject()
   j["operator"] = %"AND"
   j["conditions"] = conds
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterOperatorWhitespacePadded:
   ## "  AND  " -> assertErr (not trimmed).
   let j = %*{"operator": "  AND  ", "conditions": []}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterOperatorMixedCase:
   ## "AnD" -> assertErr.
   let j = %*{"operator": "AnD", "conditions": []}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase comparatorNullProperty:
   ## {"property":null} -> assertErr.
   var j = newJObject()
   j["property"] = newJNull()
-  assertErr Comparator.fromJson(j)
+  assertErr Comparator.fromWire(j)
 
 testCase comparatorEmptyCollation:
   ## ``{"property":"x","collation":""}`` — the empty string is the RFC-default
   ## sentinel on the wire; it maps to ``Opt.none`` so the parse still succeeds.
   let j = %*{"property": "x", "collation": ""}
-  let r = Comparator.fromJson(j).get()
+  let r = Comparator.fromWire(j).get()
   doAssert r.collation.isNone
 
 # =============================================================================
@@ -284,7 +282,7 @@ testCase requestErrorExtrasKeyCollision:
     %*{"type": "urn:ietf:params:jmap:error:limit", "custom": "data", "type": "evil"}
   # JSON last-wins: "type" will be "evil", which is a valid type string.
   # The parser reads whatever "type" resolves to.
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   let j2 = r.toJson()
   doAssert j2{"type"} != nil
   assertEq j2{"type"}.getStr(""), r.rawType
@@ -293,7 +291,7 @@ testCase methodErrorExtrasKeyCollision:
   ## description. In the parsed result the description field is extracted
   ## separately from extras.
   let j = %*{"type": "serverFail", "description": "real desc", "vendorField": "vendor"}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   doAssert r.description.isSome
   assertEq r.description.get(), "real desc"
 
@@ -305,7 +303,7 @@ testCase setErrorLargeProperties:
   var j = newJObject()
   j["type"] = %"invalidProperties"
   j["properties"] = propsArr
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setInvalidProperties
   assertEq r.properties.len, 1000
 
@@ -319,7 +317,7 @@ testCase setErrorDeeplyNestedExtras:
   var j = newJObject()
   j["type"] = %"forbidden"
   j["deepField"] = inner
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.extras.isSome
 
 testCase setErrorAlreadyExistsNullId:
@@ -327,7 +325,7 @@ testCase setErrorAlreadyExistsNullId:
   var j = newJObject()
   j["type"] = %"alreadyExists"
   j["existingId"] = newJNull()
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown
 
 testCase requestErrorFloatStatus:
@@ -335,19 +333,19 @@ testCase requestErrorFloatStatus:
   var j = newJObject()
   j["type"] = %"urn:ietf:params:jmap:error:limit"
   j["status"] = newJFloat(429.5)
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   doAssert r.status.isNone
 
 testCase requestErrorEmptyExtras:
   ## No unknown fields -> extras is None.
   let j = %*{"type": "urn:ietf:params:jmap:error:notJSON"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   doAssert r.extras.isNone
 
 testCase setErrorInvalidPropertiesEmptyElement:
   ## Properties array with "" -> assertOk (empty strings allowed in array).
   let j = %*{"type": "invalidProperties", "properties": [""]}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setInvalidProperties
   assertEq r.properties[0], ""
 
@@ -445,7 +443,7 @@ testCase filterBranchingFactor:
   var root = newJObject()
   root["operator"] = %"AND"
   root["conditions"] = top
-  let r = Filter[int].fromJson(root, fromIntCondition).get()
+  let r = Filter[int].fromWire(root).get()
   doAssert r.kind == fkOperator
   assertEq r.operands.len, 10
 
@@ -472,13 +470,11 @@ testCase largeMethodName:
 # =============================================================================
 
 testCase duplicateJsonObjectKeys:
-  ## JSON with duplicate keys — std/json last-wins behaviour. The serde layer
-  ## must handle this gracefully regardless of which value wins.
-  # std/json's %*{} does not allow duplicates, so build manually
-  let j = parseJson("""{"type": "serverFail", "type": "invalidArguments"}""")
-  let r = MethodError.fromJson(j).get()
-  # Last wins — the rawType should be one of the two values
-  doAssert r.rawType == "serverFail" or r.rawType == "invalidArguments"
+  ## JSON with duplicate keys: the last member on the wire wins (spec §5.3).
+  let r = MethodError
+    .fromWireText("""{"type": "serverFail", "type": "invalidArguments"}""")
+    .get()
+  assertEq r.rawType, "invalidArguments"
 
 # =============================================================================
 # K. Empty JSON object for each type
@@ -492,11 +488,11 @@ testCase emptyObjectForAllTypes:
   assertErr Session.fromJson(empty)
   assertErr Request.fromJson(empty)
   assertErr Invocation.fromJson(empty)
-  assertErr ResultReference.fromJson(empty)
-  assertErr Comparator.fromJson(empty)
-  assertErr AddedItem.fromJson(empty)
-  assertErr RequestError.fromJson(empty)
-  assertErr MethodError.fromJson(empty)
+  assertErr ResultReference.fromWire(empty)
+  assertErr Comparator.fromWire(empty)
+  assertErr AddedItem.fromWire(empty)
+  assertErr RequestError.fromWire(empty)
+  assertErr MethodError.fromWire(empty)
 
 # =============================================================================
 # L. ARC shared-ref stress (validates Phase 1A fix)
@@ -559,13 +555,11 @@ testCase duplicateCapabilityUri:
 # =============================================================================
 
 testCase jmapIntExponentNotation:
-  ## parseJson("1e2") produces a JFloat node (kind == JFloat), not JInt.
-  ## JmapInt.fromJson checks for JInt kind, so this must return err (wrong
-  ## kind). Documents the std/json behaviour at the serde boundary.
-  let j = parseJson("1e2")
-  # std/json parses 1e2 as JFloat, not JInt
-  doAssert j.kind == JFloat, "expected JFloat for 1e2, got " & $j.kind
-  assertErr JmapInt.fromJson(j)
+  ## ``1e2`` is a number with an exponent, never truncated to an integer: a
+  ## wrong-kind violation (spec §5.4).
+  let e = JmapInt.fromWireText("1e2").error()
+  assertEq e.violation.kind, svkWrongKind
+  assertEq e.violation.actualKind, jkNumber
 
 testCase unsignedIntJsonPrecisionBoundary:
   ## 2^53 = 9007199254740992 exceeds the UnsignedInt maximum (2^53-1).
@@ -583,7 +577,7 @@ testCase bomInAccountIdValue:
   ## characters below 0x20) should accept them.
   const bomStr = "\xEF\xBB\xBFaccount1"
   let j = %bomStr
-  assertOk AccountId.fromJson(j)
+  assertOk AccountId.fromWire(j)
   # BOM bytes are 0xEF=239, 0xBB=187, 0xBF=191, all >= 0x20 -> accepted
 
 testCase bomInJmapStateValue:
@@ -591,7 +585,7 @@ testCase bomInJmapStateValue:
   ## so the lenient parser should accept them.
   const bomStr = "\xEF\xBB\xBFstate1"
   let j = %bomStr
-  assertOk JmapState.fromJson(j)
+  assertOk JmapState.fromWire(j)
 
 testCase bomInJsonObjectKey:
   ## BOM bytes in a MethodError extras field key. Verify the BOM is preserved
@@ -600,7 +594,7 @@ testCase bomInJsonObjectKey:
   let j = newJObject()
   j["type"] = %"serverFail"
   j[bomKey] = %"data"
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   doAssert r.extras.isSome
   doAssert parseJson(r.extras.get().text){bomKey} != nil
   assertEq parseJson(r.extras.get().text){bomKey}.getStr(""), "data"
@@ -647,21 +641,21 @@ testCase controlCharsInIdViaSerde:
   ## The strict parser (parseIdFromServer) rejects characters < 0x20
   ## and 0x7F.
   # Null byte
-  assertErr Id.fromJson(%("test\x00id"))
+  assertErr Id.fromWire(%("test\x00id"))
   # Newline
-  assertErr Id.fromJson(%("test\nid"))
+  assertErr Id.fromWire(%("test\nid"))
   # Tab
-  assertErr Id.fromJson(%("test\tid"))
+  assertErr Id.fromWire(%("test\tid"))
   # SOH (0x01)
-  assertErr Id.fromJson(%("test\x01id"))
+  assertErr Id.fromWire(%("test\x01id"))
 
 testCase controlCharsInAccountIdViaSerde:
   ## AccountId.fromJson with control characters. The lenient parser also
   ## rejects characters < 0x20 and 0x7F.
-  assertErr AccountId.fromJson(%("acct\x00id"))
-  assertErr AccountId.fromJson(%("acct\nid"))
-  assertErr AccountId.fromJson(%("acct\tid"))
-  assertErr AccountId.fromJson(%("acct\x01id"))
+  assertErr AccountId.fromWire(%("acct\x00id"))
+  assertErr AccountId.fromWire(%("acct\nid"))
+  assertErr AccountId.fromWire(%("acct\tid"))
+  assertErr AccountId.fromWire(%("acct\x01id"))
 
 # =============================================================================
 # S. JSON parser boundary documentation tests (Phase 4H)
@@ -746,24 +740,24 @@ testCase jsonExtremeNestingDepth5000:
 # =============================================================================
 
 testCase emptyMethodCallIdViaSerde:
-  ## MethodCallId.fromJson(%"") must return err — empty method call IDs
+  ## MethodCallId.fromWire(%"") must return err — empty method call IDs
   ## are rejected by parseMethodCallId.
-  assertErr MethodCallId.fromJson(%"")
+  assertErr MethodCallId.fromWire(%"")
 
 testCase emptyCreationIdViaSerde:
-  ## CreationId.fromJson(%"") must return err — empty creation IDs
+  ## CreationId.fromWire(%"") must return err — empty creation IDs
   ## are rejected by parseCreationId.
-  assertErr CreationId.fromJson(%"")
+  assertErr CreationId.fromWire(%"")
 
 testCase emptyJmapStateViaSerde:
-  ## JmapState.fromJson(%"") must return err — empty state tokens
+  ## JmapState.fromWire(%"") must return err — empty state tokens
   ## are rejected by parseJmapState.
-  assertErr JmapState.fromJson(%"")
+  assertErr JmapState.fromWire(%"")
 
 testCase emptyAccountIdViaSerde:
-  ## AccountId.fromJson(%"") must return err — empty account IDs
+  ## AccountId.fromWire(%"") must return err — empty account IDs
   ## are rejected by parseAccountId.
-  assertErr AccountId.fromJson(%"")
+  assertErr AccountId.fromWire(%"")
 
 # =============================================================================
 # U. Unicode in CreationId (Phase 4J)
@@ -773,7 +767,7 @@ testCase creationIdWithEmoji:
   ## Parse CreationId with emoji characters. CreationId.parseCreationId
   ## only rejects empty strings and '#' prefix — emoji characters are
   ## accepted because no charset restriction is imposed beyond those rules.
-  let r = CreationId.fromJson(%"\xF0\x9F\x98\x80key") # U+1F600 GRINNING FACE
+  let r = CreationId.fromWire(%"\xF0\x9F\x98\x80key") # U+1F600 GRINNING FACE
   # Emoji bytes are all >= 0x80, well above the '#' (0x23) check
   discard r
 
@@ -781,7 +775,7 @@ testCase creationIdWithCjk:
   ## Parse CreationId with CJK characters. Like emoji, CJK characters are
   ## accepted because parseCreationId has no charset restriction beyond
   ## non-empty and no '#' prefix.
-  let r = CreationId.fromJson(%"\xE6\x97\xA5\xE6\x9C\xAC") # U+65E5 U+672C (Japanese)
+  let r = CreationId.fromWire(%"\xE6\x97\xA5\xE6\x9C\xAC") # U+65E5 U+672C (Japanese)
   discard r
 
 # =============================================================================
@@ -835,7 +829,7 @@ testCase extraFieldsIgnoredAccount:
 testCase extraFieldsIgnoredComparator:
   ## Comparator JSON with an extra unknown field must parse successfully.
   let j = %*{"property": "subject", "isAscending": true, "vendorExtension": "test"}
-  let r = Comparator.fromJson(j).get()
+  let r = Comparator.fromWire(j).get()
   assertEq $r.property, "subject"
 
 testCase extraFieldsIgnoredResultReference:
@@ -843,13 +837,13 @@ testCase extraFieldsIgnoredResultReference:
   let j = %*{
     "resultOf": "c0", "name": "Mailbox/get", "path": "/ids", "vendorExtension": "test"
   }
-  let r = ResultReference.fromJson(j).get()
+  let r = ResultReference.fromWire(j).get()
   assertEq r.rawName, "Mailbox/get"
 
 testCase extraFieldsIgnoredAddedItem:
   ## AddedItem JSON with an extra unknown field must parse successfully.
   let j = %*{"id": "item1", "index": 0, "vendorExtension": "test"}
-  let r = AddedItem.fromJson(j).get()
+  let r = AddedItem.fromWire(j).get()
   assertEq $r.id, "item1"
 
 # =============================================================================
@@ -927,85 +921,45 @@ testCase wrongCasedFieldSessionUsername:
 testCase resultReferencePathWildcard:
   ## ResultReference with wildcard in path -> accepted.
   let j = %*{"resultOf": "c0", "name": "Email/get", "path": "/list/*/id"}
-  let r = ResultReference.fromJson(j).get()
+  let r = ResultReference.fromWire(j).get()
   assertEq r.rawPath, "/list/*/id"
 
 testCase resultReferencePathDeeplyNested:
   ## Deeply nested JSON Pointer path -> accepted.
   let j = %*{"resultOf": "c0", "name": "Email/get", "path": "/a/b/c/d/e/f/g"}
-  let r = ResultReference.fromJson(j).get()
+  let r = ResultReference.fromWire(j).get()
   assertEq r.rawPath, "/a/b/c/d/e/f/g"
 
 testCase resultReferencePathControlChars:
   ## Control characters in ResultReference path -> accepted.
   let j = %*{"resultOf": "c0", "name": "Email/get", "path": "/ids\x01\x02"}
-  assertOk ResultReference.fromJson(j)
+  assertOk ResultReference.fromWire(j)
 
 testCase resultReferencePathEmpty:
   ## Empty path in ResultReference -> returns err (path must be non-empty).
   let j = %*{"resultOf": "c0", "name": "Email/get", "path": ""}
-  assertErr ResultReference.fromJson(j)
+  assertErr ResultReference.fromWire(j)
 
 # =============================================================================
 # Phase 5D: JSON numbers outside int64 range
 # =============================================================================
 
-{.push ruleOff: "trystatements".}
-
 testCase jsonNumberAboveInt64Max:
-  ## JSON number 2^63 exceeds int64.high. Documents std/json behaviour.
-  var parsed = false
-  var raised = false
-  try:
-    let j = parseJson("9223372036854775808")
-    parsed = true
-    if j.kind == JInt:
-      discard UnsignedInt.fromJson(j)
-    elif j.kind == JFloat:
-      assertErr UnsignedInt.fromJson(j)
-  except JsonParsingError:
-    raised = true
-  except ValueError:
-    raised = true
-  doAssert parsed xor raised, "std/json must either parse or raise, never crash"
+  ## 2^63 is beyond the 64-bit range: the reader refuses it rather than
+  ## parse or round it (spec §5.4).
+  let e = UnsignedInt.fromWireText("9223372036854775808").error()
+  assertEq e.violation.kind, svkFieldParserFailed
 
 testCase jsonNumberBelowInt64Min:
-  ## JSON number below int64.low. Documents std/json behaviour.
-  var parsed = false
-  var raised = false
-  try:
-    let j = parseJson("-9223372036854775809")
-    parsed = true
-    if j.kind == JInt:
-      discard JmapInt.fromJson(j)
-    elif j.kind == JFloat:
-      assertErr JmapInt.fromJson(j)
-  except JsonParsingError:
-    raised = true
-  except ValueError:
-    raised = true
-  doAssert parsed xor raised, "std/json must either parse or raise, never crash"
-
-{.pop.} # ruleOff: "trystatements"
+  ## One below int64.low is beyond the 64-bit range and refused.
+  let e = JmapInt.fromWireText("-9223372036854775809").error()
+  assertEq e.violation.kind, svkFieldParserFailed
 
 # =============================================================================
 # Phase 5E: Encoding edge cases
 # =============================================================================
 
-{.push ruleOff: "trystatements".}
-
 testCase encodingBomPrefixInJson:
-  ## BOM prefix before JSON. Documents std/json behaviour.
-  var parsed = false
-  var raised = false
-  let j = parseJson("\xEF\xBB\xBF" & """{"type": "serverFail"}""")
-  parsed = true
-  try:
-    discard MethodError.fromJson(j)
-  except JsonParsingError:
-    raised = true
-  except ValueError:
-    raised = true
-  doAssert parsed xor raised, "std/json must either parse or raise, never crash"
-
-{.pop.} # ruleOff: "trystatements"
+  ## A byte-order mark before the body is dropped by the door (spec §5.3).
+  let r = MethodError.fromWireText("\xEF\xBB\xBF" & """{"type": "serverFail"}""").get()
+  assertEq r.rawType, "serverFail"

@@ -28,8 +28,14 @@ proc fromWire*[T](
     target: typedesc[T], node: JsonNode, path = emptyJsonPath()
 ): Result[T, SerdeViolation] =
   ## Renders the literal, decodes it under ``defaultLimits()`` and puts
-  ## ``path`` in front of a violation's own path.
-  let text = $node
+  ## ``path`` in front of a violation's own path. A nil node, which the tree
+  ## decoders refused as absent, renders as an empty body: on the wire there
+  ## is nothing else it could be.
+  let text =
+    if node.isNil:
+      ""
+    else:
+      $node
   let decoded = decodeBody[target](text, defaultLimits())
   if decoded.isOk:
     let value = decoded.get().value

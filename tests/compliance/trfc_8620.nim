@@ -20,8 +20,6 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_errors
-import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/serialisation/serde_session
 
 import jmap_client
@@ -1367,7 +1365,7 @@ testCase rfc8620_S3_6_goldenLimitError:
   assertEq j{"detail"}.getStr(""), "You have exceeded the rate limit"
   assertEq j{"limit"}.getStr(""), "maxObjectsInGet"
   # Round-trip
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   let v = rt
   doAssert v.kind == retLimit
   assertEq v.rawType, "urn:ietf:params:jmap:error:limit"
@@ -1386,7 +1384,7 @@ testCase rfc8620_S3_6_goldenMethodError:
   assertEq j{"type"}.getStr(""), "serverFail"
   assertEq j{"description"}.getStr(""), "Database timeout"
   # Round-trip
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   let v = rt
   doAssert v.kind == metServerFail
   assertEq v.rawType, "serverFail"
@@ -1403,7 +1401,7 @@ testCase rfc8620_S5_5_comparatorEmptyCollationWireSentinel:
   ## ``"collation": ""`` to ``Opt.none``. The stricter interior type
   ## removes the ambiguity the old stringly-typed model carried.
   let j = %*{"property": "subject", "collation": ""}
-  let rt = Comparator.fromJson(j).get()
+  let rt = Comparator.fromWire(j).get()
   doAssert rt.collation.isNone
 
 testCase rfc8620_S1_4_leapSecondWithFractional:
@@ -1432,7 +1430,7 @@ testCase rfc8620_S3_6_1_requestErrorUnknownCapability:
   let j = re.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:unknownCapability"
   assertEq j{"status"}.getBiggestInt(0), 400'i64
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   doAssert rt.kind == retUnknownCapability
   assertEq rt.rawType, "urn:ietf:params:jmap:error:unknownCapability"
   assertSomeEq rt.status, 400
@@ -1449,7 +1447,7 @@ testCase rfc8620_S3_6_1_requestErrorNotJSON:
   doAssert re.kind == retNotJson
   let j = re.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:notJSON"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   doAssert rt.kind == retNotJson
   assertEq rt.rawType, "urn:ietf:params:jmap:error:notJSON"
 
@@ -1464,7 +1462,7 @@ testCase rfc8620_S3_6_1_requestErrorNotRequest:
   doAssert re.kind == retNotRequest
   let j = re.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:notRequest"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   doAssert rt.kind == retNotRequest
   assertEq rt.rawType, "urn:ietf:params:jmap:error:notRequest"
 
@@ -1481,7 +1479,7 @@ testCase rfc8620_S3_6_1_requestErrorLimit:
   let j = re.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:limit"
   assertEq j{"limit"}.getStr(""), "maxCallsInRequest"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   doAssert rt.kind == retLimit
   assertSomeEq rt.limit, "maxCallsInRequest"
 
@@ -1495,7 +1493,7 @@ testCase rfc8620_S3_6_2_serdeServerUnavailable:
   let me = methodError("serverUnavailable", description = Opt.some("maintenance"))
   let j = me.toJson()
   assertEq j{"type"}.getStr(""), "serverUnavailable"
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metServerUnavailable
 
 testCase rfc8620_S3_6_2_serdeServerFail:
@@ -1503,126 +1501,126 @@ testCase rfc8620_S3_6_2_serdeServerFail:
   let me = methodError("serverFail")
   let j = me.toJson()
   assertEq j{"type"}.getStr(""), "serverFail"
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metServerFail
 
 testCase rfc8620_S3_6_2_serdeServerPartialFail:
   ## serverPartialFail round-trip.
   let me = methodError("serverPartialFail")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metServerPartialFail
 
 testCase rfc8620_S3_6_2_serdeUnknownMethod:
   ## unknownMethod round-trip.
   let me = methodError("unknownMethod")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metUnknownMethod
 
 testCase rfc8620_S3_6_2_serdeInvalidArguments:
   ## invalidArguments round-trip.
   let me = methodError("invalidArguments")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metInvalidArguments
 
 testCase rfc8620_S3_6_2_serdeInvalidResultReference:
   ## invalidResultReference round-trip.
   let me = methodError("invalidResultReference")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metInvalidResultReference
 
 testCase rfc8620_S3_6_2_serdeForbidden:
   ## forbidden round-trip.
   let me = methodError("forbidden")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metForbidden
 
 testCase rfc8620_S3_6_2_serdeAccountNotFound:
   ## accountNotFound round-trip.
   let me = methodError("accountNotFound")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metAccountNotFound
 
 testCase rfc8620_S3_6_2_serdeAccountNotSupportedByMethod:
   ## accountNotSupportedByMethod round-trip.
   let me = methodError("accountNotSupportedByMethod")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metAccountNotSupportedByMethod
 
 testCase rfc8620_S3_6_2_serdeAccountReadOnly:
   ## accountReadOnly round-trip.
   let me = methodError("accountReadOnly")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metAccountReadOnly
 
 testCase rfc8620_S3_6_2_serdeAnchorNotFound:
   ## anchorNotFound round-trip.
   let me = methodError("anchorNotFound")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metAnchorNotFound
 
 testCase rfc8620_S3_6_2_serdeUnsupportedSort:
   ## unsupportedSort round-trip.
   let me = methodError("unsupportedSort")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metUnsupportedSort
 
 testCase rfc8620_S3_6_2_serdeUnsupportedFilter:
   ## unsupportedFilter round-trip.
   let me = methodError("unsupportedFilter")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metUnsupportedFilter
 
 testCase rfc8620_S3_6_2_serdeCannotCalculateChanges:
   ## cannotCalculateChanges round-trip.
   let me = methodError("cannotCalculateChanges")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metCannotCalculateChanges
 
 testCase rfc8620_S3_6_2_serdeTooManyChanges:
   ## tooManyChanges round-trip.
   let me = methodError("tooManyChanges")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metTooManyChanges
 
 testCase rfc8620_S3_6_2_serdeRequestTooLarge:
   ## requestTooLarge round-trip.
   let me = methodError("requestTooLarge")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metRequestTooLarge
 
 testCase rfc8620_S3_6_2_serdeStateMismatch:
   ## stateMismatch round-trip.
   let me = methodError("stateMismatch")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metStateMismatch
 
 testCase rfc8620_S3_6_2_serdeFromAccountNotFound:
   ## fromAccountNotFound round-trip.
   let me = methodError("fromAccountNotFound")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metFromAccountNotFound
 
 testCase rfc8620_S3_6_2_serdeFromAccountNotSupportedByMethod:
   ## fromAccountNotSupportedByMethod round-trip.
   let me = methodError("fromAccountNotSupportedByMethod")
   let j = me.toJson()
-  let rt = MethodError.fromJson(j).get()
+  let rt = MethodError.fromWire(j).get()
   doAssert rt.kind == metFromAccountNotSupportedByMethod
 
 # =============================================================================
@@ -1635,49 +1633,49 @@ testCase rfc8620_S5_3_serdeForbidden:
   let se = setError("forbidden", description = Opt.some("not allowed"))
   let j = se.toJson()
   assertEq j{"type"}.getStr(""), "forbidden"
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setForbidden
 
 testCase rfc8620_S5_3_serdeOverQuota:
   ## SetError overQuota round-trip.
   let se = setError("overQuota")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setOverQuota
 
 testCase rfc8620_S5_3_serdeTooLarge:
   ## SetError tooLarge round-trip.
   let se = setError("tooLarge")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setTooLarge
 
 testCase rfc8620_S5_3_serdeRateLimit:
   ## SetError rateLimit round-trip.
   let se = setError("rateLimit")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setRateLimit
 
 testCase rfc8620_S5_3_serdeNotFound:
   ## SetError notFound round-trip.
   let se = setError("notFound")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setNotFound
 
 testCase rfc8620_S5_3_serdeInvalidPatch:
   ## SetError invalidPatch round-trip.
   let se = setError("invalidPatch")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setInvalidPatch
 
 testCase rfc8620_S5_3_serdeWillDestroy:
   ## SetError willDestroy round-trip.
   let se = setError("willDestroy")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setWillDestroy
 
 testCase rfc8620_S5_3_serdeInvalidProperties:
@@ -1690,7 +1688,7 @@ testCase rfc8620_S5_3_serdeInvalidProperties:
   assertEq j{"type"}.getStr(""), "invalidProperties"
   doAssert j{"properties"} != nil
   doAssert j{"properties"}.kind == JArray
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setInvalidProperties
   assertEq rt.properties.len, 3
   doAssert "subject" in rt.properties
@@ -1706,7 +1704,7 @@ testCase rfc8620_S5_3_serdeAlreadyExists:
   let j = se.toJson()
   assertEq j{"type"}.getStr(""), "alreadyExists"
   assertEq j{"existingId"}.getStr(""), "existingRecord42"
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setAlreadyExists
   assertEq $rt.existingId, "existingRecord42"
 
@@ -1714,7 +1712,7 @@ testCase rfc8620_S5_3_serdeSingleton:
   ## SetError singleton round-trip.
   let se = setError("singleton")
   let j = se.toJson()
-  let rt = SetError.fromJson(j).get()
+  let rt = SetError.fromWire(j).get()
   doAssert rt.kind == setSingleton
 
 # =============================================================================

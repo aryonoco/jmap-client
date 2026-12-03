@@ -11,9 +11,10 @@ import std/json
 
 import jmap_client
 import jmap_client/internal/serialisation/serde_errors
-import jmap_client/internal/serialisation/serde_session
 
 import ../mtestblock
+import ../mdecode
+import jmap_client/internal/serialisation/serde_session
 
 testCase fieldTypes:
   doAssert default(MethodError).extras is Opt[RawJson]
@@ -29,7 +30,7 @@ testCase extrasKeepUnknownMembers:
   doAssert parseJson(e.extras.get().text) == %*{"x-vendor": {"a": [1, 2]}, "n": 7}
 
 testCase noExtrasIsNone:
-  doAssert MethodError.fromJson(%*{"type": "serverFail"}).get().extras.isNone
+  doAssert MethodError.fromWire(%*{"type": "serverFail"}).get().extras.isNone
 
 testCase vendorCapabilityKeepsItsData:
   let cap =

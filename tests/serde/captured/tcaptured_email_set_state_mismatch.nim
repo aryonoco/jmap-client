@@ -22,7 +22,7 @@ testCase tcapturedEmailSetStateMismatch:
   doAssert inv.rawName == "error",
     "method-level errors arrive under the literal rawName 'error' (got " & inv.rawName &
       ")"
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(inv.arguments).expect("MethodError.fromJson")
   doAssert me.kind == metStateMismatch,
     "errorType must project as metStateMismatch (got " & $me.kind & ", rawType=" &
       me.rawType & ")"

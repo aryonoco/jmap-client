@@ -53,8 +53,8 @@ template roundtripSession(name: static string) =
 template roundtripRequestError(name: static string) =
   ## Round-trip an RFC 7807 problem-details fixture.
   block:
-    let j = loadCapturedFixture(name)
-    let parsed = RequestError.fromJson(j).expect("RequestError.fromJson " & name)
+    let text = loadCapturedText(name)
+    let parsed = RequestError.fromWireText(text).expect("RequestError.fromJson " & name)
     discard parsed.toJson()
 
 testCase tcapturedRoundTripIntegrity:
