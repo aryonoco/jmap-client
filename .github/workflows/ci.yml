@@ -133,6 +133,33 @@ jobs:
       - name: Lint (defect audits)
         run: just lint-defect-audits
 
+      - name: Lint (internal boundary)
+        run: just lint-internal-boundary
+
+      - name: Lint (typed builder JsonNode)
+        run: just lint-typed-builder-jsonnode
+
+      - name: Lint (sealed distinct)
+        run: just lint-sealed-distinct
+
+      - name: Lint (fallible constructor public arm)
+        run: just lint-fallible-ctor-public-arm
+
+      - name: Lint (no test backdoors)
+        run: just lint-h12-no-test-backdoors
+
+      - name: Lint (module paths snapshot)
+        run: just lint-module-paths
+
+      - name: Lint (error messages snapshot)
+        run: just lint-error-messages
+
+      - name: Lint (public API snapshot)
+        run: just lint-public-api
+
+      - name: Lint (type shapes snapshot)
+        run: just lint-type-shapes
+
       - name: Static analysis
         run: just analyse
 
