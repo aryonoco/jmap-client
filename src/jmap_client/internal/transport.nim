@@ -233,7 +233,9 @@ proc newHttpTransport*(
   ## RFC 9110 §10.1.5 makes User-Agent a SHOULD-send, not a MUST, and
   ## Stalwart / Apache James / Cyrus IMAP all accept any non-control-
   ## character UA including empty. Construction failure is lifted onto the
-  ## one rail.
+  ## one rail. A body over ``maxResponseBytes`` is refused as
+  ## ``tekResponseTooLarge`` before it is read when Content-Length says so;
+  ## zero means no cap here, and the client's ``Limits`` apply regardless.
   ?detectHttpTransportConfig(timeout, maxRedirects, maxResponseBytes).lift
   let headers =
     try:

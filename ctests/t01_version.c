@@ -17,6 +17,7 @@ _Static_assert(JMAP_E_MISUSE == 5, "ordinal locked");
 _Static_assert(JMAP_E_PROTOCOL == 6, "ordinal locked");
 _Static_assert(JMAP_E_METHOD == 7, "ordinal locked");
 _Static_assert(JMAP_E_SET == 8, "ordinal locked");
+_Static_assert(JMAP_E_LIMIT == 9, "ordinal locked");
 _Static_assert(JMAP_CLIENT_VERSION_MAJOR == 0, "version macro");
 _Static_assert(JMAP_CLIENT_VERSION_MINOR == 2, "version macro");
 _Static_assert(JMAP_CLIENT_VERSION_PATCH == 0, "version macro");
@@ -38,10 +39,12 @@ _Static_assert(JMAP_CLIENT_VERSION_PATCH == 0, "version macro");
 const int canned_never_starts = 1;
 
 int main(void) {
-  for (int c = 0; c <= 8; c++) {
+  for (int c = 0; c <= 9; c++) {
     const char *m = jmap_strerror((jmap_status)c);
     assert(m != NULL && strlen(m) > 0);
   }
+  assert(JMAP_E_LIMIT == 9);
+  assert(strcmp(jmap_strerror(JMAP_E_LIMIT), "limit exceeded") == 0);
   assert(strcmp(jmap_strerror((jmap_status)999), "unknown status code") == 0);
   assert(strcmp(jmap_version(), JMAP_EXPECTED_VERSION) == 0);
   printf("t01 ok\n");

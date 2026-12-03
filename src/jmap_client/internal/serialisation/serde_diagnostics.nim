@@ -76,3 +76,13 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
     return validationError(
       rootType, "maximum nesting depth (" & $v.maxDepth & ") exceeded" & suffix, ""
     )
+  of svkInvalidUtf8:
+    return validationError(rootType, "invalid UTF-8" & suffix, "")
+  of svkSyntax:
+    return validationError(rootType, "invalid JSON: " & v.syntaxDetail & suffix, "")
+  of svkTrailingData:
+    return validationError(rootType, "data after the JSON value" & suffix, "")
+  of svkLimit:
+    return validationError(
+      rootType, $v.limit & " (" & $v.configured & ") exceeded" & suffix, ""
+    )

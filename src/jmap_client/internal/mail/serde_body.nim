@@ -247,8 +247,8 @@ func fromJson*(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / "isEncodingProblem",
-        expectedKind: JBool,
-        actualKind: epNode.kind,
+        expectedKind: jkBool,
+        actualKind: toJsonKind(epNode.kind),
       )
     )
   let isEncodingProblem = epNode.getBool(false)
@@ -259,8 +259,8 @@ func fromJson*(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / "isTruncated",
-        expectedKind: JBool,
-        actualKind: trNode.kind,
+        expectedKind: jkBool,
+        actualKind: toJsonKind(trNode.kind),
       )
     )
   let isTruncated = trNode.getBool(false)

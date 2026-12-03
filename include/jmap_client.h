@@ -55,7 +55,8 @@ typedef enum {
   JMAP_E_MISUSE = 5,     /* caller bug: NULL argument, wrong handle */
   JMAP_E_PROTOCOL = 6,   /* malformed response, or not valid JMAP */
   JMAP_E_METHOD = 7,     /* the whole method call returned an error */
-  JMAP_E_SET = 8         /* the server refused the one new object */
+  JMAP_E_SET = 8,        /* the server refused the one new object */
+  JMAP_E_LIMIT = 9       /* a configured limit was exceeded */
 } jmap_status;
 
 /* Allocation hooks the library can be given in place of libc's. */
@@ -87,6 +88,11 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  * different thing in each. So the status is not a convenience. Read it
  * before you compare the string, or you cannot tell which of the two
  * you are holding.
+ *
+ * JMAP_E_LIMIT means a response passed one of the client's limits, for
+ * example a body longer than the response-size cap, whichever transport
+ * fetched it. Nothing of that response is returned. jmap_errmsg() names
+ * the limit and its configured value.
  */
 
 /*

@@ -255,7 +255,7 @@ testCase enforceBodySizeLimitExceeds:
   ## Scenario 46: body exceeds limit — TransportError returned directly.
   let bslR = enforceBodySizeLimit(10, "this body exceeds ten bytes")
   doAssert bslR.isErr, "expected Err for body exceeds limit"
-  doAssert bslR.error.kind == tekNetwork
+  doAssert bslR.error.kind == tekResponseTooLarge
   doAssert "exceeds limit" in bslR.error.message
 
 testCase enforceBodySizeLimitAtLimit:

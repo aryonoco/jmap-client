@@ -48,7 +48,7 @@ func fromJson*(
   discard $T # consumed for nimalyzer params rule
   if node.isNil:
     return
-      err(SerdeViolation(kind: svkNilNode, path: path, expectedKindForNil: JObject))
+      err(SerdeViolation(kind: svkNilNode, path: path, expectedKindForNil: jkObject))
   return wrapInner(parseRawJson($node), path)
 
 # =============================================================================

@@ -45,6 +45,26 @@ static:
     {.error: "svkEnumNotRecognised reachable through hub".}
   when declared(svkDepthExceeded):
     {.error: "svkDepthExceeded reachable through hub".}
+  when declared(svkInvalidUtf8):
+    {.error: "svkInvalidUtf8 reachable through hub".}
+  when declared(svkSyntax):
+    {.error: "svkSyntax reachable through hub".}
+  when declared(svkTrailingData):
+    {.error: "svkTrailingData reachable through hub".}
+  when declared(svkLimit):
+    {.error: "svkLimit reachable through hub".}
+  when declared(JsonKind):
+    {.error: "JsonKind reachable through hub".}
+  when declared(jkInteger):
+    {.error: "jkInteger reachable through hub".}
+  when declared(ItemFailure):
+    {.error: "ItemFailure reachable through hub".}
+  when declared(ItemPositionKind):
+    {.error: "ItemPositionKind reachable through hub".}
+  when declared(ipIndex):
+    {.error: "ipIndex reachable through hub".}
+  when declared(DecodeError):
+    {.error: "DecodeError reachable through hub".}
   when declared(jpeKey):
     {.error: "jpeKey reachable through hub".}
   when declared(jpeIndex):
@@ -63,6 +83,8 @@ static:
     {.error: "jsonPointerEscape reachable through hub".}
 
   # ---- Absence: serde_helpers ----
+  when declared(toJsonKind):
+    {.error: "toJsonKind reachable through hub".}
   when declared(expectKind):
     {.error: "expectKind reachable through hub".}
   when declared(fieldOfKind):

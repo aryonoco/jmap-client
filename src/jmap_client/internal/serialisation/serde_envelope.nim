@@ -101,8 +101,8 @@ func parseCreatedIds(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / "createdIds",
-        expectedKind: JObject,
-        actualKind: cnode.kind,
+        expectedKind: jkObject,
+        actualKind: toJsonKind(cnode.kind),
       )
     )
   var entries: seq[(CreationId, Id)] = @[]

@@ -194,7 +194,10 @@ func expectStringValue(
   if valNode.kind != JString:
     return err(
       SerdeViolation(
-        kind: svkWrongKind, path: path, expectedKind: JString, actualKind: valNode.kind
+        kind: svkWrongKind,
+        path: path,
+        expectedKind: jkString,
+        actualKind: toJsonKind(valNode.kind),
       )
     )
   return ok(valNode.getStr(""))
@@ -204,7 +207,10 @@ func expectNullValue(valNode: JsonNode, path: JsonPath): Result[void, SerdeViola
   if valNode.kind != JNull:
     return err(
       SerdeViolation(
-        kind: svkWrongKind, path: path, expectedKind: JNull, actualKind: valNode.kind
+        kind: svkWrongKind,
+        path: path,
+        expectedKind: jkNull,
+        actualKind: toJsonKind(valNode.kind),
       )
     )
   return ok()
@@ -357,7 +363,10 @@ func parseParamExtension(
   else:
     return err(
       SerdeViolation(
-        kind: svkWrongKind, path: path, expectedKind: JString, actualKind: valNode.kind
+        kind: svkWrongKind,
+        path: path,
+        expectedKind: jkString,
+        actualKind: toJsonKind(valNode.kind),
       )
     )
 

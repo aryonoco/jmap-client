@@ -18,8 +18,6 @@
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
 
-import std/json
-
 import ../types
 
 type JsonPathElementKind* = enum
@@ -77,11 +75,23 @@ func `$`*(p: JsonPath): string =
     of jpeIndex:
       result.add("/" & $elem.idx)
 
+type JsonKind* = enum
+  ## The kind of a JSON value as the wire shows it. Our own, so that a
+  ## violation never names a type of the tree it may not have been read
+  ## from. A number without fraction or exponent is an integer.
+  jkNull = "null"
+  jkBool = "boolean"
+  jkInteger = "integer"
+  jkNumber = "number"
+  jkString = "string"
+  jkArray = "array"
+  jkObject = "object"
+
 type SerdeViolationKind* = enum
   ## Enumerates the structural deserialisation-failure modes. Each variant
   ## corresponds to exactly one ``of`` arm in ``SerdeViolation``; adding a
   ## kind here forces a compile error in ``toValidationError``.
-  svkWrongKind ## Node present but the wrong ``JsonNodeKind``.
+  svkWrongKind ## Value present but of the wrong ``JsonKind``.
   svkNilNode ## Node absent where one was required (top-level only).
   svkMissingField ## Required object field not present.
   svkEmptyRequired ## Wire-boundary non-empty invariant violated.
@@ -90,6 +100,10 @@ type SerdeViolationKind* = enum
   svkConflictingFields ## Two mutually-exclusive fields both present.
   svkEnumNotRecognised ## Token outside the enum's accepted set.
   svkDepthExceeded ## Recursive nesting exceeded the stack-safety cap.
+  svkInvalidUtf8 ## A string is not well-formed UTF-8 (RFC 3629).
+  svkSyntax ## The text is not JSON.
+  svkTrailingData ## Something other than whitespace follows the value.
+  svkLimit ## A configured ``Limits`` value was exceeded.
 
 type SerdeViolation* {.ruleOff: "objects".} = object
   ## Structured deserialisation error. The ``path`` locates the violation
@@ -97,10 +111,10 @@ type SerdeViolation* {.ruleOff: "objects".} = object
   path*: JsonPath
   case kind*: SerdeViolationKind
   of svkWrongKind:
-    expectedKind*: JsonNodeKind
-    actualKind*: JsonNodeKind
+    expectedKind*: JsonKind
+    actualKind*: JsonKind
   of svkNilNode:
-    expectedKindForNil*: JsonNodeKind
+    expectedKindForNil*: JsonKind
   of svkMissingField:
     missingFieldName*: string
   of svkEmptyRequired:
@@ -119,3 +133,33 @@ type SerdeViolation* {.ruleOff: "objects".} = object
     rawValue*: string
   of svkDepthExceeded:
     maxDepth*: int
+  of svkInvalidUtf8, svkTrailingData:
+    discard
+  of svkSyntax:
+    syntaxDetail*: string
+  of svkLimit:
+    limit*: LimitKind
+    configured*: int
+
+type ItemPositionKind* = enum
+  ## Whether a failed entity sat in a JSON array or under an object key.
+  ipIndex
+  ipKey
+
+type ItemFailure* {.ruleOff: "objects".} = object
+  ## One entity record that failed to decode while its siblings did not.
+  ## Data on the result, not an error on the rail: one bad record must not
+  ## discard the rest of a method result.
+  id*: Opt[Id] ## the entity's id, when it could be recovered
+  violation*: SerdeViolation ## its path starts at the method result
+  case positionKind*: ItemPositionKind
+  of ipIndex:
+    index*: int
+  of ipKey:
+    key*: string
+
+type DecodeError* {.ruleOff: "objects".} = object
+  ## A decode call that failed as a whole. A limit overrun exactly when
+  ## ``violation.kind == svkLimit``.
+  violation*: SerdeViolation
+  offset*: int ## octet offset in the whole body; -1 when unknown

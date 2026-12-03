@@ -62,8 +62,8 @@ func fromJson*(
             SerdeViolation(
               kind: svkWrongKind,
               path: path / "updatedProperties" / i,
-              expectedKind: JString,
-              actualKind: elem.kind,
+              expectedKind: jkString,
+              actualKind: toJsonKind(elem.kind),
             )
           )
         props.add(elem.getStr(""))
@@ -73,8 +73,8 @@ func fromJson*(
         SerdeViolation(
           kind: svkWrongKind,
           path: path / "updatedProperties",
-          expectedKind: JArray,
-          actualKind: upNode.kind,
+          expectedKind: jkArray,
+          actualKind: toJsonKind(upNode.kind),
         )
       )
   return ok(MailboxChangesResponse(base: base, updatedProperties: updatedProperties))

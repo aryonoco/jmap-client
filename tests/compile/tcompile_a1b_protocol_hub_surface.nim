@@ -93,6 +93,7 @@ static:
   doAssert declared(ProtocolFault)
   doAssert declared(MethodFault)
   doAssert declared(SetFault)
+  doAssert declared(LimitFault)
   # identifiers.nim — BuilderId accessors stay public
   doAssert declared(clientBrand)
   doAssert declared(serial)
@@ -187,6 +188,8 @@ static:
   doAssert not declared(jmapProtocol)
   doAssert not declared(jmapMethod)
   doAssert not declared(jmapSet)
+  doAssert not declared(jmapLimit)
+  doAssert not declared(responseTooLarge)
   doAssert not declared(protocolMissingCall)
   doAssert not declared(protocolMalformedError)
   doAssert not declared(protocolDecode)

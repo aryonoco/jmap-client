@@ -35,7 +35,7 @@ testCase fromJsonNonObject: # scenario 3
     let res = emailFromJson(input)
     doAssert res.isErr, "expected Err for non-JObject input"
     doAssert res.unsafeError.kind == svkWrongKind, "error must be svkWrongKind"
-    doAssert res.unsafeError.expectedKind == JObject, "error must expect JObject"
+    doAssert res.unsafeError.expectedKind == jkObject, "error must expect an object"
 
 testCase fromJsonGoldenPath: # scenario 4
   let j = makeEmailJson()

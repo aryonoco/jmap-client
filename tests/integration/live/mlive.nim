@@ -1618,7 +1618,10 @@ proc postRawJmap*(
   let httpResp = transport.send(req).valueOr:
     let envR = Result[envelope.Response, JmapError].err(jmapTransport(error))
     return (respBody: "", envelopeResult: envR)
-  (respBody: httpResp.body, envelopeResult: parseJmapResponse(httpResp, rcApi))
+  (
+    respBody: httpResp.body,
+    envelopeResult: parseJmapResponse(httpResp, rcApi, defaultLimits()),
+  )
 
 proc postRawSingleInvocation*(
     target: LiveTestTarget,

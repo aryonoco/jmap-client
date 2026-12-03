@@ -30,6 +30,7 @@ type TransportErrorKind* = enum
   tekTls
   tekTimeout
   tekHttpStatus
+  tekResponseTooLarge ## the transport refused a body over its own size cap
 
 type TransportError* = object
   ## Pre-JMAP failure with an HTTP status code when applicable.
@@ -37,6 +38,8 @@ type TransportError* = object
   case kind*: TransportErrorKind
   of tekHttpStatus:
     httpStatus*: int
+  of tekResponseTooLarge:
+    limitBytes*: int ## the transport's configured cap in octets
   of tekNetwork, tekTls, tekTimeout:
     discard
 
@@ -54,7 +57,7 @@ func message*(te: TransportError): string =
   case te.kind
   of tekHttpStatus:
     "HTTP " & $te.httpStatus & ": " & te.detail
-  of tekNetwork, tekTls, tekTimeout:
+  of tekResponseTooLarge, tekNetwork, tekTls, tekTimeout:
     te.detail
 
 func `$`*(te: TransportError): string =
@@ -152,10 +155,12 @@ func classifyTransportException*(e: ref CatchableError): TransportError =
 func sizeLimitExceeded*(what: string, actual, limit: int): TransportError =
   ## Constructs a ``TransportError`` for a size-limit violation. Shared
   ## by body-length and Content-Length enforcement inside the default
-  ## HTTP transport.
-  transportError(
-    tekNetwork,
-    what & " exceeds limit: " & $actual & " bytes > " & $limit & " byte limit",
+  ## HTTP transport. Its own kind, so the client can report it as the
+  ## limit it is rather than as a network failure.
+  TransportError(
+    kind: tekResponseTooLarge,
+    detail: what & " exceeds limit: " & $actual & " bytes > " & $limit & " byte limit",
+    limitBytes: limit,
   )
 
 func enforceBodySizeLimit*(

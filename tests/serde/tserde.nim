@@ -40,14 +40,14 @@ testCase expectKindRejectsJNullAsWrongKind:
   let r = expectKind(newJNull(), JString, emptyJsonPath())
   doAssert r.isErr
   doAssert r.error.kind == svkWrongKind
-  doAssert r.error.actualKind == JNull
+  doAssert r.error.actualKind == jkNull
 
 testCase expectKindRejectsWrongKind:
   let r = expectKind(%42, JString, emptyJsonPath())
   doAssert r.isErr
   doAssert r.error.kind == svkWrongKind
-  doAssert r.error.expectedKind == JString
-  doAssert r.error.actualKind == JInt
+  doAssert r.error.expectedKind == jkString
+  doAssert r.error.actualKind == jkInteger
 
 testCase fieldOfKindMissing:
   ## Missing field yields svkMissingField anchored at the parent path.

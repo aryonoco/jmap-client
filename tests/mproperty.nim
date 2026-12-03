@@ -648,16 +648,20 @@ proc genValidationError*(rng: var Rand): ValidationError =
   validationError(tn, r, v)
 
 proc genTransportError*(rng: var Rand): TransportError =
-  ## Generates a random TransportError covering all 4 kind variants
-  ## (tekNetwork, tekTls, tekTimeout, tekHttpStatus) with random messages.
+  ## Generates a random TransportError covering all 5 kind variants
+  ## (tekNetwork, tekTls, tekTimeout, tekHttpStatus, tekResponseTooLarge)
+  ## with random messages.
   ## HTTP status codes drawn from common values (400, 401, 403, 404, 500, 502, 503).
   ## Does NOT generate: non-standard HTTP status codes, empty messages.
-  let kinds = [tekNetwork, tekTls, tekTimeout, tekHttpStatus]
+  let kinds = [tekNetwork, tekTls, tekTimeout, tekHttpStatus, tekResponseTooLarge]
   let kind = rng.oneOf(kinds)
   let msg = "error-" & $rng.rand(0 .. 999)
   case kind
   of tekHttpStatus:
     httpStatusError(rng.oneOf([400, 401, 403, 404, 500, 502, 503]), msg)
+  of tekResponseTooLarge:
+    let cap = rng.rand(1 .. 1_000_000)
+    sizeLimitExceeded("response body", cap + 1, cap)
   of tekNetwork, tekTls, tekTimeout:
     transportError(kind, msg)
 

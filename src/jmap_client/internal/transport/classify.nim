@@ -24,6 +24,7 @@ import results
 import ../transport
 import ../types/errors
 import ../types/envelope as envelope
+import ../types/limits
 import ../serialisation/serde
 import ../serialisation/serde_errors
 import ../serialisation/serde_envelope
@@ -107,18 +108,27 @@ proc classifyStatus(
     )
   ok()
 
+func enforceResponseCap(body: string, limits: Limits): Result[void, JmapError] =
+  ## The response-size cap for every transport, not only the built-in one,
+  ## which a custom transport need not imitate. Checked before anything
+  ## parses the body, problem details included.
+  if body.len > limits.maxResponseBytes:
+    return err(jmapLimit(responseTooLarge(limits.maxResponseBytes)))
+  ok()
+
 proc parseJmapJson*(
-    httpResp: HttpResponse, context: RequestContext
+    httpResp: HttpResponse, context: RequestContext, limits: Limits
 ): Result[JsonNode, JmapError] =
   ## Classifies the HTTP response and parses the body as JSON.
   ## Returns the parsed ``JsonNode`` on 2xx with ``application/json``
   ## Content-Type. Used by ``fetchSession`` — the caller invokes
   ## ``Session.fromJson`` on the result.
+  ?enforceResponseCap(httpResp.body, limits)
   ?classifyStatus(httpResp.statusCode, httpResp.contentType, httpResp.body, context)
   parseJsonBody(httpResp.body, context)
 
 proc parseJmapResponse*(
-    httpResp: HttpResponse, context: RequestContext
+    httpResp: HttpResponse, context: RequestContext, limits: Limits
 ): Result[envelope.Response, JmapError] =
   ## Classifies the HTTP response, parses the body as JSON, detects
   ## RFC 7807 problem details on HTTP 200 (``jeRequest``), and decodes the
@@ -126,7 +136,7 @@ proc parseJmapResponse*(
   ## is no single method call to localise the whole-envelope fault to). Used
   ## by ``send`` and by tests that POST adversarial bodies through their own
   ## transport.
-  let respJson = ?parseJmapJson(httpResp, context)
+  let respJson = ?parseJmapJson(httpResp, context, limits)
   if respJson.kind == JObject and respJson.hasKey("type") and
       not respJson.hasKey("methodResponses"):
     let reqErrResult = RequestError.fromJson(respJson)

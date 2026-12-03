@@ -20,6 +20,19 @@ import ../types/raw_json
 import ./serde
 import ./serde_diagnostics
 
+func toJsonKind*(k: JsonNodeKind): JsonKind =
+  ## The tree's node kind as the violation names it. ``std/json`` parses a
+  ## number with neither fraction nor exponent as ``JInt``, which is exactly
+  ## ``jkInteger``.
+  case k
+  of JNull: jkNull
+  of JBool: jkBool
+  of JInt: jkInteger
+  of JFloat: jkNumber
+  of JString: jkString
+  of JArray: jkArray
+  of JObject: jkObject
+
 func expectKind*(
     node: JsonNode, expected: JsonNodeKind, path: JsonPath
 ): Result[void, SerdeViolation] =
@@ -28,12 +41,18 @@ func expectKind*(
   ## document was expected but absent. A non-nil wrong-kind node maps to
   ## ``svkWrongKind`` at the current path.
   if node.isNil:
-    return
-      err(SerdeViolation(kind: svkNilNode, path: path, expectedKindForNil: expected))
+    return err(
+      SerdeViolation(
+        kind: svkNilNode, path: path, expectedKindForNil: toJsonKind(expected)
+      )
+    )
   if node.kind != expected:
     return err(
       SerdeViolation(
-        kind: svkWrongKind, path: path, expectedKind: expected, actualKind: node.kind
+        kind: svkWrongKind,
+        path: path,
+        expectedKind: toJsonKind(expected),
+        actualKind: toJsonKind(node.kind),
       )
     )
   return ok()
@@ -53,8 +72,8 @@ func fieldOfKind*(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / key,
-        expectedKind: expected,
-        actualKind: child.kind,
+        expectedKind: toJsonKind(expected),
+        actualKind: toJsonKind(child.kind),
       )
     )
   return ok(child)

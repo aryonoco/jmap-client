@@ -105,8 +105,8 @@ func fromJson*(
         SerdeViolation(
           kind: svkWrongKind,
           path: path / key,
-          expectedKind: JBool,
-          actualKind: val.kind,
+          expectedKind: jkBool,
+          actualKind: toJsonKind(val.kind),
         )
       )
     if not val.getBool(false):

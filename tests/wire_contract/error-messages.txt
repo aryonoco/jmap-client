@@ -33,6 +33,8 @@
   operation timed out
 [httpStatusError(503, "Service Unavailable")]
   HTTP 503: Service Unavailable
+[sizeLimitExceeded("response body", 1001, 1000)]
+  response body exceeds limit: 1001 bytes > 1000 byte limit
 
 ## RequestError
 [requestError("urn:ietf:params:jmap:error:unknownCapability", detail = Opt.some("missing urn:ietf:params:jmap:contacts"))]
@@ -99,3 +101,15 @@
   method Email/get failed: serverFail: internal error
 [jmapSet(setFault(mnEmailSet, setError("overQuota")))]
   Email/set create failed: overQuota
+[toJmapError(sizeLimitExceeded("response body", 1001, 1000))]
+  limit exceeded: maxResponseBytes (1000)
+[toJmapError(DecodeError(violation: SerdeViolation(kind: svkLimit, path: emptyJsonPath() / "list" / 3, limit: lkStringBytes, configured: 10), offset: 42))]
+  limit exceeded: maxStringBytes (10) at /list/3 at octet 42
+[jmapProtocol(protocolDecode(SerdeViolation(kind: svkWrongKind, path: emptyJsonPath() / "methodResponses", expectedKind: jkArray, actualKind: jkObject)))]
+  malformed response: response: expected array, got object at /methodResponses
+[jmapProtocol(protocolDecode(SerdeViolation(kind: svkInvalidUtf8, path: emptyJsonPath() / "list" / 0 / "subject")))]
+  malformed response: response: invalid UTF-8 at /list/0/subject
+[jmapProtocol(protocolDecode(SerdeViolation(kind: svkSyntax, path: emptyJsonPath(), syntaxDetail: "unexpected end of input")))]
+  malformed response: response: invalid JSON: unexpected end of input
+[jmapProtocol(protocolDecode(SerdeViolation(kind: svkTrailingData, path: emptyJsonPath())))]
+  malformed response: response: data after the JSON value

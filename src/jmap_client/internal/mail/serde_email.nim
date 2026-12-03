@@ -290,8 +290,8 @@ func parseBodyFields(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / "hasAttachment",
-        expectedKind: JBool,
-        actualKind: haNode.kind,
+        expectedKind: jkBool,
+        actualKind: toJsonKind(haNode.kind),
       )
     )
   let hasAttachment = haNode.getBool(false)

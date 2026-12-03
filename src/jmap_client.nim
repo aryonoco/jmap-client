@@ -66,6 +66,7 @@ type JmapStatus {.size: sizeof(cint).} = enum
   jsProtocol = 6
   jsMethod = 7
   jsSet = 8
+  jsLimit = 9
 
 func statusOf(kind: JmapErrorKind): JmapStatus =
   ## The C projection of the error rail: one arm, one ordinal, locked at
@@ -79,6 +80,7 @@ func statusOf(kind: JmapErrorKind): JmapStatus =
   of jeProtocol: jsProtocol
   of jeMethod: jsMethod
   of jeSet: jsSet
+  of jeLimit: jsLimit
 
 func asCint(s: JmapStatus): cint =
   ## The wire-stable ordinal a C caller's switch statement matches on.
@@ -137,6 +139,8 @@ func statusText(s: JmapStatus): cstring =
     cstring"method-level error"
   of jsSet:
     cstring"set-level error"
+  of jsLimit:
+    cstring"limit exceeded"
 
 proc jmapStrerror(
     code: cint
@@ -188,9 +192,12 @@ func wireErrorTypeOf(err: JmapError): string =
   ## only mean "no typed error". Exhaustive over JmapErrorKind so a new
   ## arm is a compile error here, not a silent gap.
   case err.kind
-  of jeValidation, jeTransport, jeRequest, jeSession, jeMisuse, jeProtocol: ""
-  of jeMethod: err.methodFault.error.rawType
-  of jeSet: err.setFault.error.rawType
+  of jeValidation, jeTransport, jeRequest, jeSession, jeMisuse, jeProtocol, jeLimit:
+    ""
+  of jeMethod:
+    err.methodFault.error.rawType
+  of jeSet:
+    err.setFault.error.rawType
 
 proc recordError(h: ptr JmapClientHandle, err: JmapError): cint =
   ## Renders the diagnostic at record time so the errmsg/errtype borrows

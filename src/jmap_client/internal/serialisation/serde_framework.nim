@@ -76,8 +76,8 @@ func fromJson*(
       SerdeViolation(
         kind: svkWrongKind,
         path: path / "isAscending",
-        expectedKind: JBool,
-        actualKind: ascNode.kind,
+        expectedKind: jkBool,
+        actualKind: toJsonKind(ascNode.kind),
       )
     )
   # Strict on wrong-kind (above); the absent/true/false mapping is the shared

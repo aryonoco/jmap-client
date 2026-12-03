@@ -235,7 +235,7 @@ testCase serverCapabilityDeserCkCoreMissingField:
   let res = ServerCapability.fromJson("urn:ietf:params:jmap:core", j)
   doAssert res.isErr
   doAssert res.error.kind == svkNilNode
-  doAssert res.error.expectedKindForNil == JInt
+  doAssert res.error.expectedKindForNil == jkInteger
 
 testCase serverCapabilityDeserUnknownUri:
   let data = %*{"maxFoosFinangled": 42}
@@ -272,8 +272,8 @@ testCase serverCapabilityCoreBranchInvalidCoreData:
   let res = ServerCapability.fromJson("urn:ietf:params:jmap:core", %*[1, 2, 3])
   doAssert res.isErr
   doAssert res.error.kind == svkWrongKind
-  doAssert res.error.expectedKind == JObject
-  doAssert res.error.actualKind == JArray
+  doAssert res.error.expectedKind == jkObject
+  doAssert res.error.actualKind == jkArray
 
 # =============================================================================
 # C. ServerCapability variant round-trips and edge cases

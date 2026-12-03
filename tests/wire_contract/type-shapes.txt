@@ -837,6 +837,8 @@
     methodFault*: MethodFault
   of jeSet:
     setFault*: SetFault
+  of jeLimit:
+    limit*: LimitFault
 
 ## JmapErrorKind [jmap_client/internal/protocol/jmap_error]
   jeValidation
@@ -847,6 +849,7 @@
   jeProtocol
   jeMethod
   jeSet
+  jeLimit
 
 ## JmapInt [jmap_client/internal/types/primitives]
 
@@ -863,6 +866,12 @@
   kspHasKeyword = "hasKeyword"
   kspAllInThreadHaveKeyword = "allInThreadHaveKeyword"
   kspSomeInThreadHaveKeyword = "someInThreadHaveKeyword"
+
+## LimitFault [jmap_client/internal/protocol/jmap_error]
+  limit*: LimitKind
+  configured*: int
+  path*: JsonPath
+  offset*: Opt[int]
 
 ## LimitKind [jmap_client/internal/types/limits]
   lkResponseBytes = "maxResponseBytes"
@@ -1582,6 +1591,8 @@
   case kind*: TransportErrorKind
   of tekHttpStatus:
     httpStatus*: int
+  of tekResponseTooLarge:
+    limitBytes*: int
   of tekNetwork, tekTls, tekTimeout:
 
 ## TransportErrorKind [jmap_client/internal/types/errors]
@@ -1589,6 +1600,7 @@
   tekTls
   tekTimeout
   tekHttpStatus
+  tekResponseTooLarge
 
 ## UTCDate [jmap_client/internal/types/primitives]
 

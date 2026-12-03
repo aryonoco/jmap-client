@@ -9,9 +9,10 @@ type DebugCallback
 type JmapClient
 type WireDirection
 proc fetchSession (client: JmapClient): JmapResult[Session]
-proc initJmapClient (endpoint: SessionEndpoint, credential: Credential): Result[JmapClient, JmapError]
-proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, transport: Transport): Result[JmapClient, JmapError]
+proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, limits = defaultLimits()): Result[JmapClient, JmapError]
+proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, transport: Transport, limits = defaultLimits()): Result[JmapClient, JmapError]
 func isSessionStale (client: JmapClient, dr: DispatchedResponse): bool
+func limits (client: JmapClient): Limits
 proc newBuilder (client: JmapClient): RequestBuilder
 proc refreshSessionIfStale (client: JmapClient, dr: DispatchedResponse): JmapResult[bool]
 proc send (client: JmapClient, req: sink BuiltRequest): JmapResult[DispatchedResponse]
@@ -975,6 +976,7 @@ template registerSettableEntity (T: typedesc)
 
 ## jmap_client/internal/protocol/jmap_error
 func $ (err: JmapError): string
+func $ (lf: LimitFault): string
 func $ (m: Misuse): string
 func $ (mf: MethodFault): string
 func $ (p: ProtocolFault): string
@@ -983,6 +985,7 @@ func $ (sf: SetFault): string
 type JmapError
 type JmapErrorKind
 type JmapResult [T]
+type LimitFault
 type MethodFault
 type MethodOutcome [T]
 type MethodOutcomeKind
@@ -992,6 +995,7 @@ type ProtocolFaultKind
 type SessionFault
 type SetFault
 func fulfil [T](outcome: MethodOutcome[T], methodName: MethodName): Result[T, JmapError]
+enumfield jeLimit
 enumfield jeMethod
 enumfield jeMisuse
 enumfield jeProtocol
@@ -1007,6 +1011,7 @@ func jmapValidation (violation: ValidationError): JmapError
 func jmapValidation (violations: NonEmptySeq[ValidationError]): JmapError
 func lift [T; E](r: Result[T, E]): Result[T, JmapError]
 func message (err: JmapError): string
+func message (lf: LimitFault): string
 func message (m: Misuse): string
 func message (mf: MethodFault): string
 func message (p: ProtocolFault): string
@@ -1233,6 +1238,7 @@ enumfield setWillDestroy
 func sizeLimitExceeded (what: string, actual, limit: int): TransportError
 enumfield tekHttpStatus
 enumfield tekNetwork
+enumfield tekResponseTooLarge
 enumfield tekTimeout
 enumfield tekTls
 func transportError (kind: TransportErrorKind, detail: string): TransportError
