@@ -240,6 +240,9 @@ jobs:
       - name: Run tests
         run: just test
 
+      - name: Run slow decode tests
+        run: just test-slow-decode
+
       # The fuzz build's toolchain: clang-19 compiles the Nim objects with
       # libFuzzer's coverage counters, libclang-rt-19-dev carries libFuzzer
       # and the sanitiser runtimes, and llvm-19 provides llvm-ar (which

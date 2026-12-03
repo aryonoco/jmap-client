@@ -504,6 +504,13 @@ test-file file:
     @echo "Running test: {{ file }}"
     testament pat {{ file }}
 
+# The decode tests too slow for `test`, which skip-lists them: the 45 MB
+# email list under the default limits, and the no-leak sweep of malformed
+# bodies. Each runs as `test-file` runs it.
+test-slow-decode:
+    testament pat tests/stress/tbulk_decode.nim
+    testament pat tests/memory/tmem_no_leak.nim
+
 # =============================================================================
 # FUZZING
 # =============================================================================
@@ -524,9 +531,9 @@ fuzz-build:
 # return through var parameters and the doors bind before ok().
 # A target whose seeds and runs do not fit well inside 8 s on a CI runner
 # gets a lower count here; the 10 s cap is never raised. The counts below
-# 20,000 each finish in about 3 s on one devcontainer core: a target that
-# runs out of time stops at 8 s and passes, but its run count is then no
-# longer fixed, and it sits close to the kill.
+# 20,000 each finish in about 3 s on one devcontainer core. A target that
+# runs out of time stops at 8 s with exit 0 but fewer runs than its count,
+# and that fails the gate: the run count is part of what is fixed.
 fuzz-ci: fuzz-build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -585,7 +592,17 @@ fuzz-ci: fuzz-build
             -max_total_time=8 -rss_limit_mb=4096 -detect_leaks=1 \
             -artifact_prefix="$fuzz/" >"$log" 2>&1 || status=$?
         case "$status" in
-        0) echo "$name: $(grep -E '^Done ' "$log" || echo 'no Done line')" ;;
+        0)
+            # A run cut short by -max_total_time also exits 0; only the
+            # configured count is the fixed run the gate promises.
+            done_runs=$(sed -n 's/^Done \([0-9][0-9]*\) runs in .*/\1/p' "$log")
+            if [ -z "$done_runs" ] || [ "$done_runs" -lt "${runs[$name]}" ]; then
+                echo "$name: ran ${done_runs:-no} of ${runs[$name]} runs before -max_total_time (log: $log)" >&2
+                failed+=("$name")
+            else
+                echo "$name: $(grep -E '^Done ' "$log")"
+            fi
+            ;;
         137)
             echo "$name: killed at 10 s" >&2
             failed+=("$name")
@@ -1236,7 +1253,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test fuzz-ci
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test test-slow-decode fuzz-ci
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"
