@@ -24,6 +24,8 @@ import ./types/errors
 import ./types/field_echo
 import ./types/credential
 import ./types/session_endpoint
+import ./types/limits
+import ./types/raw_json
 
 export results
 # ``TokenViolation`` (with its members) and the ``detect*`` token validators are
@@ -59,3 +61,6 @@ export errors except
 export field_echo
 export credential except authorizationHeaderValue
 export session_endpoint except asDirectUrl, asDiscoveryDomain
+export limits
+# ``parseRawJson`` is the decoder's constructor; consumers only read raw text.
+export raw_json except parseRawJson

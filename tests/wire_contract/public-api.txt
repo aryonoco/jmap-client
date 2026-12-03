@@ -1303,6 +1303,24 @@ func parseJmapState (raw: string): Result[JmapState, ValidationError]
 func parseMethodCallId (raw: string): Result[MethodCallId, ValidationError]
 func serial (b: BuilderId): uint64
 
+## jmap_client/internal/types/limits
+type LimitKind
+type Limits
+func defaultLimits (): Limits
+enumfield lkDepth
+enumfield lkListLength
+enumfield lkMemoryBytes
+enumfield lkResponseBytes
+enumfield lkStringBytes
+func maxDepth (l: Limits): int
+const maxDepthCeiling : int literal(880)
+func maxListLength (l: Limits): int
+func maxMemoryBytes (l: Limits): int
+func maxResponseBytes (l: Limits): int
+func maxStringBytes (l: Limits): int
+func parseLimits (maxResponseBytes = 50000000, maxDepth = 300, maxListLength = 1000000, maxStringBytes = Opt.none(int), maxMemoryBytes = Opt.none(int)): Result[Limits, ValidationError]
+func value (l: Limits, k: LimitKind): int
+
 ## jmap_client/internal/types/methods_enum
 type MethodEntity
 type MethodName
@@ -1392,6 +1410,12 @@ func parseUtcDate (raw: string): Result[UTCDate, ValidationError]
 func toInt64 (j: JmapInt): int64
 func toInt64 (m: MaxChanges): int64
 func toInt64 (u: UnsignedInt): int64
+
+## jmap_client/internal/types/raw_json
+func $ (r: RawJson): string
+func == (a, b: RawJson): bool
+type RawJson
+func text (r: RawJson): lent string
 
 ## jmap_client/internal/types/session
 func $ (t: UriTemplate): string

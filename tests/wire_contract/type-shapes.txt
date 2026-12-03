@@ -864,6 +864,15 @@
   kspAllInThreadHaveKeyword = "allInThreadHaveKeyword"
   kspSomeInThreadHaveKeyword = "someInThreadHaveKeyword"
 
+## LimitKind [jmap_client/internal/types/limits]
+  lkResponseBytes = "maxResponseBytes"
+  lkDepth = "maxDepth"
+  lkStringBytes = "maxStringBytes"
+  lkListLength = "maxListLength"
+  lkMemoryBytes = "maxMemoryBytes"
+
+## Limits [jmap_client/internal/types/limits]
+
 ## MailAccountCapabilities [jmap_client/internal/types/account_capability_schemas]
   maxMailboxesPerEmail*: Opt[UnsignedInt]
   maxMailboxDepth*: Opt[UnsignedInt]
@@ -1308,6 +1317,8 @@
 ## RFC5321Keyword [jmap_client/internal/types/submission_atoms]
 
 ## RFC5321Mailbox [jmap_client/internal/mail/submission_mailbox]
+
+## RawJson [jmap_client/internal/types/raw_json]
 
 ## RefPath [jmap_client/internal/types/methods_enum]
   rpUnknown
