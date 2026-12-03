@@ -2,12 +2,12 @@
 # Copyright (c) 2026 Aryan Ameri
 #
 # begin Nimble config (version 2)
+--noNimblePath
 when withDir(thisDir(), system.fileExists("nimble.paths")):
   include "nimble.paths"
 # end Nimble config
 
 system.switch("path", system.thisDir() & "/src")
-system.switch("path", system.thisDir() & "/vendor/nim-results")
 # Compiler switches — duplicated from jmap_client.nimble because the Nim
 # compiler reads config.nims but NOT .nimble files. Without these lines,
 # the flags declared in the .nimble file are never enforced by nim c,
@@ -31,8 +31,7 @@ system.switch("experimental", "strictEffects")
 # would hit testament test files that use underscored block names
 # (rfc8620_S1_2_..., regression_2026_03_...) as a deliberate traceability
 # convention. Enforcement over src/ lives in the `just lint-style` recipe,
-# which runs --styleCheck:error + --hintAsError:Name per-file over src/ only
-# and filters vendor/ style diagnostics out.
+# which runs --styleCheck:error + --hintAsError:Name per-file over src/ only.
 
 # =============================================================================
 # Warnings as errors — every on-by-default warning promoted to an error.
@@ -237,9 +236,9 @@ system.switch("assertions", "on")
 #   strictCaseObjects — not enabled globally here because stdlib/JsonNode
 #     patterns fire under the checker. Enabled per-file in src/ via
 #     {.experimental: "strictCaseObjects".}; see CLAUDE.md. Requires the
-#     vendored nim-results copy at vendor/nim-results/, which case-wraps
-#     the raise*/map*Err helpers that cannot be expressed strict-clean
-#     under upstream 0.5.1.
+#     nim-results fork pinned in jmap_client.nimble, which case-wraps the
+#     raise*/map*Err helpers that cannot be expressed strict-clean under
+#     upstream 0.5.1.
 #
 #   views — enables borrowing/view types (`openArray` as first-class view,
 #     `lent` returns). Experimental lifetime tracking; fires on valid stdlib

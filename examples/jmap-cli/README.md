@@ -15,8 +15,9 @@ P29 and tracker item C1.
 The entry module is `jmap_cli.nim` (Nim module names cannot contain a
 hyphen); the conventional run-name `jmap-cli` comes from `-o:`. The build
 config (`nim.cfg`) pins the consumer contract: `--mm:arc --threads:on
---panics:on` and `--path` to `src/` and the vendored `nim-results`. It
-deliberately does **not** enable the library's own warning-as-error
+--panics:on` and `--path` to `src/`; the pinned dependencies come from
+the repository's `nimble.paths`, which `nimble setup` writes from
+`nimble.lock`. It deliberately does **not** enable the library's own warning-as-error
 battery — and the sample compiles cleanly with or without it (a recorded
 positive: the API leaks no strictness onto consumers).
 

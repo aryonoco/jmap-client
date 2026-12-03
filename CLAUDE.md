@@ -91,6 +91,7 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just lint-binary [flavour]` - Binary gates over the shared library and the archive (`scripts/binary_gates.sh`): exports equal the header's functions, SONAME, `DT_NEEDED` (`tests/wire_contract/dt-needed.txt`), no allocator escapes, no foreign frees, and in release no call-depth check
 - `just lint-version` - H21: the nimble version, header macros, `jmap_version()`, SONAME and version node agree
 - `just lint-banned-imports` - H22: no module under `src/` imports a standard module that hands Nim a libc-allocated buffer
+- `just lint-one-results` - H24: a probe importing every decode dependency compiles exactly one `results.nim`, the one `nimble.lock` pins
 - `just lint-runtime-define` - A consumer's own `--app:lib` around `import jmap_client` builds without the runtime file; `-d:jmcRuntime` outside a library build is an error
 - `just build-c-bench` - Build `examples/jmap-c-cli` against `include/jmap_client.h` alone
 - `just fmt` - Format all source files with nph
@@ -98,7 +99,7 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just lint` - Run lint checks
 - `just analyse` - Run nimalyzer static analysis
 - `just check` - Every quality gate except reuse, build and tests
-- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build` and `build-release`, `test-c-unit`, `lint-binary` (both flavours), H21, the H18/H19/H20 C-header gates, `lint-runtime-define`, H22, then `test-c`, `test-c-hygiene`, `test-c-hooks`, `test-c-flavour` and `test-c-links` (each in both flavours), `build-c-bench`, `test`. Requires a C toolchain and GNU binutils (`ld`, `objcopy`, `ar`, `nm`, `readelf`), not just Nim.
+- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build` and `build-release`, `test-c-unit`, `lint-binary` (both flavours), H21, the H18/H19/H20 C-header gates, `lint-runtime-define`, H22, H24, then `test-c`, `test-c-hygiene`, `test-c-hooks`, `test-c-flavour` and `test-c-links` (each in both flavours), `build-c-bench`, `test`. Requires a C toolchain and GNU binutils (`ld`, `objcopy`, `ar`, `nm`, `readelf`), not just Nim.
 - `just stalwart-up` / `stalwart-down` / `stalwart-reset` — Stalwart only
 - `just james-up` / `james-down` / `james-reset` — Apache James only
 - `just cyrus-up` / `cyrus-down` / `cyrus-reset` — Cyrus IMAP only
@@ -110,9 +111,25 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 
 ## Dependencies
 
-One dependency: `nim-results`  for `Result[T, E]`,
-`Opt[T]`, and the `?` operator. vendored and patched in `vendor/nim-results`
+`jmap_client.nimble` requires each fork by URL and full commit, the head
+of its `jmap-client/battery` branch; nimble resolves the rest by name.
+`nimble.lock` is committed; `nimble install -d` then `nimble setup`
+restores it and writes the git-ignored `nimble.paths` that `config.nims`
+includes. `nim-results` gives `Result[T, E]`, `Opt[T]` and the `?`
+operator; the other packages are the JSON decoder and what it needs.
 All other imports are from Nim's standard library.
+
+| Package | Source | Pin |
+|---|---|---|
+| nim-json-serialization | `aryonoco/`, branch `jmap-client/battery` | `f9b0b11`: upstream v0.5.0, `Uninit` fixes, the `rawControlChars` and `leadingZeros` reader flags |
+| nim-serialization | `aryonoco/`, same branch | `e3f2831`: upstream v0.5.5, `Uninit` fixes |
+| nim-faststreams | `aryonoco/`, same branch | `393c6d7`: upstream 0.6.0, no `NULL + 0` on empty input |
+| nim-results | `aryonoco/`, same branch | `7aee79c`: upstream 0.5.1, the `strictCaseObjects` case-wraps and the pure defect-value probe |
+| nim-stew, nim-unittest2 | status-im, unmodified | as the lock resolves |
+
+A dependency that trips the compiler battery is fixed in its fork, never
+filtered or suppressed here. `just lint-one-results` (H24) fails if any
+other copy of `results` shadows the fork.
 
 ## Compiler Flags
 

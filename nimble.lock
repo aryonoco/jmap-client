@@ -1,0 +1,99 @@
+{
+  "version": 2,
+  "packages": {
+    "nim": {
+      "version": "2.2.14",
+      "vcsRevision": "44b94bcab08cc3c61c942f91d8a7d2cd3ac222b6",
+      "url": "https://github.com/nim-lang/Nim.git",
+      "downloadMethod": "git",
+      "dependencies": [],
+      "checksums": {
+        "sha1": "860024ec432566ac25df3895b516690b3954fde6"
+      }
+    },
+    "unittest2": {
+      "version": "0.3.0",
+      "vcsRevision": "19701632b4f287b3012a5e435a9d829b0f66c605",
+      "url": "https://github.com/status-im/nim-unittest2",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim"
+      ],
+      "checksums": {
+        "sha1": "a14b3648dc8bbbaefd0b16d9567b567cc264b042"
+      }
+    },
+    "results": {
+      "version": "#7aee79c49cc5ac7d52bc46f688f39a58d67e9a7e",
+      "vcsRevision": "7aee79c49cc5ac7d52bc46f688f39a58d67e9a7e",
+      "url": "https://github.com/aryonoco/nim-results",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim"
+      ],
+      "checksums": {
+        "sha1": "a309311261aef996f189044616b9c28751952bbf"
+      }
+    },
+    "stew": {
+      "version": "0.6.5",
+      "vcsRevision": "29c11c7264289cc4c423f0e0662effbc5fdc6f61",
+      "url": "https://github.com/status-im/nim-stew",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "results",
+        "unittest2"
+      ],
+      "checksums": {
+        "sha1": "a3a45ca328b113b531f4d3531d928a6f06eb3d71"
+      }
+    },
+    "faststreams": {
+      "version": "#393c6d7cd567379e9ee6cf0b689de2a5f4619039",
+      "vcsRevision": "393c6d7cd567379e9ee6cf0b689de2a5f4619039",
+      "url": "https://github.com/aryonoco/nim-faststreams",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "stew",
+        "unittest2"
+      ],
+      "checksums": {
+        "sha1": "24f27c6609979cf739742dedb1159a5ec492fb4e"
+      }
+    },
+    "serialization": {
+      "version": "#e3f2831148d57aa2c97a0344cd28f4623c6c536f",
+      "vcsRevision": "e3f2831148d57aa2c97a0344cd28f4623c6c536f",
+      "url": "https://github.com/aryonoco/nim-serialization",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "faststreams",
+        "stew",
+        "unittest2"
+      ],
+      "checksums": {
+        "sha1": "86e3617c6105a9bf79783c3943c43407f7186095"
+      }
+    },
+    "json_serialization": {
+      "version": "#f9b0b11594a7642ac9baa0cd75678fafa5bedb41",
+      "vcsRevision": "f9b0b11594a7642ac9baa0cd75678fafa5bedb41",
+      "url": "https://github.com/aryonoco/nim-json-serialization",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "faststreams",
+        "results",
+        "serialization",
+        "stew"
+      ],
+      "checksums": {
+        "sha1": "1f1d25c55b56e9ea50f8f0c61f8877d5bb3b5410"
+      }
+    }
+  },
+  "tasks": {}
+}

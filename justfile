@@ -762,9 +762,9 @@ lint-isolated:
 # Per-file iteration (not a single transitive pass) so orphan modules — files
 # not yet imported from the library entry point — are also covered; that
 # matches lint-isolated's rationale. --errorMax:0 keeps the compiler going
-# past vendored style noise (vendor/nim-results uses non-NEP1 casing we do
-# not control); vendor/ diagnostics are filtered out and any src/-scoped
-# style error fails the recipe. Tests are deliberately excluded — testament
+# so every style error is listed, and any style error fails the recipe,
+# a dependency's included: it is fixed in that dependency's fork, never
+# filtered here. Tests are deliberately excluded — testament
 # specs use underscored block names (rfc8620_S1_2_... / regression_2026_03_...)
 
 # by convention.
@@ -777,13 +777,13 @@ lint-style:
         xargs -0 -n1 -P"$(nproc)" bash -c '
             file="$1"
             output=$(nim check --errorMax:0 --hints:off --styleCheck:error --hintAsError:Name "$file" 2>&1 || true)
-            src_errors=$(echo "$output" | grep -vE "vendor/.*Error: .* should be" | grep -E "Error: .* should be" || true)
+            src_errors=$(echo "$output" | grep -E "Error: .* should be" || true)
             if [[ -n "$src_errors" ]]; then
                 printf "\n=== FAIL: %s ===\n%s\n" "$file" "$src_errors"
                 exit 1
             fi
         ' --
-    echo "Style check passed (vendor/ diagnostics tolerated)"
+    echo "Style check passed"
 
 # Enforce the public/internal boundary (A1, P5). Fails CI on any
 # `import jmap_client/internal/...` outside src/jmap_client/** or
@@ -835,6 +835,56 @@ lint-banned-imports:
     @echo "Running H22 banned-import lint..."
     nim r --hints:off --warnings:off tests/lint/h22_banned_imports.nim
     @echo "H22 banned-import lint passed"
+
+# H24 one results. Nim drops a repeated --path and lets the last new one
+# win, so a stray copy of `results` on the search path silently replaces
+# the pinned fork. The probe imports every decode dependency; exactly one
+# results.nim may be processed, it must come from a nimble package
+# directory, and that directory must be the one nimble.lock names (nimble
+# keeps every installed copy, so the package name alone does not tell
+# the fork from upstream). json_serialization/pkg/results.nim is that
+# package's adapter module, not a copy of `results`, so it is not counted.
+lint-one-results:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "Running H24 one-results lint..."
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    if ! nim c --compileOnly --processing:filenames --listFullPaths:on \
+        --nimcache:"$tmp/nimcache" tests/lint/h24_deps_probe.nim \
+        > "$tmp/compile.log" 2>&1; then
+        cat "$tmp/compile.log"
+        echo "H24: the dependency probe does not compile" >&2
+        exit 1
+    fi
+    grep -E '/results\.nim' "$tmp/compile.log" \
+        | grep -v '/json_serialization/pkg/' > "$tmp/results.txt" || true
+    test -s "$tmp/results.txt" || { echo "H24: no results.nim was processed" >&2; exit 1; }
+    count="$(wc -l < "$tmp/results.txt")"
+    if [ "$count" -ne 1 ]; then
+        cat "$tmp/results.txt"
+        echo "H24: $count results.nim files processed, expected exactly one" >&2
+        exit 1
+    fi
+    file="$(sed -E 's|.* (/[^ ]*/results\.nim)( .*)?$|\1|' "$tmp/results.txt")"
+    dir="$(dirname "$file")"
+    nimble path results > "$tmp/pkgs.txt"
+    test -s "$tmp/pkgs.txt" || { echo "H24: nimble knows no results package" >&2; exit 1; }
+    if ! grep -qxF -- "$dir" "$tmp/pkgs.txt"; then
+        echo "H24: $file is not in a nimble package directory:" >&2
+        cat "$tmp/pkgs.txt" >&2
+        exit 1
+    fi
+    sum="$(jq -er '.packages.results.checksums.sha1' nimble.lock)"
+    url="$(jq -er '.packages.results.url' nimble.lock)"
+    case "$(basename "$dir")" in
+    *-"$sum") ;;
+    *)
+        echo "H24: $file is not the locked package (checksum $sum, $url)" >&2
+        exit 1
+        ;;
+    esac
+    echo "H24 one-results lint passed: $file ($url)"
 
 # Regenerate the closed-set module-paths snapshot from the
 # filesystem. Developer convenience for legitimate path changes —
@@ -934,7 +984,7 @@ freeze-api: _api-oracle
     @echo "Regenerating tests/wire_contract/public-api.txt..."
     @mkdir -p tests/wire_contract
     @API_ORACLE_MODE=api /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim \
+      --path:src scripts/api_probe.nim \
       > tests/wire_contract/public-api.txt.new
     @mv tests/wire_contract/public-api.txt.new tests/wire_contract/public-api.txt
     @echo "Snapshot regenerated. Review the diff before committing."
@@ -945,7 +995,7 @@ freeze-api: _api-oracle
 lint-public-api: _api-oracle
     @echo "Running H16 public-API snapshot lint..."
     @API_ORACLE_MODE=api /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim > /tmp/jmap_api_live.txt
+      --path:src scripts/api_probe.nim > /tmp/jmap_api_live.txt
     nim r --hints:off --warnings:off tests/lint/h16_public_api_snapshot.nim /tmp/jmap_api_live.txt
     @echo "H16 public-API snapshot lint passed"
 
@@ -956,7 +1006,7 @@ freeze-type-shapes: _api-oracle
     @echo "Regenerating tests/wire_contract/type-shapes.txt..."
     @mkdir -p tests/wire_contract
     @API_ORACLE_MODE=type-shapes /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim \
+      --path:src scripts/api_probe.nim \
       > tests/wire_contract/type-shapes.txt.new
     @mv tests/wire_contract/type-shapes.txt.new tests/wire_contract/type-shapes.txt
     @echo "Snapshot regenerated. Review the diff before committing."
@@ -966,7 +1016,7 @@ freeze-type-shapes: _api-oracle
 lint-type-shapes: _api-oracle
     @echo "Running H17 type-shape snapshot lint..."
     @API_ORACLE_MODE=type-shapes /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim > /tmp/jmap_shapes_live.txt
+      --path:src scripts/api_probe.nim > /tmp/jmap_shapes_live.txt
     nim r --hints:off --warnings:off tests/lint/h17_type_shape_snapshot.nim /tmp/jmap_shapes_live.txt
     @echo "H17 type-shape snapshot lint passed"
 
@@ -1062,7 +1112,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

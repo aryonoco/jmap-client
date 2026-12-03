@@ -57,7 +57,7 @@ jobs:
             ~/nim
             ~/.nimble/bin
             ~/.nimble/pkgs2
-          key: nim-${{ runner.os }}-${{ env.NIM_VERSION }}-${{ hashFiles('*.nimble') }}
+          key: nim-${{ runner.os }}-${{ env.NIM_VERSION }}-${{ hashFiles('*.nimble', 'nimble.lock') }}
           restore-keys: |
             nim-${{ runner.os }}-${{ env.NIM_VERSION }}-
 
@@ -195,6 +195,9 @@ jobs:
 
       - name: Lint (banned imports)
         run: just lint-banned-imports
+
+      - name: Lint (one results)
+        run: just lint-one-results
 
       - name: Run C compliance tests (debug)
         run: just test-c debug

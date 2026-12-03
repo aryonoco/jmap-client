@@ -277,11 +277,17 @@ when not defined(release):
 # Dependencies
 
 requires "nim >= 2.2.14"
-# Temporarily vendored at vendor/nim-results/ with strictCaseObjects
-# compatibility fixes. Re-enable this line once upstream nim-results
-# ships the pr1/pr2 fixes tracked at
-# https://github.com/aryonoco/nim-results (branch strictcaseobjects-compat).
-# requires "results >= 0.5.1"
+# The decode dependencies come from forks, each pinned by URL and full
+# commit (the head of its `jmap-client/battery` branch): every fork
+# carries only what the compiler battery in config.nims or the decoder
+# needs, and a pin by commit cannot move under us. A top-level pin also
+# decides what a by-name `requires` deeper in the tree resolves to, so
+# json-serialization's and stew's `results` is the fork too. nim-stew
+# and nim-unittest2 resolve by name; nimble.lock fixes them all.
+requires "https://github.com/aryonoco/nim-json-serialization#f9b0b11594a7642ac9baa0cd75678fafa5bedb41"
+requires "https://github.com/aryonoco/nim-serialization#e3f2831148d57aa2c97a0344cd28f4623c6c536f"
+requires "https://github.com/aryonoco/nim-faststreams#393c6d7cd567379e9ee6cf0b689de2a5f4619039"
+requires "https://github.com/aryonoco/nim-results#7aee79c49cc5ac7d52bc46f688f39a58d67e9a7e"
 
 # Tasks
 
