@@ -139,6 +139,9 @@ jobs:
       - name: Build shared library
         run: just build
 
+      - name: Run C runtime unit tests
+        run: just test-c-unit
+
       - name: Lint (C header inventory)
         run: just lint-c-header
 

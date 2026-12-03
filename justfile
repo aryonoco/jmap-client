@@ -122,6 +122,21 @@ test-c: build
     done
     echo "All C compliance tests passed"
 
+# Compile and run the C unit tests of the runtime file on its own, with
+# the Nim entry points stubbed out: everything that must work before
+# the Nim runtime exists is tested without it. JMC_RUNTIME_FILE keeps
+# the allocation macros out, so the test can call libc and the
+# trampolines side by side.
+test-c-unit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -pthread -DJMC_RUNTIME_FILE \
+        -Iinclude -Isrc/jmap_client/internal -Ictests/support \
+        ctests/unit/u01_runtime.c src/jmap_client/internal/jmc_runtime.c \
+        -o /tmp/jmc_u01_runtime
+    /tmp/jmc_u01_runtime
+
 # =============================================================================
 # TESTING
 # =============================================================================
@@ -350,7 +365,7 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
@@ -703,7 +718,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build lint-c-header lint-c-header-snapshot lint-c-header-types test-c build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build test-c-unit lint-c-header lint-c-header-snapshot lint-c-header-types test-c build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

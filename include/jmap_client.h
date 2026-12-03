@@ -51,6 +51,18 @@ typedef enum {
   JMAP_E_SET = 8         /* the server refused the one new object */
 } jmap_status;
 
+/* Allocation hooks the library can be given in place of libc's. */
+typedef struct jmap_allocator_t {
+  void *(*malloc_fn)(void *userdata, size_t size);
+  void *(*realloc_fn)(void *userdata, void *ptr, size_t size);
+  void (*free_fn)(void *userdata, void *ptr);
+  void *userdata;
+} jmap_allocator_t;
+
+/* A function the library calls once on a fatal condition, before it
+ * aborts the process. */
+typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
+
 /*
  * JMAP_E_METHOD means the server answered the method call with an
  * error instead of a result. Call jmap_errtype() to read the error
