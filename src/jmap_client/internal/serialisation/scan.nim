@@ -311,20 +311,89 @@ func blankEnd(s: openArray[char], start: int): int =
       return i
   s.len
 
+func shortEscape(c: char): int =
+  ## The code unit a two-character escape ``\c`` stands for; -1 for none.
+  case c
+  of '"', '\\', '/':
+    ord(c)
+  of 'b':
+    0x08
+  of 'f':
+    0x0C
+  of 'n':
+    0x0A
+  of 'r':
+    0x0D
+  of 't':
+    0x09
+  else:
+    -1
+
+func hexDigit(c: char): int =
+  ## The value of a hexadecimal digit; -1 for any other octet.
+  case c
+  of '0' .. '9':
+    ord(c) - ord('0')
+  of 'a' .. 'f':
+    ord(c) - ord('a') + 10
+  of 'A' .. 'F':
+    ord(c) - ord('A') + 10
+  else:
+    -1
+
+func hexUnit(s: openArray[char], start, stop: int): int =
+  ## The code unit spelt by the four hexadecimal digits at ``start``; -1
+  ## when fewer than four digits stand before ``stop``.
+  if stop - start < 4:
+    return -1
+  result = 0
+  for i in start ..< start + 4:
+    let d = hexDigit(s[i])
+    if d < 0:
+      return -1
+    result = result * 16 + d
+
+type Unit = object ## One code unit of a string token, as the lexer decodes it.
+  code*: int ## The code unit, or -1 for an ill-formed escape.
+  next*: int ## Where the following unit starts.
+
+func unitAt(s: openArray[char], at, stop: int): Unit =
+  ## The unit that starts at ``at``, before ``stop``. An octet outside
+  ## ASCII stands for itself, as no name looked for holds one.
+  let escaped = at + 1
+  if s[at] == '\\':
+    if escaped >= stop:
+      Unit(code: -1, next: stop)
+    elif s[escaped] == 'u':
+      let digits = escaped + 1
+      Unit(code: hexUnit(s, digits, stop), next: digits + 4)
+    else:
+      Unit(code: shortEscape(s[escaped]), next: escaped + 1)
+  else:
+    Unit(code: ord(s[at]), next: escaped)
+
 func isNamed(s: openArray[char], key: Span, name: string): bool =
-  ## Whether the string token at ``key`` holds ``name``, octet for octet.
-  if key.b - key.a - 2 != name.len or s[key.a] != '"':
+  ## Whether the string token at ``key`` holds the ASCII ``name`` once its
+  ## escapes are decoded, so a name spelt with escapes is found as the lexer
+  ## would read it.
+  if s[key.a] != '"':
     return false
-  for i, c in name:
-    let at = key.a + 1 + i
-    if s[at] != c:
+  let stop = key.b - 1
+  var i = key.a + 1
+  for c in name:
+    if i >= stop:
       return false
-  true
+    let unit = unitAt(s, i, stop)
+    if unit.code != ord(c):
+      return false
+    i = unit.next
+  i == stop
 
 func memberNamed*(s: openArray[char], start: int, name: string): bool =
   ## Whether the object at ``start`` has a member called ``name``, compared
-  ## as sent. Only the object's own members are looked at. A malformed object
-  ## answers false; the real lexer reports it when it reads the object.
+  ## with its escapes decoded. Only the object's own members are looked at.
+  ## A malformed object answers false; the real lexer reports it when it
+  ## reads the object.
   let whole = valueSpan(s, start).valueOr:
     return false
   if s[whole.a] != '{':

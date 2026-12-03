@@ -313,13 +313,3 @@ func emitSortDirection*(node: JsonNode, direction: SortDirection) =
     node["isAscending"] = %true
   of sdDescending:
     node["isAscending"] = %false
-
-func sortDirectionFromWire*(ascending: Opt[bool]): SortDirection =
-  ## Inverse of ``emitSortDirection``: an absent ``isAscending`` →
-  ## ``sdServerDefault``; ``true`` → ``sdAscending``; ``false`` →
-  ## ``sdDescending``. The strictness of the ``JBool`` extraction stays at the
-  ## call site (``Comparator.fromJson`` rejects a wrong-kind value;
-  ## ``emailComparatorFromJson`` tolerates it).
-  for v in ascending:
-    return (if v: sdAscending else: sdDescending)
-  sdServerDefault

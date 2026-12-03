@@ -116,3 +116,30 @@ testCase refusedValueIsCharged:
   doAssert refused.violation.kind == svkFieldParserFailed
   doAssert requested <= high + allowanceOctets,
     "requested " & $requested & " > budget " & $high & " + " & $allowanceOctets
+
+type LongNamed = object ## A holder whose referencable member has a long name.
+  ids*: Referencable[int64]
+
+const longName = 'n'.repeat(200_000)
+
+proc readValue(
+    r: var JmapReader, v: var LongNamed
+) {.raises: [IOError, JmapReadError].} =
+  ## The pair ``longName`` and ``#longName``.
+  r.readReferencable(longName, v.ids)
+
+testCase referenceNamesAreCharged:
+  ## The reference's name and the refusal naming both forms are charged
+  ## before they are built: at every budget the decode of an object holding
+  ## neither form requests no more than that budget and the allowance.
+  for budget in [1_000, 150_000, 300_000, 500_000, 700_000, 900_000, 2_000_000]:
+    shimMark()
+    let base = shimLive()
+    let made = decodeBody[LongNamed]("{\"x\":1}", defaultLimits().withMemory(budget))
+    let requested = shimPeak() - base
+    echo "ROW missing reference: budget=", budget, " requested=", requested
+    doAssert made.isErr
+    doAssert requested <= budget + allowanceOctets,
+      "requested " & $requested & " > budget " & $budget & " + " & $allowanceOctets
+  let whole = decodeBody[LongNamed]("{\"x\":1}", defaultLimits())
+  doAssert whole.error().violation.kind == svkMissingField

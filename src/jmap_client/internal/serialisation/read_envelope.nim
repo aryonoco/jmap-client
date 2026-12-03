@@ -84,8 +84,9 @@ proc pick[T](
     v: var Referencable[T],
 ) {.raises: [JmapReadError].} =
   ## The one form that was sent. Both forms, or neither, is refused at the
-  ## object (RFC 8620 §3.7).
+  ## object (RFC 8620 §3.7); what a refusal copies is charged first.
   if direct.isSome and reference.isSome:
+    r.charge(stringOctets(name.len) + stringOctets(refName.len))
     r.failWith(
       SerdeViolation(
         kind: svkConflictingFields,
@@ -100,7 +101,9 @@ proc pick[T](
   for value in direct:
     v = direct(value)
     return
-  r.failMissing(name & " or " & refName)
+  const between = " or "
+  r.charge(stringOctets(name.len + between.len + refName.len))
+  r.failMissing(name & between & refName)
 
 proc readReferencable*[T](
     r: var JmapReader, name: string, v: var Referencable[T]
@@ -108,8 +111,8 @@ proc readReferencable*[T](
   ## The object at the cursor holds ``name`` as a value of ``T``, or
   ## ``#name`` as a result reference; its other members are skipped.
   mixin readValue
+  r.charge(stringOctets(name.len + 1))
   let refName = "#" & name
-  r.charge(stringOctets(refName.len))
   let before = r.heldOctets
   var direct = default(T)
   var reference = default(ResultReference)

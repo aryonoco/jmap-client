@@ -17,6 +17,7 @@ import ../serialisation/serde_field_echo
 import ../serialisation/serde_errors
 import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
+import ../serialisation/sort_direction
 import ../types
 import ./addresses
 import ./keyword

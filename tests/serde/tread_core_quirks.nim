@@ -29,6 +29,18 @@ block operatorFoundPastComments:
     .get()
   doAssert f.kind == fkOperator and f.operator == foNot
 
+block escapedOperatorIsFound:
+  # The look-ahead compares the name as the lexer decodes it, so an escape
+  # cannot turn an operator node into a condition.
+  for name in ["\\u006fperator", "op\\u0065rator", "\\u006F\\u0070erator"]:
+    let f = Filter[Cond]
+      .fromWireText("{\"" & name & "\":\"NOT\",\"conditions\":[{\"value\":1}]}")
+      .get()
+    doAssert f.kind == fkOperator and f.operator == foNot, name
+  for name in ["\\u006fperators", "\\u006fperato", "\\u0000operator", "\\\"operator"]:
+    let f = Filter[Cond].fromWireText("{\"" & name & "\":1,\"value\":3}").get()
+    doAssert f.kind == fkCondition and f.condition.value == 3, name
+
 block nestedOperatorIsNotTheNodes:
   let f = Filter[Cond]
     .fromWireText("""{"value":2,"x":{"operator":"AND"},"y":"operator"}""")

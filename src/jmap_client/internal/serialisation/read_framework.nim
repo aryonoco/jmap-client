@@ -18,7 +18,7 @@ import ../types/framework
 import ../types/validation
 import ./read_core
 import ./read_primitives
-from ./serde_helpers import sortDirectionFromWire
+import ./sort_direction
 
 {.pragma: rd, raises: [IOError, JmapReadError].}
 
@@ -112,13 +112,12 @@ template expectedKind*(T: type Comparator): JsonKind =
 # Filter[C]
 # =============================================================================
 
-type OperatorWire[C] = object ## An operator node's members as sent.
+type OperatorWire[C] = object
+  ## An operator node's members as sent. It has no reader of its own: the
+  ## filter's reader walks it with ``readRecord`` directly, as each frame
+  ## between one level of filter and the next counts against the ceiling.
   operator*: FilterOperator
   conditions*: seq[Filter[C]]
-
-proc readValue[C](r: var JmapReader, v: var OperatorWire[C]) {.rd.} =
-  ## Member names are wire names.
-  r.readRecord(v)
 
 proc failArity(
     r: var JmapReader, v: sink SerdeViolation
@@ -156,11 +155,13 @@ proc build[C](
     of false:
       r.failInner(move(made.unsafeError))
 
-proc readOperator[C](r: var JmapReader, v: var Filter[C]) {.rd.} =
-  ## An operator node and its operands.
+template readOperator[C](r: var JmapReader, v: var Filter[C]) =
+  ## An operator node and its operands. A template, so that a level of
+  ## filter costs its own reader, the record walk and the list of operands:
+  ## three frames for the two JSON levels of the object and its list.
   let before = r.heldOctets
   var wire = default(OperatorWire[C])
-  readValue(r, wire)
+  r.readRecord(wire)
   let wireOctets = r.heldOctets - before
   r.charge(2 * wireOctets)
   r.build(move(wire), v)
@@ -182,7 +183,8 @@ proc readValue*[C](r: var JmapReader, v: var Filter[C]) {.rd.} =
   ## A filter tree (RFC 8620 §5.5): an object with an ``operator`` member is
   ## an operator node, any other object a condition, read by the reader of
   ## ``C`` resolved where the filter is decoded. Nesting is bounded by
-  ## ``maxDepth``.
+  ## ``maxDepth``, which holds on the stack because a level of filter
+  ## costs at most two frames per JSON level.
   r.expectKind(jkObject)
   if r.hasMemberAhead("operator"):
     r.readOperator(v)

@@ -13,6 +13,7 @@ import ./serde
 import ./serde_diagnostics
 import ./serde_helpers
 import ./serde_primitives
+import ./sort_direction
 import ../types
 
 # =============================================================================

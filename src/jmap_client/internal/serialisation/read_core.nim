@@ -311,10 +311,12 @@ proc failLex(r: var JmapReader) {.noreturn, raises: [JmapReadError].} =
     r.failSyntax($e)
 
 proc failMissing*(
-    r: var JmapReader, member: string
+    r: var JmapReader, member: sink string
 ) {.noreturn, raises: [JmapReadError].} =
   ## A required member never appeared in the object at the current path.
-  r.failWith(SerdeViolation(kind: svkMissingField, missingFieldName: member))
+  ## The name is moved through, as a caller may have built it to name more
+  ## than one member.
+  r.failWith(SerdeViolation(kind: svkMissingField, missingFieldName: move(member)))
 
 proc failInner*(
     r: var JmapReader, e: sink ValidationError
@@ -538,8 +540,8 @@ proc hasMemberAhead*(
     r: var JmapReader, name: string
 ): bool {.raises: [JmapReadError].} =
   ## Whether the object at the cursor has a member called ``name``, found by
-  ## the scanner; nothing is consumed. Names are compared as sent, so a name
-  ## spelt with escapes is not found.
+  ## the scanner; nothing is consumed. Names are compared with their escapes
+  ## decoded, as the lexer reads them.
   let n = r.unread()
   n > 0 and memberNamed(r.ahead(n), 0, name)
 
