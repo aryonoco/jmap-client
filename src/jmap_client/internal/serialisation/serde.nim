@@ -146,7 +146,7 @@ type ItemPositionKind* = enum
   ipIndex
   ipKey
 
-type ItemFailure* {.ruleOff: "objects".} = object
+type ItemFailure* = object
   ## One entity record that failed to decode while its siblings did not.
   ## Data on the result, not an error on the rail: one bad record must not
   ## discard the rest of a method result.
@@ -158,7 +158,7 @@ type ItemFailure* {.ruleOff: "objects".} = object
   of ipKey:
     key*: string
 
-type DecodeError* {.ruleOff: "objects".} = object
+type DecodeError* = object
   ## A decode call that failed as a whole. A limit overrun exactly when
   ## ``violation.kind == svkLimit``.
   violation*: SerdeViolation
