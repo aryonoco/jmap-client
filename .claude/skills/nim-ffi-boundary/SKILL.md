@@ -1,6 +1,6 @@
 ---
 name: nim-ffi-boundary
-description: "Nim C ABI/FFI reference for Layer 5 -- export pragmas (exportc, dynlib, cdecl, raises, written inline and unstarred), Nim-to-C type mapping (cint, cstring, pointer, bool via nimbase.h), cstring handling (caller-allocated buffer, handle-owned borrows), enum sizing ({.size: sizeof(cint).}), the per-handle error model (jmap_status return codes, recordError(handle, err), jmap_errmsg with sqlite3_errmsg semantics, jmap_errtype for the wire type string, static jmap_strerror; thread-local last-error state via {.threadvar.} is forbidden), opaque handle lifecycle (new/accessor/free pairs), collection accessors (count + indexed get), memory ownership (createShared/deallocShared, =destroy before deallocation, ARC), the hand-curated include/jmap_client.h and its three gates, library initialisation (NimMain, NimDestroyGlobals, the init latch), callback annotation ({.cdecl, raises: [].}), thread safety (handle confinement, one thread per handle), and defect/panics implications (rawQuit, no unwinding). Use when writing or reviewing C ABI exports in src/jmap_client.nim."
+description: "Nim C ABI/FFI reference for Layer 5 -- export pragmas (exportc, dynlib, cdecl, raises, written inline and unstarred), Nim-to-C type mapping (cint, cstring, pointer, bool via nimbase.h), cstring handling (caller-allocated buffer, handle-owned borrows), enum sizing ({.size: sizeof(cint).}), the per-handle error model (jmap_status return codes, recordError(handle, err), jmap_errmsg with sqlite3_errmsg semantics, jmap_errtype for the wire type string, static jmap_strerror; thread-local last-error state via {.threadvar.} is forbidden), opaque handle lifecycle (new/accessor/free pairs), collection accessors (count + indexed get), memory ownership (createShared/deallocShared, =destroy before deallocation, ARC), the hand-curated include/jmap_client.h and its three gates, library start-up (no init call; the guard on every starting export, the five non-starting functions, the allocator and fatal-handler setters, jmap_global_cleanup), callback annotation ({.cdecl, raises: [].}), thread safety (handle confinement, one thread per handle), and defect/panics implications (fatal handler then abort, no unwinding). Use when writing or reviewing C ABI exports in src/jmap_client.nim."
 user-invocable: false
 ---
 
@@ -56,8 +56,9 @@ the call was made on; nothing lives in thread-local or global state.
 - [Memory, lifecycle, strings, handles](memory-and-lifecycle.md) --
   implementing exported proc bodies: string ownership,
   `createShared`/`deallocShared`,
-  handle new/accessor/free, collection accessors, initialisation,
-  callbacks, thread safety, Defects, pre-ship checklist
+  handle new/accessor/free, collection accessors, library start-up and
+  the allocator rules, callbacks, thread safety, Defects, pre-ship
+  checklist
 - [Nim FFI language reference](nim-ffi-reference.md) -- specification text
   quoted from the Nim manual, destructors doc, memory-management doc,
   backends doc and `nimbase.h`; consult to verify any FFI claim
@@ -76,7 +77,8 @@ the call was made on; nothing lives in thread-local or global state.
 | How to manage opaque handle memory? | See Opaque Handle Lifecycle in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
 | How to expose a seq/collection to C? | See Collection Accessors in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
 | How to handle errors across FFI? | See Error Handling Pattern in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
-| How to initialise/shut down the library? | See Library Initialisation in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
+| How does the library start and shut down? | See Library Start-up in [memory-and-lifecycle.md](memory-and-lifecycle.md) -- there is no init call; the first starting export starts it, behind the guard |
+| Which exports must not start the runtime, and what must the others begin with? | See Library Start-up in [memory-and-lifecycle.md](memory-and-lifecycle.md) -- five non-starting functions; every other export begins with `guardStarted(absent)` or `guardStartedVoid()`, which H18 checks |
 | What are the thread safety rules? | See Thread Safety in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
 | What about Defects and `--panics:on`? | See Defects in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
 | Pre-ship review checklist? | See Pre-Ship Checklist in [memory-and-lifecycle.md](memory-and-lifecycle.md) |
@@ -86,7 +88,9 @@ the call was made on; nothing lives in thread-local or global state.
 
 - `include/jmap_client.h` -- the live C contract
 - `docs/design/17-L5-FFI-Principles.md` -- the C ABI binding design
-  (error model, handles, ownership, header gates)
+  (error model, handles, ownership, header gates). On library start-up,
+  cleanup and the allocator it is superseded by
+  `docs/design/18-C-ABI-Uplift-Design.md` §6.6 and §6.7
 - `docs/design/14-Nim-API-Principles.md` -- library-wide API principles
   the C ABI inherits
 - `docs/background/nim-c-abi-guide.md` -- general Nim C ABI guide,

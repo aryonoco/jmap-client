@@ -27,8 +27,6 @@ static const char *SESSION_JSON =
     "\"primaryAccounts\":{\"urn:ietf:params:jmap:mail\":\"A1\"}}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
-
   /* NULL send callback is misuse. */
   jmap_transport *bad = NULL;
   assert(jmap_transport_new(NULL, canned_close, NULL, &bad) == JMAP_E_MISUSE);
@@ -63,7 +61,6 @@ int main(void) {
 
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t03 ok\n");
   return 0;
 }

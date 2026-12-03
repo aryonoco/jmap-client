@@ -468,7 +468,6 @@ static int dispatch(command cmd, int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-  jmap_status init;
   command cmd;
   int rc;
   if (argc < 2)
@@ -476,17 +475,12 @@ int main(int argc, char **argv) {
   cmd = parse_command(argc, argv);
   if (cmd == CMD_NONE)
     return usage();
-  init = jmap_init();
-  if (init != JMAP_OK) {
-    fprintf(stderr, "jmap_init: %s\n", jmap_strerror(init));
-    return 1;
-  }
   rc = connect_from_env();
   if (rc == 0)
     rc = dispatch(cmd, argc, argv);
-  /* Free before jmap_cleanup(), on every path: the header forbids
+  /* Free before jmap_global_cleanup(), on every path: the header forbids
    * tearing the library down while a handle is still alive. */
   jmap_client_free(g_client);
-  jmap_cleanup();
+  jmap_global_cleanup();
   return rc;
 }

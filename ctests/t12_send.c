@@ -73,14 +73,6 @@ static int role_carries(const char *req, const char *key, const char *needle) {
 }
 
 int main(void) {
-  /* Before jmap_init the runtime is not up, so an entry point that
-   * allocates must refuse rather than run. */
-  jmap_message *pre = NULL;
-  assert(jmap_message_new(&pre) == JMAP_E_MISUSE);
-  assert(pre == NULL);
-
-  assert(jmap_init() == JMAP_OK);
-
   /* NULL out-parameter, NULL handle, NULL value: all misuse, all
    * detected before any dereference. */
   assert(jmap_message_new(NULL) == JMAP_E_MISUSE);
@@ -295,7 +287,6 @@ int main(void) {
   free(st2.last_request);
   free(st2.last_url);
 
-  jmap_cleanup();
   printf("t12 ok\n");
   return 0;
 }

@@ -145,8 +145,9 @@ func paramValueByPriorityExt(p: SubmissionParam): Opt[JsonNode] =
   for ext in p.asExtension:
     # `case .isOk of true: .unsafeValue` — strict-safe (case proves the
     # discriminator) AND panic-free (unsafeValue bypasses withAssertOk, no
-    # raiseResultDefect path). `.get()` would panic via rawQuit(1) under
-    # --panics:on if the invariant failed — catastrophic for the FFI C ABI.
+    # raiseResultDefect path). `.get()` would panic under --panics:on if
+    # the invariant failed, ending the host process — catastrophic for the
+    # FFI C ABI.
     return Opt.some(
       case ext[1].isOk
       of true:

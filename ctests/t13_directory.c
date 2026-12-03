@@ -58,7 +58,6 @@ static const char *BAD_VACATION_GET_JSON =
     "\"c0\"]],\"sessionState\":\"s1\"}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
   const char *bodies[] = {SESSION_JSON, THREAD_GET_JSON, IDENTITY_GET_JSON,
                           VACATION_GET_JSON, BAD_VACATION_GET_JSON};
   canned_state st = {bodies, 5, 0, NULL, NULL, 0};
@@ -128,7 +127,6 @@ int main(void) {
   jmap_client_free(c);
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t13 ok\n");
   return 0;
 }

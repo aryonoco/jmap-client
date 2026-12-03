@@ -45,10 +45,11 @@
 ## and nothing in this repository catches them.
 ##
 ## **What it does not reach.** Only function prototypes are compared.
-## The three callback typedefs' own parameter lists are not: Nim emits
-## them under hash-mangled ``tyProc__…`` names, and pairing those with
-## ``jmap_send_fn``, ``jmap_close_fn`` and ``jmap_debug_fn`` needs
-## inference this lint does not do. Their types are unchecked.
+## The callback typedefs' own parameter lists are not, nor are struct
+## members: Nim emits them under hash-mangled ``tyProc__…`` and
+## ``tyObject_…`` names, and pairing those with ``jmap_send_fn``,
+## ``jmap_allocator_t`` and the rest needs inference this lint does not
+## do. Their types are unchecked.
 ##
 ## The library is pre-1.0 and this is not a compatibility promise; it is
 ## the check that the header describes the library it ships with.
@@ -201,8 +202,14 @@ proc main() =
     quit(1)
   let declarations = parseHeader(readHeaderSource(RepoRoot))
   let enums = declarations.filterIt(it.section == secEnums).mapIt(it.name).toHashSet
+  # Only the declaration's own line decides: a struct typedef renders its
+  # function-pointer members on the lines after it, and a struct passed
+  # by value is not a function pointer.
   let callbacks = declarations
-    .filterIt(it.section == secTypes and it.lines.anyIt("(*" in it))
+    .filterIt(
+      it.section == secTypes and it.lines.len > 0 and it.lines[0].startsWith("typedef ") and
+        "(*" in it.lines[0]
+    )
     .mapIt(it.name).toHashSet
   let emitted = emittedSignatures(paramStr(1))
 

@@ -28,6 +28,8 @@
 
 import std/httpclient
 import std/strutils
+when defined(ssl):
+  import std/net
 
 import results
 
@@ -245,21 +247,47 @@ proc newHttpTransport*(
           validationError("HttpTransport", "failed to create HTTP headers", "")
         )
       )
-  let httpClient =
-    try:
-      {.cast(raises: [CatchableError]).}:
-        newHttpClient(
-          userAgent = userAgent,
-          timeout = timeout,
-          maxRedirects = maxRedirects,
-          headers = headers,
+  # The transport owns its TLS context. Left to its default,
+  # ``std/httpclient`` creates one per thread, keeps it in a thread-local
+  # variable and never destroys it, so its allocations would outlive
+  # every client and still be live after ``jmap_global_cleanup``.
+  when defined(ssl):
+    let (httpClient, sslContext) =
+      try:
+        {.cast(raises: [CatchableError]).}:
+          let ownContext = newContext(verifyMode = CVerifyPeer)
+          (
+            newHttpClient(
+              userAgent = userAgent,
+              timeout = timeout,
+              maxRedirects = maxRedirects,
+              sslContext = ownContext,
+              headers = headers,
+            ),
+            ownContext,
+          )
+      except CatchableError:
+        return err(
+          jmapValidation(
+            validationError("HttpTransport", "failed to create HTTP client", "")
+          )
         )
-    except CatchableError:
-      return err(
-        jmapValidation(
-          validationError("HttpTransport", "failed to create HTTP client", "")
+  else:
+    let httpClient =
+      try:
+        {.cast(raises: [CatchableError]).}:
+          newHttpClient(
+            userAgent = userAgent,
+            timeout = timeout,
+            maxRedirects = maxRedirects,
+            headers = headers,
+          )
+      except CatchableError:
+        return err(
+          jmapValidation(
+            validationError("HttpTransport", "failed to create HTTP client", "")
+          )
         )
-      )
 
   let sendImpl: SendProc = proc(
       req: HttpRequest
@@ -313,5 +341,12 @@ proc newHttpTransport*(
           httpClient.close()
       except CatchableError:
         discard
+      # After the client is closed: its socket refers to the context.
+      when defined(ssl):
+        try:
+          {.cast(raises: [CatchableError]).}:
+            sslContext.destroyContext()
+        except CatchableError:
+          discard
 
   newTransport(sendImpl, closeImpl)

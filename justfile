@@ -66,24 +66,92 @@ lock:
 # allocation in view of Valgrind, ASan and LeakSanitizer, not just the
 # C side of the boundary.
 #
-# Every recipe that codegens the shared object reads these from here.
+# The library is built as a static archive and localised by
+# scripts/build_library.sh; --app:lib would export the whole Nim runtime.
+# -fPIC is needed even for the archive: without it a consumer's plugin
+# that embeds the archive links cleanly and then fails to dlopen.
+#
+# The first call into the library starts its runtime, so nothing may
+# rely on a host calling NimMain: --nimMainPrefix:jmc renames it out of
+# the way of any other Nim library in the process, and -d:jmcRuntime
+# compiles in the C runtime file that calls it once. That file includes
+# the public header, hence the include path; it is absolute so that it
+# does not depend on the directory the C compiler runs in.
+#
+# jmc_redirect.h is forced into every C file Nim compiles, so each
+# malloc, calloc, realloc, free and strdup call reaches the host's
+# allocator hooks through the runtime file's trampolines. It is passed
+# as two space-free --passC values, because build_library.sh splits
+# these flags on whitespace and Nim joins passC values with spaces.
+#
+# -d:noSignalHandler keeps Nim from installing handlers for six signals
+# when the runtime starts: signal dispositions belong to the host, and a
+# crash that is a signal must reach the host's own handlers.
+#
+# Every recipe that codegens the library reads these from here.
 # lint-c-header-types compares Nim's emitted prototypes against the
 # hand-written header, so it has to emit under the flags the shipped
 # library is built with: a -d: added to one site and not the other would
 # have it check a configuration nobody ships.
-shared_lib_flags := "--app:lib --noMain -d:ssl -d:useMalloc"
+lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:noSignalHandler -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include --passC:-include --passC:" + justfile_directory() + "/src/jmap_client/internal/jmc_redirect.h"
 
-# Build shared library
-build:
-    @echo "Building shared library..."
-    nim c {{ shared_lib_flags }} -o:bin/libjmap_client.so src/jmap_client.nim
-    @echo "Built: bin/libjmap_client.so"
+# Build the debug library into bin/debug
+build: (_build-lib "debug")
 
-# Build shared library with release optimisations
-build-release:
-    @echo "Building shared library (release)..."
-    nim c -d:release {{ shared_lib_flags }} -o:bin/libjmap_client.so src/jmap_client.nim
-    @echo "Built: bin/libjmap_client.so (release)"
+# Build the release library into bin/release
+build-release: (_build-lib "release")
+
+_build-lib flavour:
+    JMC_NIM_FLAGS='{{ lib_flags }}' scripts/build_library.sh {{ flavour }} \
+        src/jmap_client.nim jmap_client bin/{{ flavour }}
+
+# Build the second, unrelated Nim library the link tests put beside jmap.
+# It is built the way a third party would build one, with nothing
+# localised: --app:lib for the shared form, and a plain static archive
+# (-fPIC, so it can join a consumer's shared object) for the static form.
+build-otherlib flavour="debug": (_build-lib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{ flavour }}" in
+    debug) release=() ;;
+    release) release=(-d:release) ;;
+    *) echo "unknown flavour: {{ flavour }}" >&2; exit 2 ;;
+    esac
+    out="bin/{{ flavour }}/other"
+    mkdir -p "$out"
+    nim c --hints:off --app:lib "${release[@]}" --nimcache:"$out/nimcache-so" \
+        -o:"$out/libother.so" ctests/support/otherlib.nim
+    # ar appends to an existing archive, so a stale member would survive.
+    rm -f "$out/libother.a"
+    nim c --hints:off --app:staticlib --noMain --passC:-fPIC "${release[@]}" \
+        --nimcache:"$out/nimcache-a" -o:"$out/libother.a" ctests/support/otherlib.nim
+    echo "Built: $out/libother.so, $out/libother.a"
+
+# The binary gates over one flavour: exactly the header's functions are
+# exported from the shared library (at the version node) and defined in
+# the archive, the SONAME, the declared dependencies, no object but the
+# runtime file's calling libc's allocator, and no object calling a libc
+# function that hands back a malloc'ed buffer for Nim to free. Release
+# builds also have no call-depth check, whose limit writes to stderr and
+# calls exit(1); debug builds keep it by decision, for their tracebacks.
+lint-binary flavour="debug": (_build-lib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    gates=(shared-exports soname dt-needed archive-exports alloc-escapes foreign-free)
+    if [ "{{ flavour }}" = release ]; then
+        gates+=(no-call-depth)
+    fi
+    for gate in "${gates[@]}"; do
+        scripts/binary_gates.sh "$gate" "bin/{{ flavour }}" jmap_client
+    done
+
+# H21 version agreement. The nimble version, the header's version
+# macros, the string jmap_version() returns, the SONAME and the version
+# node are five statements of one version.
+lint-version: build
+    @echo "Running H21 version agreement lint..."
+    nim r --hints:off --warnings:off tests/lint/h21_version_agreement.nim bin/debug
+    @echo "H21 version agreement lint passed"
 
 # Build the C consumer bench against the shipped header and library.
 # Building it is a spot check of the header: the bench is written from
@@ -96,19 +164,21 @@ build-release:
 build-c-bench: build
     gcc -std=c99 -Wall -Wextra -Werror -Iinclude \
         examples/jmap-c-cli/jmap_c_cli.c \
-        -Lbin -ljmap_client -Wl,-rpath,"$PWD/bin" -o bin/jmap-c-cli
-    @echo "Built: bin/jmap-c-cli"
+        -Lbin/debug -ljmap_client -Wl,-rpath,"$PWD/bin/debug" -o bin/debug/jmap-c-cli
+    @echo "Built: bin/debug/jmap-c-cli"
 
 # Compile and run every C compliance test against the built library.
 # These are plain-C programs proving the ABI contract from the consumer
 # side; they are NOT testament tests, which is why ctests/ sits outside
 # tests/ (testament's `all` mode asserts on a category with no .nim
 # files).
-test-c: build
+test-c flavour="debug": (_build-lib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
+    lib="bin/{{ flavour }}"
+    mkdir -p "$lib/ctests"
     for f in ctests/t*.c; do
-        out="/tmp/jmap_c_$(basename "$f" .c)"
+        out="$lib/ctests/$(basename "$f" .c)"
         # -D_POSIX_C_SOURCE opts back into strdup() and friends: plain
         # -std=c99 sets __STRICT_ANSI__, which suppresses glibc's
         # default-source feature macros and hides everything POSIX
@@ -117,10 +187,291 @@ test-c: build
         gcc -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
             -fsanitize=address,undefined \
             -Iinclude "$f" \
-            -Lbin -ljmap_client -Wl,-rpath,"$PWD/bin" -o "$out"
+            -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out"
         "$out"
     done
     echo "All C compliance tests passed"
+
+# Link every ctests/links/l*.c test beside a second Nim library, four
+# ways: against both shared libraries and against both archives, each in
+# both link orders. A Nim runtime with global symbols fails one of these:
+# at link time as multiple definitions, or at run time when one library's
+# runtime interposes the other's.
+#
+# Then two things only an archive can show. Both archives go into a
+# plug-in (ctests/links/plugin.c), a shared object a bare host dlopens
+# privately; the plug-in is not sanitized, since a sanitized shared
+# object under an unsanitized host fails for reasons of its own. And the
+# hygiene test h06 runs again against the archive, so the signal and
+# stderr guarantees are proved for a static link and not only for the
+# shared library.
+test-c-links flavour="debug": (_build-lib flavour) (build-otherlib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}"
+    other="$lib/other"
+    out="$lib/links"
+    mkdir -p "$out"
+    cflags=(-std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror
+        -fsanitize=address,undefined -pthread
+        -Iinclude -Ictests -Ictests/support)
+    rpath="-Wl,-rpath,$PWD/$lib:$PWD/$other"
+    for f in ctests/links/l[0-9]*.c; do
+        name=$(basename "$f" .c)
+        gcc "${cflags[@]}" "$f" -L"$lib" -L"$other" -ljmap_client -lother \
+            "$rpath" -o "$out/$name-shared-jmap-first"
+        gcc "${cflags[@]}" "$f" -L"$lib" -L"$other" -lother -ljmap_client \
+            "$rpath" -o "$out/$name-shared-other-first"
+        gcc "${cflags[@]}" -DOTHER_NEEDS_NIMMAIN "$f" \
+            "$lib/libjmap_client.a" "$other/libother.a" \
+            -o "$out/$name-static-jmap-first"
+        gcc "${cflags[@]}" -DOTHER_NEEDS_NIMMAIN "$f" \
+            "$other/libother.a" "$lib/libjmap_client.a" \
+            -o "$out/$name-static-other-first"
+        for exe in "$out/$name"-{shared,static}-{jmap,other}-first; do
+            "$exe"
+        done
+    done
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -fPIC -shared \
+        -Iinclude -Ictests -Ictests/support ctests/links/plugin.c \
+        "$lib/libjmap_client.a" "$other/libother.a" \
+        -pthread -o "$out/libplugin.so"
+    gcc -std=c11 -Wall -Wextra -Werror ctests/links/plugin_host.c -ldl \
+        -o "$out/plugin_host"
+    "$out/plugin_host" "$out/libplugin.so"
+    # h06 and its two controls, each against the archive. The second
+    # Nim library's archive goes first in the control that starts it, as
+    # in the l01 static-other-first link.
+    h06=ctests/hygiene/h06_signals_stderr.c
+    gcc "${cflags[@]}" "$h06" "$lib/libjmap_client.a" -o "$out/h06-static"
+    gcc "${cflags[@]}" -DCONTROL_OTHER_NIM "$h06" "$other/libother.a" \
+        "$lib/libjmap_client.a" -o "$out/h06-static-other-nim"
+    gcc "${cflags[@]}" -DCONTROL_STDERR "$h06" "$lib/libjmap_client.a" \
+        -o "$out/h06-static-stderr"
+    for exe in h06-static h06-static-other-nim h06-static-stderr; do
+        "$out/$exe"
+    done
+    echo "All C link tests passed"
+
+# A Nim consumer may wrap import jmap_client in a shared library of its
+# own. That build has no -d:jmcRuntime, so it must link as it always
+# has, with its own NimMain and without the runtime file. And
+# -d:jmcRuntime outside a library build must stop at runtime.nim's
+# error, not compile into something that never starts: the second check
+# greps for that error's text, so an unrelated failure does not pass it.
+lint-runtime-define:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    nim c --hints:off --app:lib -d:ssl --nimcache:"$tmp/nimcache" \
+        -o:"$tmp/consumer.so" src/jmap_client.nim
+    test -s "$tmp/consumer.so"
+    echo "consumer --app:lib build links without the runtime file"
+    if nim check --hints:off -d:jmcRuntime src/jmap_client.nim >"$tmp/check.txt" 2>&1; then
+        echo "nim check -d:jmcRuntime outside a library build succeeded" >&2
+        exit 1
+    fi
+    if ! grep -q -- "-d:jmcRuntime is for the library build alone" "$tmp/check.txt"; then
+        echo "nim check -d:jmcRuntime failed, but not with runtime.nim's error:" >&2
+        cat "$tmp/check.txt" >&2
+        exit 1
+    fi
+    echo "-d:jmcRuntime outside a library build stops at runtime.nim's error"
+
+# Compile and run every ctests/hygiene test against one flavour of the
+# shipped shared library: the lifecycle and the process-wide setters,
+# seen from a host. The race in h01 is not deterministic, so it runs
+# three times; a start that is not once-only fails at least one run.
+#
+# A test that names a CONTROL_* macro is also built once with each
+# control it names defined, as its own program, so a check that cannot
+# fail is caught: the controls run in CI with the test. The
+# CONTROL_OTHER_NIM build links the second Nim library's archive, whose
+# NimMain the control calls.
+test-c-hygiene flavour="debug": (_build-lib flavour) (build-otherlib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}"
+    other="$lib/other"
+    out="$lib/hygiene"
+    mkdir -p "$out"
+    cflags=(-std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror
+        -fsanitize=address,undefined -pthread
+        -Iinclude -Ictests -Ictests/support)
+    link=(-L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib")
+    # grep exits 1 for "no match", which is a test without controls, and 2
+    # or more for an error, which must not read as the same thing.
+    controls_of() {
+        local found rc=0
+        found=$(grep -o 'CONTROL_[A-Z_]*' "$1") || rc=$?
+        if [ "$rc" -gt 1 ]; then
+            echo "cannot read the controls of $1 (grep exit $rc)" >&2
+            return 1
+        fi
+        if [ -n "$found" ]; then
+            printf '%s\n' "$found" | sort -u
+        fi
+    }
+    programs=()
+    for f in ctests/hygiene/h[0-9]*.c; do
+        name=$(basename "$f" .c)
+        gcc "${cflags[@]}" "$f" "${link[@]}" -o "$out/$name"
+        programs+=("$name")
+        # An assignment, not a loop over the substitution, so that a
+        # failure of controls_of stops the recipe under set -e.
+        controls=$(controls_of "$f")
+        for control in $controls; do
+            extra=()
+            if [ "$control" = CONTROL_OTHER_NIM ]; then
+                extra=("$other/libother.a")
+            fi
+            exe="$name-$(echo "${control#CONTROL_}" | tr 'A-Z_' 'a-z-')"
+            gcc "${cflags[@]}" -D"$control" "$f" "${extra[@]}" "${link[@]}" \
+                -o "$out/$exe"
+            programs+=("$exe")
+        done
+    done
+    # Every program runs, so a failing main program does not hide whether
+    # its controls still catch what they should.
+    failed=()
+    for name in "${programs[@]}"; do
+        runs=1
+        if [ "$name" = h01_first_call_race ]; then
+            runs=3
+        fi
+        for _ in $(seq "$runs"); do
+            if ! "$out/$name"; then
+                failed+=("$name")
+                break
+            fi
+        done
+    done
+    if [ "${#failed[@]}" -ne 0 ]; then
+        echo "C hygiene tests failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "All C hygiene tests passed"
+
+# Run the canned suite again with pointer-tracking allocator hooks
+# installed before the first call, under ctests/hygiene/hooks_main.c:
+# the hooks must see allocations, never be handed a pointer they did
+# not return, and hold nothing once every handle is freed and the
+# library cleaned up. The two mains are compiled apart, because a
+# -Dmain=canned_main on one compile of both would rename both. Every
+# test runs, so one failure does not hide the rest. A test that defines
+# canned_never_starts is held to zero allocations instead of some.
+test-c-hooks flavour="debug": (_build-lib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}"
+    out="$lib/hooks"
+    mkdir -p "$out"
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -pthread \
+        -Iinclude -Ictests -Ictests/support \
+        -c ctests/hygiene/hooks_main.c -o "$out/hooks_main.o"
+    failed=()
+    for f in ctests/t*.c; do
+        name=$(basename "$f" .c)
+        gcc -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -Dmain=canned_main \
+            -Iinclude -c "$f" -o "$out/$name.o"
+        gcc -fsanitize=address,undefined -pthread "$out/hooks_main.o" "$out/$name.o" \
+            -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+        echo "== $name"
+        if ! "$out/$name"; then
+            failed+=("$name")
+        fi
+    done
+    if [ "${#failed[@]}" -ne 0 ]; then
+        echo "C hooks tests failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "All C hooks tests passed"
+
+# Build the test flavour: the library plus the jmap_test_* observers of
+# tests/mcabi_testlib.nim, into bin/<flavour>/test. The extra names join
+# the allowlist, so the flavour exports exactly the header's functions
+# and the test list, which the shared-exports gate then proves. Never
+# shipped: the shipped library is built from src/jmap_client.nim alone.
+build-test-flavour flavour="debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    JMC_NIM_FLAGS='{{ lib_flags }}' scripts/build_library.sh {{ flavour }} \
+        tests/mcabi_testlib.nim jmap_client_test bin/{{ flavour }}/test \
+        ctests/support/test-allowlist.txt
+    scripts/binary_gates.sh shared-exports bin/{{ flavour }}/test jmap_client_test
+
+# Compile and run every ctests/flavour test against the test flavour:
+# what a host cannot see through the shipped library, such as how many
+# times the runtime started. The race in f01 is not deterministic, so
+# each test runs three times; a start that is not once-only fails at
+# least one run.
+#
+# A test runs against every flavour unless its opening comment has a
+# line " * flavours: <names>", which limits it to the flavours named.
+test-c-flavour flavour="debug": (build-test-flavour flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}/test"
+    out="$lib/flavour"
+    mkdir -p "$out"
+    tests=()
+    for f in ctests/flavour/f*.c; do
+        only=$(sed -n 's/^ \* flavours: //p' "$f")
+        # A misspelt name would match no flavour and switch the test off
+        # everywhere without a word, so a name that is not a flavour is
+        # an error.
+        for word in $only; do
+            case "$word" in
+            debug | release) ;;
+            *)
+                echo "$f: unknown flavour '$word' in its flavours line" \
+                    "(expected debug or release)" >&2
+                exit 1
+                ;;
+            esac
+        done
+        if [ -z "$only" ] || [[ " $only " == *" {{ flavour }} "* ]]; then
+            tests+=("$f")
+        fi
+    done
+    # A gate that runs nothing must not report a pass.
+    if [ "${#tests[@]}" -eq 0 ]; then
+        echo "no C flavour test selects the {{ flavour }} flavour" >&2
+        exit 1
+    fi
+    for f in "${tests[@]}"; do
+        name=$(basename "$f" .c)
+        gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -pthread \
+            -Iinclude -Ictests -Ictests/support "$f" \
+            -L"$lib" -ljmap_client_test -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+    done
+    for f in "${tests[@]}"; do
+        name=$(basename "$f" .c)
+        for _ in 1 2 3; do
+            "$out/$name"
+        done
+    done
+    echo "All C flavour tests passed"
+
+# Compile and run the C unit tests of the runtime file on its own, with
+# the Nim entry points stubbed out: everything that must work before
+# the Nim runtime exists is tested without it. JMC_RUNTIME_FILE keeps
+# the allocation macros out, so the test can call libc and the
+# trampolines side by side.
+test-c-unit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p bin/unit
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -pthread -DJMC_RUNTIME_FILE \
+        -Iinclude -Isrc/jmap_client/internal -Ictests/support \
+        ctests/unit/u01_runtime.c src/jmap_client/internal/jmc_runtime.c \
+        -o bin/unit/u01_runtime
+    bin/unit/u01_runtime
 
 # =============================================================================
 # TESTING
@@ -350,24 +701,24 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
     @echo "Formatting source files..."
-    nph src/ tests/
+    nph src/ tests/ ctests/
     @echo "Formatting complete"
 
 # Check formatting without modifying (CI-friendly)
 fmt-check: fmt-c-check
     @echo "Checking formatting..."
-    nph --check src/ tests/
+    nph --check src/ tests/ ctests/
     @echo "Formatting check passed"
 
 # Show diff of formatting changes
 fmt-diff:
     @echo "Showing formatting diff..."
-    nph --diff src/ tests/
+    nph --diff src/ tests/ ctests/
 
 # Format C sources against the stock LLVM style in .clang-format
 fmt-c:
@@ -476,6 +827,14 @@ lint-h12-no-test-backdoors:
     @echo "Running H12 test-backdoor-symbol lint..."
     nim r --hints:off --warnings:off tests/lint/h12_no_test_backdoor_symbols.nim
     @echo "H12 test-backdoor-symbol lint passed"
+
+# H22 banned imports. No module under src/ imports a standard module
+# that hands Nim code a buffer libc allocated: under the forced include
+# the library's free goes to the host's hooks, which never saw it.
+lint-banned-imports:
+    @echo "Running H22 banned-import lint..."
+    nim r --hints:off --warnings:off tests/lint/h22_banned_imports.nim
+    @echo "H22 banned-import lint passed"
 
 # Regenerate the closed-set module-paths snapshot from the
 # filesystem. Developer convenience for legitimate path changes —
@@ -653,7 +1012,7 @@ lint-c-header-snapshot:
 lint-c-header-types:
     @echo "Running H20 C-header type cross-check..."
     @rm -rf /tmp/jmap_c_header_emit
-    @nim c --compileOnly {{ shared_lib_flags }} \
+    @nim c --compileOnly {{ lib_flags }} \
       --header:jmap_emitted.h --nimcache:/tmp/jmap_c_header_emit \
       --hints:off --warnings:off src/jmap_client.nim
     nim r --hints:off --warnings:off tests/lint/h20_c_header_types.nim \
@@ -689,7 +1048,7 @@ analyse:
 analyze: analyse
 
 # Run all code quality checks
-check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types analyse
+check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports analyse
     @echo "All quality checks passed"
 
 # =============================================================================
@@ -703,7 +1062,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build lint-c-header lint-c-header-snapshot lint-c-header-types test-c build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

@@ -50,8 +50,6 @@ static const char *QUERY_JSON =
     "text body\"}}}],\"notFound\":[]},\"c1\"]],\"sessionState\":\"s1\"}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
-
   jmap_query *q = NULL;
   assert(jmap_query_new(&q) == JMAP_OK);
   assert(jmap_query_set_str(q, JMAP_Q_IN_MAILBOX, "mb-1") == JMAP_OK);
@@ -140,7 +138,6 @@ int main(void) {
   jmap_client_free(c);
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t11 ok\n");
   return 0;
 }

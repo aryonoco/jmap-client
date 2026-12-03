@@ -78,17 +78,27 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just setup` - Install project dependencies (and, inside the devcontainer, agents and MCP config)
 - `just doctor` - Check the dev environment: required tools fail, optional agents warn
 - `just test-devcontainer` - Run the devcontainer script tests
-- `just build` / `just build-release` - Build `bin/libjmap_client.so`
+- `just build` / `just build-release` - Build the library through `scripts/build_library.sh` into `bin/debug` / `bin/release`: `libjmap_client.so.0.2` (with the `libjmap_client.so` development symlink), `libjmap_client.a` and `allowlist.txt`
 - `just test` - Run fast suite (skips slow files in `tests/testament_skip.txt`); agents should use this for validation and leave `just test-full` (runs everything) for the user.
 - `just test-file <path>` - Run a single testament file
-- `just test-c` - Build, then compile and run every `ctests/*.c` under ASan/UBSan
+- `just test-c [flavour]` - Build, then compile and run every `ctests/t*.c` under ASan/UBSan. `flavour` is `debug` (default) or `release`; every recipe below that lists `[flavour]` takes the same argument
+- `just test-c-unit` - Run the C unit test of the runtime file alone (`ctests/unit/`), with the Nim entry points stubbed
+- `just test-c-hygiene [flavour]` - Run `ctests/hygiene/` against the shipped library: first-call race, cleanup, setter rules, allocator hooks under threads, out-of-memory, signals and stderr; each control build must fail
+- `just test-c-hooks [flavour]` - Run the canned suite again under pointer-tracking allocator hooks
+- `just test-c-flavour [flavour]` - Build the test flavour (`libjmap_client_test`, from `tests/mcabi_testlib.nim`, never shipped) and run `ctests/flavour/` against it
+- `just test-c-links [flavour]` - Run `ctests/links/`: beside a second Nim library (shared and static, both link orders), inside a plug-in, and hygiene in a static link
+- `just build-otherlib [flavour]` - Build the unrelated Nim library the link tests need
+- `just lint-binary [flavour]` - Binary gates over the shared library and the archive (`scripts/binary_gates.sh`): exports equal the header's functions, SONAME, `DT_NEEDED` (`tests/wire_contract/dt-needed.txt`), no allocator escapes, no foreign frees, and in release no call-depth check
+- `just lint-version` - H21: the nimble version, header macros, `jmap_version()`, SONAME and version node agree
+- `just lint-banned-imports` - H22: no module under `src/` imports a standard module that hands Nim a libc-allocated buffer
+- `just lint-runtime-define` - A consumer's own `--app:lib` around `import jmap_client` builds without the runtime file; `-d:jmcRuntime` outside a library build is an error
 - `just build-c-bench` - Build `examples/jmap-c-cli` against `include/jmap_client.h` alone
 - `just fmt` - Format all source files with nph
 - `just fmt-check` - Verify formatting
 - `just lint` - Run lint checks
 - `just analyse` - Run nimalyzer static analysis
 - `just check` - Every quality gate except reuse, build and tests
-- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build`, the H18/H19/H20 C-header gates, `test-c`, `build-c-bench`, `test`. Requires a C toolchain, not just Nim.
+- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build` and `build-release`, `test-c-unit`, `lint-binary` (both flavours), H21, the H18/H19/H20 C-header gates, `lint-runtime-define`, H22, then `test-c`, `test-c-hygiene`, `test-c-hooks`, `test-c-flavour` and `test-c-links` (each in both flavours), `build-c-bench`, `test`. Requires a C toolchain and GNU binutils (`ld`, `objcopy`, `ar`, `nm`, `readelf`), not just Nim.
 - `just stalwart-up` / `stalwart-down` / `stalwart-reset` — Stalwart only
 - `just james-up` / `james-down` / `james-reset` — Apache James only
 - `just cyrus-up` / `cyrus-down` / `cyrus-reset` — Cyrus IMAP only
@@ -133,15 +143,19 @@ Access the Nim source code at /.nim-reference
   for per-module symbol inventory.
 - `src/jmap_client/internal/serialisation/` — Layer 2 serde modules (no public hub; in-tree callers import leaves directly under H10)
 - `src/jmap_client/internal/protocol.nim` — Re-exports the Layer 3 protocol surface (builders, dispatch, methods, entity)
+- `src/jmap_client/internal/jmc_runtime.c` (with `jmc_runtime.h` and the forced include `jmc_redirect.h`) — The runtime file: allocator table and trampolines, fatal handler, `pthread_once` start and the Unstarted/Started/Finalised lifecycle. Written in C because it must work before the Nim runtime exists. Compiled only under `-d:jmcRuntime`
+- `src/jmap_client/internal/runtime.nim` — Nim binding of the runtime file, the installer of Nim's `outOfMemHook` and `unhandledExceptionHook`, `libcFree`; stubs without `-d:jmcRuntime`. Not a top-level module
 - `src/jmap_client/internal/transport.nim` — Pluggable HTTP transport interface (Layer 4; re-exported from `src/jmap_client.nim`)
 - `src/jmap_client/internal/client.nim` — JMAP client handle (Layer 4; re-exported from `src/jmap_client.nim`)
 - `src/jmap_client/internal/one_shot.nim` — Build-dispatch-extract one-shot helpers (Layer 4; re-exported from `src/jmap_client.nim`)
 - `src/jmap_client/internal/mail/` — RFC 8621 JMAP Mail entities, including `combinators.nim` (the per-entity pipeline combinators, always-on — re-exported from `src/jmap_client.nim`)
 - `src/jmap_client/internal/{push,websocket}.nim` — Type stubs for RFC 8620 §7 Push and RFC 8887 WebSocket; types re-exported from root, no separate public module paths (A10c per P5 + P23)
 - `tests/` — Test modules (categories: `unit/`, `serde/`, `property/`, `compliance/`, `stress/`, `protocol/`, `integration/`, `wire_contract/`, `compile/`, `lint/`)
-- `tests/wire_contract/` — Checked-in snapshots (see Snapshot Locks)
+- `tests/wire_contract/` — Checked-in snapshots (see Snapshot Locks), and `dt-needed.txt`, the expected `DT_NEEDED` list per `uname -m` that `lint-binary` reads
 - `include/jmap_client.h` — The hand-curated C header; the C API's source of truth
-- `ctests/` — Plain-C ABI compliance tests, run by `just test-c`. Deliberately outside `tests/`: testament's `all` mode asserts on a category with no `.nim` files
+- `ctests/` — Plain-C ABI tests. Deliberately outside `tests/`: testament's `all` mode asserts on a category with no `.nim` files. The canned compliance suite `t*.c` runs under `just test-c`; the sub-directories each have a recipe: `support/` (shared harnesses, the second Nim library `otherlib.nim`), `unit/` (`test-c-unit`), `hygiene/` (`test-c-hygiene`, `test-c-hooks`), `flavour/` (`test-c-flavour`, against the test flavour) and `links/` (`test-c-links`)
+- `scripts/build_library.sh`, `scripts/binary_gates.sh` — The one library build pipeline and the binary gates over its output
+- `bin/debug/`, `bin/release/` — Build outputs (git-ignored), one directory per flavour; the test flavour and the second library build into `test/` and `other/` beneath them
 - `examples/jmap-cli` (Nim) and `examples/jmap-c-cli` (C) — Consumer benches, compiled against the public surface only
 - `docs/design/14-Nim-API-Principles.md`, `docs/design/17-L5-FFI-Principles.md` — Where the A/P/D ledger numbers cited in justfile and code comments are defined
 - `docs/TODO/` — Registers of deferred work
@@ -167,8 +181,10 @@ Access the Nim source code at /.nim-reference
 - Every export lives in `src/jmap_client.nim` as `{.exportc: "jmap_name", dynlib, cdecl, raises: [].}`; nothing else in the tree exports to C
 - `include/jmap_client.h` is hand-curated, not generated. Changing an export means editing it by hand, then passing H18 (`lint-c-header`, inventory both ways), H19 (`lint-c-header-snapshot`) and H20 (`lint-c-header-types`, cross-checks declarations against `nim c --header` output)
 - Error model follows SQLite: a `jmap_status` ordinal returned per call, `recordError(handle, err)` filling a per-handle slot that `jmap_errmsg` (borrowed message) and `jmap_errtype` (wire error type) read back. `jmap_strerror` is static and handle-free. No thread-local last-error state
-- `jmap_init` runs `NimMain()` behind a process-wide latch. The library is `--app:lib --noMain`, so module globals are uninitialised until it runs; every export that allocates or returns a status checks the latch first. `jmap_strerror` and `jmap_version` are the only pre-init entry points
-- `docs/design/17-L5-FFI-Principles.md` is authoritative for the C ABI and supersedes `.claude/rules/nim-ffi-boundary.md` and `docs/design/00-architecture.md` §5 where they disagree
+- There is no init call. The first call to any function that starts the runtime starts it, once and thread-safely (`pthread_once`), by sealing the allocator table, installing the fatal hooks and running the renamed `NimMain` (`--nimMainPrefix:jmc`). Five functions never start it: `jmap_version`, `jmap_strerror`, `jmap_global_set_allocator`, `jmap_global_set_fatal_handler` and `jmap_global_cleanup`. Every other export begins with `guardStarted(absent)` or `guardStartedVoid()`, a `jmap_status` export with exactly `guardStarted(asCint(jsMisuse))`, and H18 checks it. After `jmap_global_cleanup()` the runtime is never restarted: statuses answer `JMAP_E_MISUSE`, accessors their absent value, `_free` nothing
+- The runtime file (`jmc_runtime.c`) routes every C allocation in the library through the host's allocator (`jmap_global_set_allocator`, which must precede the first starting call) by a forced include. Fatal conditions end in the host's fatal callback and `abort()`, never `exit()` or stderr in release builds. `-d:noSignalHandler`: the library owns no signal disposition. Never import a standard module that hands Nim a buffer libc allocated (H22)
+- The library is built by `scripts/build_library.sh`, not by a bare `nim c`: Nim builds a static archive, `ld -r` and `objcopy --keep-global-symbols` localise everything but the header's functions, and both `libjmap_client.a` and the shared library `libjmap_client.so.0.2` (version node `JMAP_0.2`) come from that one object, into `bin/debug` and `bin/release`. `lint-binary` gates the result
+- `docs/design/17-L5-FFI-Principles.md` is authoritative for the C ABI and supersedes `.claude/rules/nim-ffi-boundary.md` and `docs/design/00-architecture.md` §5 where they disagree, except that `docs/design/18-C-ABI-Uplift-Design.md` (§6.6, §6.7, as amended) supersedes it on library start-up, cleanup and the allocator: doc 17 still describes the removed init call and its latch
 
 ## Comments
 

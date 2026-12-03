@@ -541,14 +541,15 @@ happens-before ordering, and no atomics are needed on the Nim side.
 Hygiene ctests to keep (phase 1, §9 "Process-hygiene ctests"): the six
 brief tests above, plus `defect_during_oom_reports_oom` and
 `deep_recursion_no_exit_or_stderr`, run under `fork()` with stderr on a
-pipe, against every build flavour the ctests use (debug included). Use
+pipe, against every build flavour the ctests use (debug included), except
+that the call-depth test runs on release builds only: a debug build keeps
+the depth check by decision (D-01). Use
 `sigismember` for mask comparison. Keep the control build so the signal
 test is shown to detect F2. A static gate cannot rest on `nm -u` alone (see
 the audit). It needs a per-call-site list of `exit` and stderr callers in
 the generated C, each with the hook that dominates it, plus a check that
 no unlisted caller exists. A cheaper partial gate is the absence of
-`callDepthLimitReached*` from the system object's defined symbols. Which
-option removes the depth-limit path is the owner's call (Consequences).
+`callDepthLimitReached*` from the system object's defined symbols.
 
 **Consequences for doc 18.**
 - §6.6, "Fatal paths". Confirmed as written, except its last sentence

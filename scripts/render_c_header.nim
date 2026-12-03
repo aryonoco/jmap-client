@@ -21,13 +21,16 @@
 ## preserve the order the header states them in:
 ##
 ##   ``## macros``    — every ``#define`` bar the include guard
-##   ``## types``     — opaque struct typedefs and callback typedefs
+##   ``## types``     — opaque struct typedefs, struct typedefs with
+##                      members, and callback typedefs
 ##   ``## enums``     — each enum's members with their ordinals
 ##   ``## functions`` — return type, name, and each parameter TYPE
 ##
 ## Whitespace inside a declaration is normalised and parameter NAMES are
 ## dropped: renaming a parameter is documentation, retyping or
-## reordering one is an ABI change. Enum ordinals are rendered
+## reordering one is an ABI change. A struct member's name is kept,
+## because C callers write it in designated initialisers, so renaming
+## one breaks them. Enum ordinals are rendered
 ## explicitly, including the implicit ones, because a member's value is
 ## what C callers compiled against.
 ##
@@ -248,24 +251,82 @@ proc parseOpaqueTypedef(tokens: seq[string], statement: string): Declaration =
     lines: @["typedef struct " & tokens[2] & " " & tokens[3]],
   )
 
+proc parseFunctionPointer(
+    tokens: seq[string], statement: string, shape: string
+): tuple[name, rendered: string] =
+  ## Parses ``<return type> (*<name>)(<parameters>)``, the shape a
+  ## callback typedef and a function-pointer struct member share. The
+  ## rendering keeps ``<name>`` in place so each caller decides how to
+  ## prefix it.
+  let open = tokens.find("(")
+  if open < 1 or tokens.len < open + 6 or tokens[open + 1] != "*" or
+      tokens[open + 3] != ")" or tokens[open + 4] != "(" or tokens[^1] != ")":
+    fail("not a " & shape & ": " & statement)
+  let name = tokens[open + 2]
+  (
+    name: name,
+    rendered:
+      renderTypeTokens(tokens[0 ..< open]) & " (*" & name & ")(" &
+      paramTypesOf(tokens[open + 5 ..^ 2], statement).join(", ") & ")",
+  )
+
 proc parseCallbackTypedef(tokens: seq[string], statement: string): Declaration =
   ## Parses ``typedef <return type> (*<name>)(<parameters>)``.
-  let open = tokens.find("(")
-  if open < 2 or tokens.len < open + 6 or tokens[open + 1] != "*" or
-      tokens[open + 3] != ")" or tokens[open + 4] != "(" or tokens[^1] != ")":
-    fail("not a callback typedef: " & statement)
-  let name = tokens[open + 2]
+  let callback = parseFunctionPointer(tokens[1 ..^ 1], statement, "callback typedef")
   Declaration(
     section: secTypes,
-    name: name,
-    lines: @[
-      "typedef " & renderTypeTokens(tokens[1 ..< open]) & " (*" & name & ")(" &
-        paramTypesOf(tokens[open + 5 ..^ 2], statement).join(", ") & ")"
-    ],
+    name: callback.name,
+    lines: @["typedef " & callback.rendered],
+  )
+
+proc parseMember(member: string, statement: string): string =
+  ## Renders one struct member, indented two spaces. A data member is
+  ## its type and its name; a function-pointer member is its return
+  ## type, name and parameter types. The member name is kept either way.
+  let tokens = tokenise(member)
+  if tokens.len < 2:
+    fail("unrecognised struct member '" & member.strip() & "' in: " & statement)
+  "  " & (
+    if "(" in tokens:
+      parseFunctionPointer(tokens, statement, "function-pointer struct member").rendered
+    elif tokens[^1][0] in IdentStart:
+      renderTypeTokens(tokens)
+    else:
+      fail("unrecognised struct member '" & member.strip() & "' in: " & statement)
+  )
+
+proc parseStructTypedef(statement: string): Declaration =
+  ## Parses ``typedef struct <tag> { <members> } <name>``. The tag is
+  ## rendered as the first line so the snapshot still shows the
+  ## tag/name pair the opaque handles show. Members cannot nest: a
+  ## brace inside the body is a shape the render has no way to state.
+  let open = statement.find('{')
+  let close = statement.rfind('}')
+  if close < open:
+    fail("unbalanced braces in: " & statement)
+  let inner = statement[open + 1 ..< close]
+  if '{' in inner or '}' in inner:
+    fail("nested braces in struct typedef: " & statement)
+  let head = tokenise(statement[0 ..< open])
+  let tail = tokenise(statement[close + 1 ..^ 1])
+  if head.len != 3 or tail.len != 1 or head[2][0] notin IdentStart or
+      tail[0][0] notin IdentStart:
+    fail("not a struct typedef with members: " & statement)
+  let members = inner.split(';').filterIt(it.strip().len > 0)
+  if members.len == 0:
+    fail("struct typedef without members: " & statement)
+  Declaration(
+    section: secTypes,
+    name: tail[0],
+    lines:
+      @["typedef struct " & head[2] & " " & tail[0]] &
+      members.mapIt(parseMember(it, statement)),
   )
 
 proc parseStatement(statement: string): Declaration =
   ## Classifies one ``;``-terminated header statement and parses it.
+  if '{' in statement and statement.strip().startsWith("typedef struct"):
+    return parseStructTypedef(statement)
   let tokens = tokenise(statement)
   if tokens.len == 0:
     fail("empty statement")
@@ -291,6 +352,27 @@ proc parseMacro(line: string): Declaration =
   ## what it states and its name alone is what renders.
   let fields = line.splitWhitespace()
   Declaration(section: secMacros, name: fields[1], lines: @[fields[1 ..^ 1].join(" ")])
+
+proc splitStatements(text: string): seq[string] =
+  ## Splits on the ``;`` that end a statement. A ``;`` inside braces
+  ## ends a struct member, not the typedef around it, so it does not
+  ## split.
+  result = @[]
+  var current = ""
+  var depth = 0
+  for c in text:
+    if c == '{':
+      inc depth
+    elif c == '}':
+      dec depth
+    if c == ';' and depth == 0:
+      result.add(current)
+      current = ""
+    else:
+      current.add(c)
+  if depth != 0:
+    fail("unbalanced braces in header")
+  result.add(current)
 
 proc parseHeader*(source: string): seq[Declaration] =
   ## Parses the whole header into declarations. Every ``#define`` is a
@@ -325,7 +407,7 @@ proc parseHeader*(source: string): seq[Declaration] =
         fail("unsupported preprocessor directive: " & line)
     else:
       body.add(line)
-  for statement in body.join(" ").split(';'):
+  for statement in splitStatements(body.join(" ")):
     if statement.strip().len > 0:
       result.add(parseStatement(statement))
 
@@ -347,6 +429,10 @@ proc renderHeader*(declarations: seq[Declaration]): seq[string] =
         for line in declaration.lines:
           result.add(line)
 
+func functionNames*(declarations: seq[Declaration]): seq[string] =
+  ## The names of the declared functions, in header order.
+  declarations.filterIt(it.section == secFunctions).mapIt(it.name)
+
 proc readHeaderSource*(repoRoot: string): string =
   ## Reads ``include/jmap_client.h`` from the repository root.
   result = ""
@@ -355,12 +441,16 @@ proc readHeaderSource*(repoRoot: string): string =
   except IOError, OSError:
     fail("cannot read " & (repoRoot / HeaderRelPath))
 
-proc main() =
-  ## Writes the canonical render to stdout.
-  let repoRoot = currentSourcePath().parentDir.parentDir
-  echo Preamble
-  for line in renderHeader(parseHeader(readHeaderSource(repoRoot))):
-    echo line
-
 when isMainModule:
-  main()
+  let repoRoot = currentSourcePath().parentDir.parentDir
+  let declarations = parseHeader(readHeaderSource(repoRoot))
+  if commandLineParams() == @["--function-names"]:
+    let names = functionNames(declarations)
+    if names.len == 0:
+      fail("the header declares no functions")
+    for name in names:
+      echo name
+  else:
+    echo Preamble
+    for line in renderHeader(declarations):
+      echo line

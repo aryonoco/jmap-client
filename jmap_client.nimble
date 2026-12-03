@@ -3,7 +3,7 @@
 #
 # Package
 
-version = "0.1.0"
+version = "0.2.0"
 author = "Aryan Ameri"
 description = "Cross-platform JMAP client library"
 license = "BSD-2-Clause"

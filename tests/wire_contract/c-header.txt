@@ -9,10 +9,16 @@
 
 ## macros
 JMAP_CLIENT_VERSION_MAJOR 0
-JMAP_CLIENT_VERSION_MINOR 1
+JMAP_CLIENT_VERSION_MINOR 2
 JMAP_CLIENT_VERSION_PATCH 0
 
 ## types
+typedef struct jmap_allocator_t jmap_allocator_t
+  void * (*malloc_fn)(void *, size_t)
+  void * (*realloc_fn)(void *, void *, size_t)
+  void (*free_fn)(void *, void *)
+  void * userdata
+typedef void (*jmap_fatal_fn_t)(void *, const char *)
 typedef struct jmap_client jmap_client
 typedef struct jmap_transport jmap_transport
 typedef jmap_transport_code (*jmap_send_fn)(void *, jmap_http_method, const char *, const char *, const char *, int *, char **, char **)
@@ -106,8 +112,9 @@ enum jmap_message_opt
   JMAP_MSG_BODY = 8
 
 ## functions
-jmap_status jmap_init(void)
-void jmap_cleanup(void)
+jmap_status jmap_global_set_allocator(const jmap_allocator_t *)
+jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t, void *)
+void jmap_global_cleanup(void)
 const char * jmap_strerror(jmap_status)
 const char * jmap_version(void)
 jmap_status jmap_client_new(const char *, const char *, const char *, jmap_transport *, jmap_client **)

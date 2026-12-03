@@ -50,8 +50,6 @@ static const char *OPAQUE_ERROR =
     "{\"error\":\"the gateway refused the request\",\"status\":400}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
-
   /* The rejection as a server sends it: an HTTP error status carrying
    * problem details, which the library classifies by status and
    * Content-Type before it reads the body. */
@@ -179,7 +177,6 @@ int main(void) {
   free(st3.last_request);
   free(st3.last_url);
 
-  jmap_cleanup();
   printf("t14 ok\n");
   return 0;
 }
