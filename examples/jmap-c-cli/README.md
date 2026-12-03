@@ -22,7 +22,7 @@ header and links it against the shared library with an rpath into
 Building the bench is a spot check of the header: it is written from
 outside the library, against the header alone, so a declaration the
 bench calls that no longer matches the library fails the build. The
-bench calls about two thirds of the exported functions — 71 of 102 at
+bench calls about two thirds of the exported functions — 70 of 103 at
 the time of writing — so this is a spot check and not a drift gate.
 `just lint-c-header-snapshot` and `just lint-c-header-types` are the
 gates, and they run earlier in the same CI job. CI builds the bench and

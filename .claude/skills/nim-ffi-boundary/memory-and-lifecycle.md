@@ -411,12 +411,20 @@ Nim manual:
 > Exceptions inheriting from `system.Defect` are not tracked with the
 > `.raises: []` exception tracking mechanism.
 
-With `--panics:on`, Defects call `rawQuit(1)` which maps to C `exit(1)`:
+With `--panics:on`, a Defect is never caught, and in every build:
 - No Nim stack unwinding
 - No `finally` blocks
 - No `=destroy` for locals
-- C `atexit` handlers and stdio flushing still run (it is `exit()`, not
-  `_exit()` or `abort()`)
+
+How the process then ends depends on the build:
+- **The shipped library** (`-d:jmcRuntime`): the runtime's unhandled
+  exception hook sends it to the host's fatal handler with
+  `"internal bug check"`, then `abort()`. No stack trace on stderr, no
+  `atexit` handlers, no stdio flushing. A NULL from the allocator takes
+  the same road with `"out of memory"`.
+- **An executable or testament build** (no `-d:jmcRuntime`): Nim prints
+  the stack trace and calls `rawQuit(1)`, which is C `exit(1)`, so
+  `atexit` handlers and stdio flushing still run.
 
 
 ## Input Validation

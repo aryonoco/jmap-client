@@ -58,8 +58,9 @@ For detailed FFI patterns, see the `nim-ffi-boundary` skill.
    drop is what closes the transport.
 
 6. **Validate all pointer arguments** -- nil checks, bounds checks. Defects
-   are fatal with `--panics:on` (`rawQuit(1)`, no unwinding, no `finally`,
-   no destructors), so a NULL or an out-of-range index arriving from C is
+   are fatal with `--panics:on` (no unwinding, no `finally`, no
+   destructors; in the library the host's fatal handler runs and then
+   `abort()`), so a NULL or an out-of-range index arriving from C is
    something to reject with a status code, never something to catch.
 
 7. **Pattern-match on Result, not try/except** -- FFI procs project

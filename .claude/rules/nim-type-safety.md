@@ -132,10 +132,11 @@ tracks them independently.
 ### FFI panic avoidance
 
 This project compiles with `--panics:on`, so any `Defect`
-(`ResultDefect`, `FieldDefect`, `RangeDefect`, etc.) triggers
-`rawQuit(1)` — immediate host-process termination, NO C-level error
-return, NO cleanup, NO unwinding. For an FFI-exporting library that's
-catastrophic.
+(`ResultDefect`, `FieldDefect`, `RangeDefect`, etc.) ends the host
+process: in the shipped library through the host's fatal handler and
+`abort()`, in an executable or testament build through `rawQuit(1)`.
+Either way there is NO C-level error return, NO cleanup, NO unwinding.
+For an FFI-exporting library that's catastrophic.
 
 - `.value` / `.error` / `.get()` route through `withAssertOk` →
   `raiseResultDefect` on Err. Strict-safe (the template is case-
