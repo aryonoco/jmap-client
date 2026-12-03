@@ -78,12 +78,18 @@ lock:
 # the public header, hence the include path; it is absolute so that it
 # does not depend on the directory the C compiler runs in.
 #
+# jmc_redirect.h is forced into every C file Nim compiles, so each
+# malloc, calloc, realloc, free and strdup call reaches the host's
+# allocator hooks through the runtime file's trampolines. It is passed
+# as two space-free --passC values, because build_library.sh splits
+# these flags on whitespace and Nim joins passC values with spaces.
+#
 # Every recipe that codegens the library reads these from here.
 # lint-c-header-types compares Nim's emitted prototypes against the
 # hand-written header, so it has to emit under the flags the shipped
 # library is built with: a -d: added to one site and not the other would
 # have it check a configuration nobody ships.
-lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include"
+lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include --passC:-include --passC:" + justfile_directory() + "/src/jmap_client/internal/jmc_redirect.h"
 
 # Build the debug library into bin/debug
 build: (_build-lib "debug")
@@ -119,11 +125,13 @@ build-otherlib flavour="debug": (_build-lib flavour)
 
 # The binary gates over one flavour: exactly the header's functions are
 # exported from the shared library (at the version node) and defined in
-# the archive, the SONAME, and the declared dependencies.
+# the archive, the SONAME, the declared dependencies, no object but the
+# runtime file's calling libc's allocator, and no object calling a libc
+# function that hands back a malloc'ed buffer for Nim to free.
 lint-binary flavour="debug": (_build-lib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
-    for gate in shared-exports soname dt-needed archive-exports; do
+    for gate in shared-exports soname dt-needed archive-exports alloc-escapes foreign-free; do
         scripts/binary_gates.sh "$gate" "bin/{{ flavour }}" jmap_client
     done
 
@@ -244,14 +252,14 @@ test-c-hygiene flavour="debug": (_build-lib flavour)
     lib="bin/{{ flavour }}"
     out="$lib/hygiene"
     mkdir -p "$out"
-    for f in ctests/hygiene/*.c; do
+    for f in ctests/hygiene/h[0-9]*.c; do
         name=$(basename "$f" .c)
         gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
             -fsanitize=address,undefined -pthread \
             -Iinclude -Ictests -Ictests/support "$f" \
             -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
     done
-    for f in ctests/hygiene/*.c; do
+    for f in ctests/hygiene/h[0-9]*.c; do
         name=$(basename "$f" .c)
         runs=1
         if [ "$name" = h01_first_call_race ]; then
@@ -262,6 +270,47 @@ test-c-hygiene flavour="debug": (_build-lib flavour)
         done
     done
     echo "All C hygiene tests passed"
+
+# Run the canned suite again with pointer-tracking allocator hooks
+# installed before the first call, under ctests/hygiene/hooks_main.c:
+# the hooks must see allocations, never be handed a pointer they did
+# not return, and hold nothing once every handle is freed and the
+# library cleaned up. The two mains are compiled apart, because a
+# -Dmain=canned_main on one compile of both would rename both. Every
+# test runs, so one failure does not hide the rest. t01_version is not
+# run: it calls only jmap_version() and jmap_strerror(), which never
+# start the library, so it has no allocation for the hooks to see.
+test-c-hooks flavour="debug": (_build-lib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}"
+    out="$lib/hooks"
+    mkdir -p "$out"
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -pthread \
+        -Iinclude -Ictests -Ictests/support \
+        -c ctests/hygiene/hooks_main.c -o "$out/hooks_main.o"
+    failed=()
+    for f in ctests/t*.c; do
+        name=$(basename "$f" .c)
+        if [ "$name" = t01_version ]; then
+            continue
+        fi
+        gcc -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -Dmain=canned_main \
+            -Iinclude -c "$f" -o "$out/$name.o"
+        gcc -fsanitize=address,undefined -pthread "$out/hooks_main.o" "$out/$name.o" \
+            -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+        echo "== $name"
+        if ! "$out/$name"; then
+            failed+=("$name")
+        fi
+    done
+    if [ "${#failed[@]}" -ne 0 ]; then
+        echo "C hooks tests failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "All C hooks tests passed"
 
 # Build the test flavour: the library plus the jmap_test_* observers of
 # tests/mcabi_testlib.nim, into bin/<flavour>/test. The extra names join
@@ -672,6 +721,14 @@ lint-h12-no-test-backdoors:
     nim r --hints:off --warnings:off tests/lint/h12_no_test_backdoor_symbols.nim
     @echo "H12 test-backdoor-symbol lint passed"
 
+# H22 banned imports. No module under src/ imports a standard module
+# that hands Nim code a buffer libc allocated: under the forced include
+# the library's free goes to the host's hooks, which never saw it.
+lint-banned-imports:
+    @echo "Running H22 banned-import lint..."
+    nim r --hints:off --warnings:off tests/lint/h22_banned_imports.nim
+    @echo "H22 banned-import lint passed"
+
 # Regenerate the closed-set module-paths snapshot from the
 # filesystem. Developer convenience for legitimate path changes —
 # review the diff before committing and tag the PR
@@ -898,7 +955,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

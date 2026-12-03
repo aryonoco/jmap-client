@@ -101,7 +101,8 @@ static inline child_result child_run(void (*body)(int marker_fd)) {
       child_die("poll");
     }
     for (int i = 0; i < 2; i++) {
-      if (fds[i].fd >= 0 && (fds[i].revents & (POLLIN | POLLHUP)) != 0 &&
+      if (fds[i].fd >= 0 &&
+          (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0 &&
           !child_drain(fds[i].fd, r.marker, &marker_len,
                        i == 0 ? &r.stderr_bytes : NULL)) {
         close(fds[i].fd);

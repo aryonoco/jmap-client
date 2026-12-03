@@ -274,9 +274,6 @@ type JmapTransportHandle {.ruleOff: "objects".} = object
   transport: Transport
   attach: AttachState
 
-proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>".}
-  ## Frees buffers the send callback allocated; Nim's allocator never touches them.
-
 func normaliseContentType(raw: string): string =
   ## Lowercases and drops any ``; parameter`` suffix (RFC 9110 §8.3), the
   ## same shape ``readContentType`` in
@@ -362,11 +359,12 @@ proc newCTransport(
       return err(transportFault(code))
     let response = toHttpResponse(status, ctype, body)
     # The buffers are the callback's malloc'd gifts and the contract says
-    # the library releases them once it has copied them.
+    # the library releases them with libc's free once it has copied them,
+    # whatever allocator the host installed.
     if not ctype.isNil:
-      cFree(ctype)
+      libcFree(ctype)
     if not body.isNil:
-      cFree(body)
+      libcFree(body)
     ok(response)
   let closeClosure: CloseProc =
     if close.isNil:

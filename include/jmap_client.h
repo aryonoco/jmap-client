@@ -99,6 +99,13 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  * call succeeds and the library uses the table from its first
  * allocation, or it returns JMAP_E_MISUSE and the library never uses
  * the table. It never starts the library.
+ *
+ * Once installed, the table serves every allocation made by this
+ * library's code and by its language runtime. It does not serve the
+ * TLS library the built-in transport loads, which allocates on its own.
+ * malloc_fn and realloc_fn are never asked for zero bytes, and
+ * realloc_fn and free_fn are never handed a NULL pointer. The buffers a
+ * jmap_send_fn returns are not the table's: see jmap_send_fn.
  */
 jmap_status jmap_global_set_allocator(const jmap_allocator_t *allocator);
 
@@ -235,6 +242,8 @@ typedef enum {
  *
  * Allocate both with the same C runtime this library links against. If
  * the two differ, the free() the library makes is undefined behaviour.
+ * The library releases them with the C library's free() whatever
+ * allocator jmap_global_set_allocator() installed.
  *
  * The callback must return normally. Do not leave it with longjmp()
  * and do not let a C++ exception escape it. The library hands userdata

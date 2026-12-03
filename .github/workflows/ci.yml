@@ -166,6 +166,9 @@ jobs:
       - name: Lint (runtime define)
         run: just lint-runtime-define
 
+      - name: Lint (banned imports)
+        run: just lint-banned-imports
+
       - name: Run C compliance tests (debug)
         run: just test-c debug
 
@@ -177,6 +180,12 @@ jobs:
 
       - name: Run C hygiene tests (release)
         run: just test-c-hygiene release
+
+      - name: Run C hooks tests (debug)
+        run: just test-c-hooks debug
+
+      - name: Run C hooks tests (release)
+        run: just test-c-hooks release
 
       - name: Run C flavour tests (debug)
         run: just test-c-flavour debug

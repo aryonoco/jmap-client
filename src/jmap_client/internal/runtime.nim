@@ -64,6 +64,12 @@ when defined(jmcRuntime):
     ## Tears the runtime down if it started; never starts it.
     jmcGlobalCleanup()
 
+  proc libcFree*(p: pointer) {.importc: "jmc_libc_free", cdecl.}
+    ## Releases a buffer the host allocated with libc. The forced include
+    ## rewrites every ``free`` in the library to the host's ``free_fn``,
+    ## which never saw this pointer; only the runtime file still reaches
+    ## libc's own.
+
 else:
   const MisuseStatus = cint(5)
     ## ``JMAP_E_MISUSE``: the stubs have no runtime file to install into.
@@ -88,3 +94,7 @@ else:
   proc globalCleanup*() =
     ## The program's own exit tears its runtime down.
     discard
+
+  proc libcFree*(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+    ## Without the forced include nothing rewrites ``free``, so libc's own
+    ## is the one to call.
