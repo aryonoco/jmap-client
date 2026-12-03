@@ -74,11 +74,11 @@ proc readValue*(r: var JmapReader, v: var AnyEmailSubmission) {.rd.} =
   r.readRecord(wire)
   case wire.undoStatus
   of usPending:
-    v = toAny(toSubmission[usPending](wire))
+    v = toAnyFromOwned(toSubmission[usPending](wire))
   of usFinal:
-    v = toAny(toSubmission[usFinal](wire))
+    v = toAnyFromOwned(toSubmission[usFinal](wire))
   of usCanceled:
-    v = toAny(toSubmission[usCanceled](wire))
+    v = toAnyFromOwned(toSubmission[usCanceled](wire))
 
 template expectedKind*(T: type AnyEmailSubmission): JsonKind =
   ## An object.

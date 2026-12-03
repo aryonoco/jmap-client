@@ -75,6 +75,19 @@ func toAny*(s: EmailSubmission[usCanceled]): AnyEmailSubmission =
   ## Lifts a canceled submission into the existential wrapper.
   AnyEmailSubmission(state: usCanceled, rawCanceled: s)
 
+func toAnyFromOwned*(s: sink EmailSubmission[usPending]): AnyEmailSubmission =
+  ## The decoder's lift: it takes the submission the decoder built and
+  ## charged, so nothing is copied that no budget counted.
+  AnyEmailSubmission(state: usPending, rawPending: s)
+
+func toAnyFromOwned*(s: sink EmailSubmission[usFinal]): AnyEmailSubmission =
+  ## The decoder's lift of a final submission; see the pending overload.
+  AnyEmailSubmission(state: usFinal, rawFinal: s)
+
+func toAnyFromOwned*(s: sink EmailSubmission[usCanceled]): AnyEmailSubmission =
+  ## The decoder's lift of a canceled submission; see the pending overload.
+  AnyEmailSubmission(state: usCanceled, rawCanceled: s)
+
 func `==`*(a, b: AnyEmailSubmission): bool =
   ## Arm-dispatched structural equality. Auto-derived ``==`` on a case
   ## object uses a parallel ``fields`` iterator that rejects the

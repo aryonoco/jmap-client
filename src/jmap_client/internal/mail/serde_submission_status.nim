@@ -40,22 +40,13 @@ func parseUndoStatus*(raw: string, path: JsonPath): Result[UndoStatus, SerdeViol
   ## Resolve a wire token to the RFC-closed three-state lifecycle enum.
   ## Unknown value → ``svkEnumNotRecognised`` — this is a protocol violation,
   ## not a forwards-compatibility concern (G3).
-  case raw
-  of "pending":
-    return ok(usPending)
-  of "final":
-    return ok(usFinal)
-  of "canceled":
-    return ok(usCanceled)
-  else:
-    return err(
-      SerdeViolation(
-        kind: svkEnumNotRecognised,
-        path: path,
-        enumTypeLabel: "UndoStatus",
-        rawValue: raw,
-      )
+  for s in undoStatusOf(raw):
+    return ok(s)
+  err(
+    SerdeViolation(
+      kind: svkEnumNotRecognised, path: path, enumTypeLabel: "UndoStatus", rawValue: raw
     )
+  )
 
 func toJson*(s: UndoStatus): JsonNode =
   ## Emit the backing string (``"pending"`` / ``"final"`` / ``"canceled"``).

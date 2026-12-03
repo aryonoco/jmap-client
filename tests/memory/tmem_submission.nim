@@ -72,6 +72,21 @@ func anExtension(i: int): string =
   ## An extension parameter with a value.
   "\"X-EXT-" & $i & "\":\"value-" & $i & "\""
 
+func aWideParam(i: int): string =
+  ## An extension parameter whose value is most of it.
+  "\"X-WIDE-" & $i & "\":\"" & 'v'.repeat(10_000) & "\""
+
+func aBlobId(i: int): string =
+  ## A blob id.
+  "\"blob-" & $i & "\""
+
+func manyBlobs(status: string): string =
+  ## A full submission of ``status`` whose two blob lists hold most of it.
+  let blobs = joined(10_000, '[', ']', aBlobId)
+  """{"id":"es1","identityId":"i1","emailId":"e1","threadId":"t1",""" &
+    """"sendAt":"2026-01-15T09:00:00Z","undoStatus":"""" & status & """","dsnBlobIds":""" &
+    blobs & ""","mdnBlobIds":""" & blobs & "}"
+
 proc createdOf(fixture: string): seq[string] =
   ## The ``created`` map of each EmailSubmission/set response in a captured
   ## fixture that holds one or more entries.
@@ -117,6 +132,23 @@ testCase constructorHeavySubmissions:
   assertBounded(NonEmptyRcptList, joined(5_000, '[', ']', anAddress), defaultLimits())
   assertBounded(DeliveryStatusMap, joined(5_000, '{', '}', aStatus), defaultLimits())
   assertBounded(SubmissionParams, joined(5_000, '{', '}', anExtension), defaultLimits())
+
+testCase oneLargeSubmissionHeldWhole:
+  # A submission is built as the arm its status names, and a reverse path
+  # as the arm its address names; neither may copy what was read.
+  for status in ["pending", "final", "canceled"]:
+    assertBounded(AnyEmailSubmission, manyBlobs(status), defaultLimits())
+  # Few parameters with wide values: the check for repeats charges per
+  # parameter, so here the map read, not that check, is the peak.
+  let params = joined(100, '{', '}', aWideParam)
+  assertBounded(
+    ReversePath,
+    """{"email":"me@example.com","parameters":""" & params & "}",
+    defaultLimits(),
+  )
+  assertBounded(
+    ReversePath, """{"email":"","parameters":""" & params & "}", defaultLimits()
+  )
 
 testCase oneLargeSubmissionValue:
   # One value whose strings are most of the input: a copy a constructor

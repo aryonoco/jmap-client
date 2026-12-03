@@ -51,7 +51,8 @@ export submission_envelope
 # the public ``parseSmtpReply`` constructor; they are filtered from the public
 # surface (tests reach them via direct import per H10).
 # ``deliveryStatusMapFromOwned`` is the decoder's constructor: it hands over
-# a map it built and charged.
+# a map it built and charged. ``undoStatusOf`` is the decoders' reading of
+# the wire token, whose refusal each of them shapes.
 export submission_status except
   SmtpReplyViolation, srEmpty, srControlChars, srLineTooShort, srBadReplyCodeDigit1,
   srBadReplyCodeDigit2, srBadReplyCodeDigit3, srBadSeparator, srMultilineCodeMismatch,
@@ -59,5 +60,7 @@ export submission_status except
   srEnhancedClassInvalid, srEnhancedSubjectOverflow, srEnhancedDetailOverflow,
   srEnhancedMultilineMismatch, detectReplyCodeGrammar, detectSeparator,
   detectClassDigit, detectSubjectInRange, detectDetailInRange, detectConsistentItems,
-  deliveryStatusMapFromOwned
-export email_submission
+  deliveryStatusMapFromOwned, undoStatusOf
+# ``toAnyFromOwned`` is the decoder's lift: it hands over a submission it
+# built and charged.
+export email_submission except toAnyFromOwned

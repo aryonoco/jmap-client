@@ -20,7 +20,7 @@
 
 import std/hashes
 import std/sets
-import std/sugar
+import std/strutils
 
 import ../types/primitives
 import ../types/validation
@@ -471,6 +471,183 @@ func `==`*(a, b: SubmissionParam): bool =
       false
 
 # ---------------------------------------------------------------------------
+# A parameter's name and value as sent (RFC 8621 §7.3.2)
+# ---------------------------------------------------------------------------
+
+func negatedDigits(raw: openArray[char]): Opt[int64] =
+  ## A digit, then digits or underscores, and nothing else, as their value
+  ## negated: ``int64.low`` has no positive counterpart, so the sum runs
+  ## below zero. None on overflow.
+  if raw.len == 0 or raw[0] notin {'0' .. '9'}:
+    return Opt.none(int64)
+  var b = 0'i64
+  for ch in raw:
+    if ch notin {'0' .. '9', '_'}:
+      return Opt.none(int64)
+    if ch != '_':
+      let c = int64(ord(ch) - ord('0'))
+      if b < (int64.low + c) div 10:
+        return Opt.none(int64)
+      b = b * 10 - c
+  Opt.some(b)
+
+func decimalOf(raw: openArray[char]): Opt[int64] =
+  ## A decimal integer: an optional sign, then digits, each of which may be
+  ## followed by underscores, and nothing else; none past ``int64``.
+  let start = if raw.len > 0 and raw[0] in {'+', '-'}: 1 else: 0
+  let sign = if raw.len > 0 and raw[0] == '-': 1'i64 else: -1'i64
+  let b = ?negatedDigits(raw.toOpenArray(start, raw.high))
+  if sign == -1 and b == int64.low:
+    Opt.none(int64)
+  else:
+    Opt.some(b * sign)
+
+func decimalNumber(
+    raw: string, typeName: string, signs: set[char]
+): Result[int64, ValidationError] =
+  ## A decimal integer that does not start with one of ``signs``.
+  if raw.len == 0 or raw[0] in signs:
+    return err(validationError(typeName, "not a valid decimal", raw))
+  for n in decimalOf(raw):
+    return ok(n)
+  err(validationError(typeName, "not a valid decimal", raw))
+
+func unsignedDecimal(raw: string, typeName: string): Result[int64, ValidationError] =
+  ## SIZE and HOLDFOR carry a count as a string of digits (RFC 8621 §7.3.2).
+  decimalNumber(raw, typeName, {'+', '-'})
+
+func signedDecimal(raw: string, typeName: string): Result[int64, ValidationError] =
+  ## A signed decimal; an explicit ``+`` is refused (RFC 6710 ABNF).
+  decimalNumber(raw, typeName, {'+'})
+
+func sameIgnoringCase(a, b: openArray[char]): bool =
+  ## ASCII letters compared without regard to case.
+  if a.len != b.len:
+    return false
+  for i in 0 ..< a.len:
+    if toLowerAscii(a[i]) != toLowerAscii(b[i]):
+      return false
+  true
+
+func enumByBacking[E: enum](raw, label: string): Result[E, ValidationError] =
+  ## The member of ``E`` whose wire token is ``raw``, without regard to case.
+  for e in E:
+    if sameIgnoringCase($e, raw):
+      return ok(e)
+  err(validationError(label, "unrecognised value", raw))
+
+func trimmed(raw: openArray[char], a, b: int): (int, int) =
+  ## ``[a, b)`` without the white space around it.
+  var first = a
+  var last = b
+  while first < last and raw[first] in Whitespace:
+    inc first
+  while last > first:
+    let before = last - 1
+    if raw[before] notin Whitespace:
+      break
+    last = before
+  (first, last)
+
+func notifyToken(raw: string, a, b: int): Result[DsnNotifyFlag, ValidationError] =
+  ## The NOTIFY flag at ``[a, b)``, white space around it ignored.
+  let (first, last) = trimmed(raw, a, b)
+  for f in DsnNotifyFlag:
+    if sameIgnoringCase($f, raw.toOpenArray(first, last - 1)):
+      return ok(f)
+  err(
+    validationError("DsnNotifyFlag", "unrecognised NOTIFY token", raw[first ..< last])
+  )
+
+func notifyFlags(raw: string): Result[set[DsnNotifyFlag], ValidationError] =
+  ## NOTIFY's comma-separated flags (RFC 3461 §4.1), without regard to
+  ## case; which may stand together is ``notifyParam``'s rule.
+  var flags: set[DsnNotifyFlag] = {}
+  var a = 0
+  for i in 0 .. raw.len:
+    if i == raw.len or raw[i] == ',':
+      flags.incl ?notifyToken(raw, a, i)
+      a = i + 1
+  ok(flags)
+
+func sizeValue(raw: string): Result[SubmissionParam, ValidationError] =
+  ## ``SIZE=<octets>`` (RFC 1870).
+  ok(sizeParam(?parseUnsignedInt(?unsignedDecimal(raw, "UnsignedInt"))))
+
+func holdForValue(raw: string): Result[SubmissionParam, ValidationError] =
+  ## ``HOLDFOR=<seconds>`` (RFC 4865).
+  let secs = ?parseUnsignedInt(?unsignedDecimal(raw, "UnsignedInt"))
+  ok(holdForParam(?parseHoldForSeconds(secs)))
+
+func mtPriorityValue(raw: string): Result[SubmissionParam, ValidationError] =
+  ## ``MT-PRIORITY=<-9..9>`` (RFC 6710 §2). The range is checked on the
+  ## wide value first, so the narrowing to ``int`` cannot overflow.
+  let n = ?signedDecimal(raw, "MtPriority")
+  if n < -9'i64 or n > 9'i64:
+    return err(validationError("MtPriority", "must be in range -9..9", $n))
+  ok(mtPriorityParam(?parseMtPriority(int(n))))
+
+func orcptValue(raw: string): Result[SubmissionParam, ValidationError] =
+  ## ``ORCPT=<addr-type>;<orig-recipient>`` (RFC 3461 §4.2).
+  let semi = raw.find(';')
+  if semi <= 0 or semi >= raw.high:
+    return err(
+      validationError(
+        "SubmissionParam", "ORCPT must be '<addr-type>;<orig-recipient>'", raw
+      )
+    )
+  let addrType = ?parseOrcptAddrType(raw[0 ..< semi])
+  ok(orcptParam(addrType, raw[semi + 1 .. raw.high]))
+
+func byValue(raw: string): Result[SubmissionParam, ValidationError] =
+  ## ``BY=<deadline>;<mode>`` (RFC 2852 §3).
+  let semi = raw.find(';')
+  if semi < 0 or semi >= raw.high:
+    return
+      err(validationError("SubmissionParam", "BY must be '<deadline>;<mode>'", raw))
+  let deadline = ?parseJmapInt(?signedDecimal(raw[0 ..< semi], "JmapInt"))
+  let mode = ?enumByBacking[DeliveryByMode](raw[semi + 1 .. raw.high], "DeliveryByMode")
+  ok(byParam(deadline, mode))
+
+func paramKindOf*(name: string): SubmissionParamKind =
+  ## The registered parameter ``name`` spells without regard to case, or
+  ## ``spkExtension``.
+  for k in SubmissionParamKind:
+    if k != spkExtension and sameIgnoringCase($k, name):
+      return k
+  spkExtension
+
+func parseParamValue*(
+    kind: SubmissionParamKind, raw: string
+): Result[SubmissionParam, ValidationError] =
+  ## The registered parameter ``kind`` with the value sent for it, which the
+  ## wire carries as a string even where it is a number. SMTPUTF8 takes no
+  ## value and an extension's is any string, so neither is parsed here.
+  case kind
+  of spkBody:
+    ok(bodyParam(?enumByBacking[BodyEncoding](raw, "BodyEncoding")))
+  of spkSize:
+    sizeValue(raw)
+  of spkEnvid:
+    ok(envidParam(raw))
+  of spkRet:
+    ok(retParam(?enumByBacking[DsnRetType](raw, "DsnRetType")))
+  of spkNotify:
+    notifyParam(?notifyFlags(raw))
+  of spkOrcpt:
+    orcptValue(raw)
+  of spkHoldFor:
+    holdForValue(raw)
+  of spkHoldUntil:
+    ok(holdUntilParam(?parseUtcDate(raw)))
+  of spkBy:
+    byValue(raw)
+  of spkMtPriority:
+    mtPriorityValue(raw)
+  of spkSmtpUtf8, spkExtension:
+    err(validationError("SubmissionParam", "not a string-valued parameter", $kind))
+
+# ---------------------------------------------------------------------------
 # SubmissionParamKey — identity key for structural uniqueness
 # ---------------------------------------------------------------------------
 
@@ -592,24 +769,6 @@ func detectDuplicateParamKeys(items: openArray[SubmissionParam]): seq[Validation
           validationError("SubmissionParams", "duplicate parameter key", label)
         )
 
-func parseSubmissionParams*(
-    items: openArray[SubmissionParam]
-): Result[SubmissionParams, NonEmptySeq[ValidationError]] =
-  ## Strict client-side constructor (design §2.4 G8a): rejects duplicate
-  ## keys accumulatingly — every repeated key produces exactly one
-  ## ``ValidationError``. Empty input is accepted — an empty
-  ## ``SubmissionParams`` represents the wire JSON object ``{}`` and is
-  ## distinct from ``Opt.none(SubmissionParams)`` representing ``null``
-  ## (design §2.4 G34).
-  let errs = detectDuplicateParamKeys(items)
-  if errs.len > 0:
-    # errs is non-empty here, so parseNonEmptySeq cannot Err.
-    return err(parseNonEmptySeq(errs).get())
-  let entries = collect:
-    for item in items:
-      (paramKey(item), item)
-  return ok(SubmissionParams(rawValue: toWireMap(entries)))
-
 func submissionParamsFromOwned*(
     items: sink seq[SubmissionParam]
 ): Result[SubmissionParams, NonEmptySeq[ValidationError]] =
@@ -626,3 +785,14 @@ func submissionParamsFromOwned*(
   for item in owned.mitems:
     entries.add (paramKey(item), move(item))
   return ok(SubmissionParams(rawValue: wireMapFromOwned(move(entries))))
+
+func parseSubmissionParams*(
+    items: openArray[SubmissionParam]
+): Result[SubmissionParams, NonEmptySeq[ValidationError]] =
+  ## Strict client-side constructor (design §2.4 G8a): rejects duplicate
+  ## keys accumulatingly — every repeated key produces exactly one
+  ## ``ValidationError``. Empty input is accepted — an empty
+  ## ``SubmissionParams`` represents the wire JSON object ``{}`` and is
+  ## distinct from ``Opt.none(SubmissionParams)`` representing ``null``
+  ## (design §2.4 G34).
+  submissionParamsFromOwned(@items)

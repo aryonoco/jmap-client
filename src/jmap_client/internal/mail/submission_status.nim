@@ -49,12 +49,20 @@ type UndoStatus* = enum
   ## type parameter for ``EmailSubmission[S: static UndoStatus]`` (G3):
   ## ``cancel`` only accepts ``EmailSubmission[usPending]`` at the type
   ## level. Closed enum by design — new variants would be a spec change.
-  ## No L1 smart constructor: serde (Step 11) owns the string↔variant
-  ## mapping via ``parseUndoStatus``. Duplicating at L1 would create two
-  ## sources of truth with no L1 consumer.
+  ## ``undoStatusOf`` is the one mapping from the wire token; each decoder
+  ## refuses an unknown token in its own error shape.
   usPending = "pending"
   usFinal = "final"
   usCanceled = "canceled"
+
+func undoStatusOf*(raw: string): Opt[UndoStatus] =
+  ## The status whose wire token is ``raw``, octet for octet; none for any
+  ## other token. A submission's type is indexed on it, so no spelling is
+  ## guessed at.
+  for s in UndoStatus:
+    if $s == raw:
+      return Opt.some(s)
+  Opt.none(UndoStatus)
 
 # ===========================================================================
 # DeliveredState / DisplayedState — open-world enums with raw preservation

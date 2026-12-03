@@ -187,6 +187,15 @@ testCase repeatedParameterNames:
   doAssert order == @[spkSize, spkRet]
   let ext = paramsOf("""{"X-A":"1","X-A":null}""").toWireMap
   doAssert ext.len == 1
+  # Every value is read as it comes, before a later one replaces it: an
+  # earlier value that does not read refuses the parameters, registered or
+  # extension alike.
+  let badSize = refusalOf("""{"SIZE":"x","SIZE":"1"}""")
+  doAssert badSize.kind == svkFieldParserFailed
+  doAssert $badSize.path == "/SIZE"
+  let badExt = refusalOf("""{"X-A":1,"X-A":"v"}""")
+  doAssert badExt.kind == svkWrongKind
+  doAssert $badExt.path == "/X-A"
   # Two spellings of one name are the repeat the constructor refuses, at the
   # object.
   for text in ["""{"SIZE":"1","size":"2"}""", """{"X-A":"1","x-a":"2"}"""]:

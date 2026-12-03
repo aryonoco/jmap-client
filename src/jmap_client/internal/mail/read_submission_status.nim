@@ -13,6 +13,8 @@
 {.push raises: [].}
 {.experimental: "strictCaseObjects".}
 
+import std/strutils
+
 import ../types/wire_containers
 import ../serialisation/read_core
 import ./read_submission_envelope
@@ -62,14 +64,11 @@ proc readValue*(r: var JmapReader, v: var UndoStatus) {.rd.} =
   var raw = ""
   readValue(r, raw)
   let rawOctets = r.heldOctets - before
-  case raw
-  of "pending":
-    v = usPending
-  of "final":
-    v = usFinal
-  of "canceled":
-    v = usCanceled
-  else:
+  let status = undoStatusOf(raw)
+  case status.isOk
+  of true:
+    v = status.unsafeValue
+  of false:
     r.failWith(
       SerdeViolation(
         kind: svkEnumNotRecognised, enumTypeLabel: "UndoStatus", rawValue: move(raw)
@@ -123,11 +122,9 @@ template expectedKind*(T: type ParsedDisplayedState): JsonKind =
 # =============================================================================
 
 func lineCount(raw: string): int =
-  ## Lines the parser may split ``raw`` into: one more than its line breaks.
-  result = 1
-  for c in raw:
-    if c in {'\r', '\n'}:
-      inc result
+  ## Lines the parser may split ``raw`` into: one more than its line breaks,
+  ## where CR LF is one break and a CR or LF alone is another.
+  1 + raw.count('\r') + raw.count('\n') - raw.count("\r\n")
 
 func replyWork(raw: string): int =
   ## What ``parseSmtpReply`` may allocate on ``raw``, or its refusal, which
