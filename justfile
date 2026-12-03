@@ -437,6 +437,11 @@ test-c-flavour flavour="debug": (build-test-flavour flavour)
             tests+=("$f")
         fi
     done
+    # A gate that runs nothing must not report a pass.
+    if [ "${#tests[@]}" -eq 0 ]; then
+        echo "no C flavour test selects the {{ flavour }} flavour" >&2
+        exit 1
+    fi
     for f in "${tests[@]}"; do
         name=$(basename "$f" .c)
         gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
@@ -460,12 +465,13 @@ test-c-flavour flavour="debug": (build-test-flavour flavour)
 test-c-unit:
     #!/usr/bin/env bash
     set -euo pipefail
+    mkdir -p bin/unit
     gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
         -fsanitize=address,undefined -pthread -DJMC_RUNTIME_FILE \
         -Iinclude -Isrc/jmap_client/internal -Ictests/support \
         ctests/unit/u01_runtime.c src/jmap_client/internal/jmc_runtime.c \
-        -o /tmp/jmc_u01_runtime
-    /tmp/jmc_u01_runtime
+        -o bin/unit/u01_runtime
+    bin/unit/u01_runtime
 
 # =============================================================================
 # TESTING
@@ -1042,7 +1048,7 @@ analyse:
 analyze: analyse
 
 # Run all code quality checks
-check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types analyse
+check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports analyse
     @echo "All quality checks passed"
 
 # =============================================================================
