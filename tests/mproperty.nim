@@ -46,6 +46,9 @@ import jmap_client/internal/mail/email_submission
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/jmap_error
 
+import ./mwire_shims
+export mwire_shims
+
 {.push ruleOff: "hasDoc".}
 {.push ruleOff: "params".}
 
@@ -538,7 +541,7 @@ proc genMailAccountCapabilities*(rng: var Rand): MailAccountCapabilities =
   if rng.rand(0 .. 1) == 0:
     sortOpts.incl("from")
   parseMailAccountCapabilities(
-    maxMb, maxDepth, maxSizeName, maxAtt, sortOpts, rng.rand(0 .. 1) == 0
+    maxMb, maxDepth, maxSizeName, maxAtt, toWireSet(sortOpts), rng.rand(0 .. 1) == 0
   )
     .get()
 
@@ -815,7 +818,7 @@ proc genCoreCapabilities*(rng: var Rand): CoreCapabilities =
     rng.genUnsignedInt(),
     rng.genUnsignedInt(),
     rng.genUnsignedInt(),
-    collations,
+    toWireSet(collations),
   )
     .get()
 
@@ -1148,9 +1151,9 @@ proc genResponse*(rng: var Rand): Response =
         let cid = parseCreationId("new" & $i).get()
         let id = parseIdFromServer("id" & $i).get()
         tbl[cid] = id
-      Opt.some(tbl)
+      Opt.some(toWireMap(tbl))
     else:
-      Opt.none(Table[CreationId, Id])
+      Opt.none(WireMap[CreationId, Id])
   initResponse(resps, createdIds, state)
 
 proc genSession*(rng: var Rand): Session =
@@ -1195,8 +1198,15 @@ proc genSession*(rng: var Rand): Session =
     )
     .get()
   parseSession(
-    caps, accounts, primaryAccounts, "user@example.com",
-    "https://jmap.example.com/api/", downloadUrl, uploadUrl, eventSourceUrl, state,
+    caps,
+    toWireMap(accounts),
+    toWireMap(primaryAccounts),
+    "user@example.com",
+    "https://jmap.example.com/api/",
+    downloadUrl,
+    uploadUrl,
+    eventSourceUrl,
+    state,
   )
     .get()
 
@@ -1707,7 +1717,7 @@ type ConvenienceHeadersGen {.ruleOff: "objects".} = object
 
 type BodyFieldsGen {.ruleOff: "objects".} = object
   bodyStructure: EmailBodyPart
-  bodyValues: Table[PartId, EmailBodyValue]
+  bodyValues: WireMap[PartId, EmailBodyValue]
   textBody: seq[EmailBodyPart]
   htmlBody: seq[EmailBodyPart]
   attachments: seq[EmailBodyPart]
@@ -1849,7 +1859,7 @@ proc genBodyFields(rng: var Rand): BodyFieldsGen =
     attachments.add(rng.genEmailBodyPart(0))
   BodyFieldsGen(
     bodyStructure: rng.genEmailBodyPart(2),
-    bodyValues: bodyValues,
+    bodyValues: toWireMap(bodyValues),
     textBody: textBody,
     htmlBody: htmlBody,
     attachments: attachments,
@@ -1871,15 +1881,15 @@ proc genDynamicHeaders(rng: var Rand): DynamicHeadersGen =
     reqHeadersAll[key] = vals
   DynamicHeadersGen(requestedHeaders: reqHeaders, requestedHeadersAll: reqHeadersAll)
 
-proc promoteHeaders[K, V](tbl: Table[K, V]): Opt[Table[K, V]] =
+proc promoteHeaders[K, V](tbl: Table[K, V]): Opt[WireMap[K, V]] =
   ## Mirrors serde ``promoteRequestedHeaders``: an empty dynamic-header table
   ## means "not requested" (``Opt.none``); a populated one is ``Opt.some``.
   ## Keeps a generated Email round-tripping through toJson/fromJson, since an
   ## empty table serialises to wire absence and parses back as ``Opt.none``.
   if tbl.len == 0:
-    Opt.none(Table[K, V])
+    Opt.none(WireMap[K, V])
   else:
-    Opt.some(tbl)
+    Opt.some(toWireMap(tbl))
 
 # -- Domain type generators --
 

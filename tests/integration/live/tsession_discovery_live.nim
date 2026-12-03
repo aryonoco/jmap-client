@@ -17,8 +17,6 @@
 ## ``suite`` / ``test`` templates expand to bodies that trip
 ## ``warningAsError:BareExcept`` (``config.nims``).
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture

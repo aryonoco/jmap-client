@@ -259,7 +259,7 @@ func sessionState*(dr: DispatchedResponse): JmapState =
   ## detect a stale session (RFC 8620 §3.4).
   dr.rawResponse.sessionState
 
-func createdIds*(dr: DispatchedResponse): Opt[Table[CreationId, Id]] =
+func createdIds*(dr: DispatchedResponse): Opt[WireMap[CreationId, Id]] =
   ## Hub-public convenience accessor — server-confirmed creation IDs.
   dr.rawResponse.createdIds
 

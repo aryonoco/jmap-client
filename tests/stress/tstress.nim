@@ -51,8 +51,15 @@ testCase stressSession100Accounts:
     accounts[id] =
       parseAccount("Account " & $i, isPersonal = i == 0, isReadOnly = false, @[]).get()
   let session = parseSession(
-      args.capabilities, accounts, args.primaryAccounts, args.username, args.apiUrl,
-      args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert session.accounts.len == 100
@@ -64,7 +71,8 @@ testCase stressResponse100Invocations:
   var invocations: seq[Invocation] = @[]
   for i in 0 ..< 100:
     invocations.add makeInvocation("Method/" & $i, makeMcid("c" & $i))
-  let resp = initResponse(invocations, Opt.none(Table[CreationId, Id]), makeState("s1"))
+  let resp =
+    initResponse(invocations, Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses.len == 100
   doAssert resp.methodResponses[99].rawName == "Method/99"
 
@@ -150,8 +158,8 @@ testCase stressCombinatorialSession:
   ]
   let session = parseSession(
       caps,
-      accounts,
-      primaryAccounts,
+      toWireMap(accounts),
+      toWireMap(primaryAccounts),
       "user@example.com",
       "https://jmap.example.com/api/",
       makeGoldenDownloadUrl(),

@@ -18,12 +18,11 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedCreatedIdsEnvelope:
   forEachCapturedServer("created-ids-envelope", fixture):
@@ -44,11 +43,11 @@ testCase tcapturedCreatedIdsEnvelope:
     # When present, the seeded ``knownEmail`` entry must round-trip
     # structurally to a non-empty Id.
     if resp1.createdIds.isSome:
-      var echoed = resp1.createdIds.unsafeGet
+      let echoed = resp1.createdIds.unsafeGet
       doAssert echoed.len == 1, "fixture carries one createdIds entry"
       let knownCid = parseCreationId("knownEmail").expect("parseCreationId")
       echoed.withValue(knownCid, v):
-        doAssert v[].len > 0,
-          "echoed createdIds entry must resolve to a non-empty Id; got '" & $v[] & "'"
+        doAssert v.len > 0,
+          "echoed createdIds entry must resolve to a non-empty Id; got '" & $v & "'"
       do:
         doAssert false, "echoed createdIds must contain the knownEmail cid"

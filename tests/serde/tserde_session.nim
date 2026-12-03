@@ -7,7 +7,6 @@
 ## Account and AccountCapabilityEntry tests are in tserde_account.nim.
 
 import std/json
-import std/sets
 import std/strutils
 import std/tables
 
@@ -485,8 +484,8 @@ testCase sessionToJsonPreservesAll12StandardCapabilityUris:
   ]
   let session = parseSession(
       capabilities = capabilities,
-      accounts = initTable[AccountId, Account](),
-      primaryAccounts = initTable[string, AccountId](),
+      accounts = default(WireMap[AccountId, Account]),
+      primaryAccounts = default(WireMap[string, AccountId]),
       username = "",
       apiUrl = "https://jmap.example.com/api/",
       downloadUrl = makeGoldenDownloadUrl(),

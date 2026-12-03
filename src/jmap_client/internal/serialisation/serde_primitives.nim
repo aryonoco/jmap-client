@@ -120,6 +120,32 @@ func toJson*[K, V](tbl: Table[K, V]): JsonNode =
   for k, v in tbl.pairs:
     result[$k] = v.toJson()
 
+func fromJson*[K, V](
+    T: typedesc[WireMap[K, V]], node: JsonNode, path: JsonPath = emptyJsonPath()
+): Result[WireMap[K, V], SerdeViolation] =
+  ## Parse a JSON object into ``WireMap[K, V]``, in wire order. Keys and
+  ## values resolve as for ``Table[K, V].fromJson``; nil/non-object nodes
+  ## parse to the empty map.
+  mixin parseFromString
+  mixin fromJson
+  discard $T
+  if node.isNil or node.kind != JObject:
+    return ok(default(WireMap[K, V]))
+  var entries = newSeqOfCap[(K, V)](node.len)
+  for key, child in node.pairs:
+    let k = ?wrapInner(parseFromString(K, key), path / key)
+    let v = ?V.fromJson(child, path / key)
+    entries.add((k, v))
+  return ok(toWireMap(entries))
+
+func toJson*[K, V](m: WireMap[K, V]): JsonNode =
+  ## Emit a ``WireMap[K, V]`` as a JSON object, in wire order. Keys
+  ## serialise via ``$``, values via ``mixin V.toJson``.
+  mixin toJson
+  result = newJObject()
+  for k, v in m.pairs:
+    result[$k] = v.toJson()
+
 # =============================================================================
 # Serde templates for distinct types
 # =============================================================================

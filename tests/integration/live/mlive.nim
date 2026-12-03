@@ -42,6 +42,8 @@ import jmap_client/internal/types/credential
 export errors
 import ../../m_l2_serde
 export m_l2_serde
+import ../../mwire_shims
+export mwire_shims
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/identifiers
@@ -511,7 +513,7 @@ proc seedForwardedEmail*(
 # Pure helpers
 # ---------------------------------------------------------------------------
 
-func resolveCollationAlgorithms*(session: Session): HashSet[CollationAlgorithm] =
+func resolveCollationAlgorithms*(session: Session): WireSet[CollationAlgorithm] =
   ## Convenience: returns the ``CollationAlgorithm`` set advertised by the
   ## server's core capabilities. Pure — no IO. Exists as a named helper for
   ## symmetry with the seed helpers and to keep test bodies free of

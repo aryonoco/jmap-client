@@ -235,7 +235,7 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[T, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
 
 ## CoreCapabilities [jmap_client/internal/types/capabilities]
   maxSizeUpload*: UnsignedInt
@@ -245,7 +245,7 @@
   maxCallsInRequest*: UnsignedInt
   maxObjectsInGet*: UnsignedInt
   maxObjectsInSet*: UnsignedInt
-  collationAlgorithms*: HashSet[CollationAlgorithm]
+  collationAlgorithms*: WireSet[CollationAlgorithm]
 
 ## CreationId [jmap_client/internal/types/identifiers]
 
@@ -325,10 +325,10 @@
   subject*: Opt[string]
   sentAt*: Opt[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: Opt[EmailBodyPart]
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
   textBody*: seq[EmailBodyPart]
   htmlBody*: seq[EmailBodyPart]
   attachments*: seq[EmailBodyPart]
@@ -514,11 +514,11 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[EmailCreatedItem, SetError]]
+  createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
 
 ## EmailParseResponse [jmap_client/internal/mail/mail_methods]
   accountId*: AccountId
-  parsed*: Table[BlobId, ParsedEmail]
+  parsed*: WireMap[BlobId, ParsedEmail]
   notParseable*: seq[BlobId]
   notFound*: seq[BlobId]
 
@@ -878,7 +878,7 @@
   maxMailboxDepth*: Opt[UnsignedInt]
   maxSizeMailboxName*: Opt[UnsignedInt]
   maxSizeAttachmentsPerEmail*: UnsignedInt
-  emailQuerySortOptions*: HashSet[string]
+  emailQuerySortOptions*: WireSet[string]
   mayCreateTopLevelMailbox*: bool
 
 ## Mailbox [jmap_client/internal/mail/mailbox]
@@ -1150,10 +1150,10 @@
   subject*: Opt[string]
   sentAt*: Opt[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: Opt[EmailBodyPart]
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
   textBody*: seq[EmailBodyPart]
   htmlBody*: seq[EmailBodyPart]
   attachments*: seq[EmailBodyPart]
@@ -1188,10 +1188,10 @@
   subject*: FieldEcho[string]
   sentAt*: FieldEcho[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: FieldEcho[EmailBodyPart]
-  bodyValues*: Opt[Table[PartId, EmailBodyValue]]
+  bodyValues*: Opt[WireMap[PartId, EmailBodyValue]]
   textBody*: Opt[seq[EmailBodyPart]]
   htmlBody*: Opt[seq[EmailBodyPart]]
   attachments*: Opt[seq[EmailBodyPart]]
@@ -1410,8 +1410,8 @@
 ## Session [jmap_client/internal/types/session]
   core*: CoreCapabilities
   additional*: seq[ServerCapability]
-  accounts*: Table[AccountId, Account]
-  primaryAccounts*: Table[string, AccountId]
+  accounts*: WireMap[AccountId, Account]
+  primaryAccounts*: WireMap[string, AccountId]
   username*: string
   apiUrl*: ApiUrl
   downloadUrl*: UriTemplate
@@ -1493,9 +1493,9 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[T, SetError]]
-  updateResults*: Table[Id, Result[Opt[U], SetError]]
-  destroyResults*: Table[Id, Result[void, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
+  updateResults*: WireMap[Id, Result[Opt[U], SetError]]
+  destroyResults*: WireMap[Id, Result[void, SetError]]
 
 ## SortDirection [jmap_client/internal/types/framework]
   sdServerDefault

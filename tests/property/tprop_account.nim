@@ -9,7 +9,6 @@
 
 import std/json
 import std/random
-import std/sets
 
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
@@ -41,7 +40,7 @@ testCase propAccountCapabilitiesPreservedRegardlessOfReadOnly:
       Opt.none(UnsignedInt),
       Opt.none(UnsignedInt),
       parseUnsignedInt(0).get(),
-      initHashSet[string](),
+      default(WireSet[string]),
       true,
     )
     .get()

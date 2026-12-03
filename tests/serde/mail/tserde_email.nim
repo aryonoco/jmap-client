@@ -295,7 +295,7 @@ testCase toJsonRequestedHeaders: # scenario 20
   let hv = HeaderValue(form: hfText, textValue: Opt.some("Test Subject"))
   var headerTable = initTable[HeaderPropertyKey, HeaderValue]()
   headerTable[hpk] = hv
-  e.requestedHeaders = Opt.some(headerTable)
+  e.requestedHeaders = Opt.some(toWireMap(headerTable))
   let node = e.toJsonForFixture()
   doAssert node{"header:subject:asText"} != nil,
     "dynamic header key must appear as top-level key"
@@ -309,7 +309,7 @@ testCase toJsonRequestedHeadersAll: # scenario 21
   )
   var headerTableAll = initTable[HeaderPropertyKey, seq[HeaderValue]]()
   headerTableAll[hpk] = @[hv]
-  e.requestedHeadersAll = Opt.some(headerTableAll)
+  e.requestedHeadersAll = Opt.some(toWireMap(headerTableAll))
   let node = e.toJsonForFixture()
   doAssert node{"header:from:asAddresses:all"} != nil,
     "dynamic :all header key must appear"

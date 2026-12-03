@@ -9,7 +9,6 @@
 ## nullable forms — rather than rejecting it.
 
 import std/json
-import std/tables
 
 import results
 

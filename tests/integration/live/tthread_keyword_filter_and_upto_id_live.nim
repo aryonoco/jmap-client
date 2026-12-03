@@ -18,8 +18,6 @@
 ## response-parse pipeline; the actual id sets returned are
 ## incidental.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture

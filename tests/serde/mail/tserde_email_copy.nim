@@ -10,7 +10,7 @@
 
 {.push raises: [].}
 
-import std/[json, tables]
+import std/json
 
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/keyword

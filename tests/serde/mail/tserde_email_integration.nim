@@ -131,7 +131,7 @@ testCase emailRoundTripWithDynamicHeaders: # scenario 133
     form: hfAddresses,
     addresses: Opt.some(@[EmailAddress(name: Opt.none(string), email: "bob@test.com")]),
   )
-  e.requestedHeaders = Opt.some(reqHeaders)
+  e.requestedHeaders = Opt.some(toWireMap(reqHeaders))
 
   # Populate requestedHeadersAll with one entry
   var reqHeadersAll = initTable[HeaderPropertyKey, seq[HeaderValue]]()
@@ -140,7 +140,7 @@ testCase emailRoundTripWithDynamicHeaders: # scenario 133
     HeaderValue(form: hfText, textValue: Opt.some("trace-1")),
     HeaderValue(form: hfText, textValue: Opt.some("trace-2")),
   ]
-  e.requestedHeadersAll = Opt.some(reqHeadersAll)
+  e.requestedHeadersAll = Opt.some(toWireMap(reqHeadersAll))
 
   # Round-trip
   let roundTripped = emailFromJson(e.toJsonForFixture())

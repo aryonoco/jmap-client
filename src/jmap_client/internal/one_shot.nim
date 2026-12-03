@@ -473,7 +473,7 @@ func buildSendSpec(
   ).lift
 
 func readCreatedId[T](
-    created: Table[CreationId, Result[T, SetError]],
+    created: WireMap[CreationId, Result[T, SetError]],
     cid: CreationId,
     methodName: MethodName,
     callId: MethodCallId,
@@ -482,16 +482,15 @@ func readCreatedId[T](
   ## create the server refused with a typed SetError (RFC 8620 §5.3) collapses
   ## onto the jeSet rail (the typed reason survives); a create absent from both
   ## the created and notCreated rails is a malformed response.
-  created.withValue(cid, entry):
-    let item = entry.valueOr:
-      # The create key is present on the notCreated rail with a typed SetError;
-      # a single-create one-shot lifts that reason onto jeSet (RFC 8620 §5.3).
-      return err(jmapSet(setFault(methodName, error)))
-    return ok(item.id)
-  do:
+  let entry = created.get(cid).valueOr:
     # The create key the request named is absent from the response (RFC 8620
     # §5.3 obliges the server to report every requested create on one rail).
     return err(jmapProtocol(protocolMissingCall(callId)))
+  let item = entry.valueOr:
+    # The create key is present on the notCreated rail with a typed SetError;
+    # a single-create one-shot lifts that reason onto jeSet (RFC 8620 §5.3).
+    return err(jmapSet(setFault(methodName, error)))
+  ok(item.id)
 
 proc sendPlainText*(
     client: JmapClient,

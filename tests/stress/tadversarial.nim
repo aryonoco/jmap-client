@@ -7,7 +7,6 @@
 ## conditions with multi-byte characters.
 
 import std/json
-import std/sets
 import std/strutils
 import std/tables
 
@@ -527,8 +526,8 @@ testCase sessionCoreCapabilityMismatchedRawUri:
   doAssert weirdCap.kind == ckUnknown
   let res = parseSession(
     @[weirdCap],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -1085,7 +1084,7 @@ testCase sessionDuplicateCkCore:
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
-      initHashSet[CollationAlgorithm](),
+      default(WireSet[CollationAlgorithm]),
     )
     .get()
   let coreCaps2 = parseCoreCapabilities(
@@ -1096,7 +1095,7 @@ testCase sessionDuplicateCkCore:
       parseUnsignedInt(99).get(),
       parseUnsignedInt(99).get(),
       parseUnsignedInt(99).get(),
-      initHashSet[CollationAlgorithm](),
+      default(WireSet[CollationAlgorithm]),
     )
     .get()
   let cap1 = parseServerCapability(
@@ -1110,8 +1109,8 @@ testCase sessionDuplicateCkCore:
   let args = makeSessionArgs()
   let res = parseSession(
     @[cap1, cap2],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -1149,8 +1148,8 @@ testCase sessionFindCapabilityCkUnknown:
   let args = makeSessionArgs()
   let res = parseSession(
     @[makeCoreServerCap(), vendor1, vendor2, vendor3],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -1193,8 +1192,15 @@ testCase uriTemplateNulInFullTemplate:
   ## Verify it works in parseSession too.
   let args = makeSessionArgs()
   let res = parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    tmpl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    tmpl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   )
   assertOk res
 

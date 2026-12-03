@@ -12,12 +12,11 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedEmailImportNoDedup:
   let j = loadCapturedFixture("email-import-no-dedup-stalwart")

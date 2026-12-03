@@ -510,7 +510,7 @@ proc ensureCaches(h: ptr JmapClientHandle): Result[void, JmapError] =
     return ok()
   let session = ?fetchSession(h[].client)
   var ids: seq[string] = @[]
-  for id in tables.keys(session.accounts):
+  for id in session.accounts.keys:
     ids.add($id)
   sort(ids)
   h[].accountIds = ids

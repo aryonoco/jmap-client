@@ -448,7 +448,7 @@ testCase getBothSubmissionAdversarialGroup:
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c0")),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -468,7 +468,7 @@ testCase getBothSubmissionAdversarialGroup:
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         parseInvocation("error", errArgs, makeMcid("c0")).get(),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -482,7 +482,7 @@ testCase getBothSubmissionAdversarialGroup:
       @[
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0"))
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -499,7 +499,7 @@ testCase getBothSubmissionAdversarialGroup:
         initInvocation(mnEmailSubmissionSet, emailSubmissionSetOkArgs(), makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c1")),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -515,7 +515,7 @@ testCase getBothSubmissionAdversarialGroup:
     outerArgs["notCreated"] = %*{"c1": {"type": "invalidProperties"}}
     let resp = initResponse(
       @[initInvocation(mnEmailSubmissionSet, outerArgs, makeMcid("c0"))],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -531,7 +531,7 @@ testCase getBothSubmissionAdversarialGroup:
     let errArgs = %*{"type": "stateMismatch"}
     let resp = initResponse(
       @[parseInvocation("error", errArgs, makeMcid("c0")).get()],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -554,7 +554,7 @@ testCase getBothSubmissionAdversarialGroup:
         initInvocation(mnEmailSubmissionSet, outerArgs, makeMcid("c0")),
         initInvocation(mnEmailSet, emailSetOkArgs(), makeMcid("c0")),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)

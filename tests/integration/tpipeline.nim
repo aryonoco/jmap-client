@@ -11,7 +11,6 @@
 {.push ruleOff: "params".}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/methods
@@ -108,7 +107,7 @@ testCase multiMethodWithResultReference:
       initInvocation(mnEmailQuery, queryJson, makeMcid("c0")),
       initInvocation(mnMailboxGet, getJson, makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -149,7 +148,7 @@ testCase mixedSuccessError:
       initInvocation(mnMailboxGet, getJson, makeMcid("c0")),
       parseInvocation("error", %*{"type": "stateMismatch"}, makeMcid("c1")).get(),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)

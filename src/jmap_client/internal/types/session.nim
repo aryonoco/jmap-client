@@ -9,12 +9,11 @@
 
 import std/hashes
 import std/parseutils
-import std/sets
 import std/strutils
-import std/tables
 from std/json import JsonNode, newJObject
 
 import ./validation
+import ./wire_containers
 import ./identifiers
 import ./capabilities
 import ./account_capability_schemas
@@ -168,7 +167,7 @@ type UriTemplate* {.ruleOff: "objects".} = object
   ## the original text for lossless ``$`` round-trip; ``rawVariables``
   ## supports O(1) ``hasVariable`` lookup.
   rawParts: seq[UriPart]
-  rawVariables: HashSet[string]
+  rawVariables: WireSet[string]
   rawSource: string
 
 func parts*(t: UriTemplate): lent seq[UriPart] =
@@ -178,7 +177,7 @@ func parts*(t: UriTemplate): lent seq[UriPart] =
   ## sealed container.
   return t.rawParts
 
-func variables*(t: UriTemplate): lent HashSet[string] =
+func variables*(t: UriTemplate): lent WireSet[string] =
   ## Set of variable names referenced by the template. Derived at parse
   ## time — O(1) per membership check.
   ## Borrowed view (`lent`, P12) — read-only, no per-call deep copy of the
@@ -233,8 +232,8 @@ type Session* {.ruleOff: "objects".} = object
   ## thread — moved in, or parsed independently.
   core*: CoreCapabilities
   additional*: seq[ServerCapability]
-  accounts*: Table[AccountId, Account]
-  primaryAccounts*: Table[string, AccountId]
+  accounts*: WireMap[AccountId, Account]
+  primaryAccounts*: WireMap[string, AccountId]
   username*: string
   apiUrl*: ApiUrl
   downloadUrl*: UriTemplate
@@ -350,7 +349,7 @@ func parseUriTemplate*(raw: string): Result[UriTemplate, ValidationError] =
   if raw.len == 0:
     return err(toValidationError(UriTemplateViolation(kind: utkEmpty), raw))
   var parts: seq[UriPart] = @[]
-  var variables = initHashSet[string]()
+  var variables: seq[string] = @[]
   var i = 0
   while i < raw.len:
     var literal = ""
@@ -380,9 +379,9 @@ func parseUriTemplate*(raw: string): Result[UriTemplate, ValidationError] =
     detectInvalidVariableChar(name, i).isOkOr:
       return err(toValidationError(error, raw))
     parts.add(UriPart(kind: upVariable, name: name))
-    variables.incl(name)
+    variables.add(name)
     i += nameConsumed + 1 # step past '}'
-  ok(UriTemplate(rawParts: parts, rawVariables: variables, rawSource: raw))
+  ok(UriTemplate(rawParts: parts, rawVariables: toWireSet(variables), rawSource: raw))
 
 func hasVariable*(tmpl: UriTemplate, name: string): bool =
   ## O(1) membership test against the pre-built variable set.
@@ -541,8 +540,8 @@ func detectSession(
 
 func parseSession*(
     capabilities: seq[ServerCapability],
-    accounts: Table[AccountId, Account],
-    primaryAccounts: Table[string, AccountId],
+    accounts: WireMap[AccountId, Account],
+    primaryAccounts: WireMap[string, AccountId],
     username: string,
     apiUrl: string,
     downloadUrl: UriTemplate,
@@ -615,14 +614,8 @@ func primaryAccount*(session: Session, kind: CapabilityKind): Opt[AccountId] =
   ## Returns the primary account for a known capability kind.
   ## Returns none if kind == ckUnknown (no canonical URI) or no primary designated.
   let uri = ?capabilityUri(kind)
-  for key, val in session.primaryAccounts:
-    if key == uri:
-      return Opt.some(val)
-  return Opt.none(AccountId)
+  session.primaryAccounts.get(uri)
 
 func findAccount*(session: Session, id: AccountId): Opt[Account] =
   ## Looks up an account by its AccountId.
-  for key, val in session.accounts:
-    if key == id:
-      return Opt.some(val)
-  return Opt.none(Account)
+  session.accounts.get(id)

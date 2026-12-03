@@ -9,7 +9,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/methods

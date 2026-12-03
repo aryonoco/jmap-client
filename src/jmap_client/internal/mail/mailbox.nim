@@ -16,6 +16,7 @@ import std/strutils
 import std/tables
 
 import ../types/validation
+import ../types/wire_containers
 import ../types/primitives
 import ../types/field_echo
 
@@ -281,17 +282,17 @@ type MailboxIdSet* {.ruleOff: "objects".} = object
   ## Immutable set of mailbox identifiers. Sealed Pattern-A object —
   ## ``rawValue`` is module-private. Read-only operations only — no
   ## mutation after construction (Decision B4, same pattern as KeywordSet).
-  rawValue: HashSet[Id]
+  rawValue: WireSet[Id]
 
-defineSealedHashSetOps(MailboxIdSet, Id)
+defineSealedWireSetOps(MailboxIdSet, Id)
 
 func initMailboxIdSet*(ids: openArray[Id]): MailboxIdSet =
   ## Constructs a MailboxIdSet from the given identifiers. Empty set is
   ## valid. Duplicates are naturally deduplicated by the underlying
-  ## HashSet.
-  MailboxIdSet(rawValue: ids.toHashSet)
+  ## WireSet.
+  MailboxIdSet(rawValue: toWireSet(ids))
 
-func toHashSet*(ms: MailboxIdSet): HashSet[Id] {.inline.} =
+func toHashSet*(ms: MailboxIdSet): WireSet[Id] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ms.rawValue
 
@@ -310,11 +311,11 @@ type NonEmptyMailboxIdSet* {.ruleOff: "objects".} = object
   ## deliberately not exposed — they would violate the at-least-one
   ## invariant. Consumed by ``parseEmailBlueprint`` (Phase 3 Step 11)
   ## as the typed mailboxIds parameter.
-  rawValue: HashSet[Id]
+  rawValue: WireSet[Id]
 
-defineSealedNonEmptyHashSetOps(NonEmptyMailboxIdSet, Id)
+defineSealedNonEmptyWireSetOps(NonEmptyMailboxIdSet, Id)
 
-func toHashSet*(ms: NonEmptyMailboxIdSet): HashSet[Id] {.inline.} =
+func toHashSet*(ms: NonEmptyMailboxIdSet): WireSet[Id] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ms.rawValue
 
@@ -322,10 +323,10 @@ func parseNonEmptyMailboxIdSet*(
     ids: openArray[Id]
 ): Result[NonEmptyMailboxIdSet, ValidationError] =
   ## Strict: requires at least one identifier. Duplicates are deduplicated
-  ## by the underlying HashSet. Returns err on empty input.
+  ## by the underlying WireSet. Returns err on empty input.
   if ids.len == 0:
     return err(validationError("NonEmptyMailboxIdSet", "must not be empty", ""))
-  return ok(NonEmptyMailboxIdSet(rawValue: ids.toHashSet))
+  return ok(NonEmptyMailboxIdSet(rawValue: toWireSet(ids)))
 
 # =============================================================================
 # MailboxRights

@@ -4,9 +4,7 @@
 ## Tests for JMAP Session resource types.
 
 import std/json
-import std/sets
 import std/strutils
-import std/tables
 
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
@@ -26,7 +24,7 @@ import ../mtestblock
 let zero = parseUnsignedInt(0).get()
 
 let testCoreCaps = parseCoreCapabilities(
-    zero, zero, zero, zero, zero, zero, zero, initHashSet[CollationAlgorithm]()
+    zero, zero, zero, zero, zero, zero, zero, default(WireSet[CollationAlgorithm])
   )
   .get()
 
@@ -111,17 +109,11 @@ let goldenAccount2 = parseAccount(
   )
   .get()
 
-let goldenAccounts = block:
-  var t = initTable[AccountId, Account]()
-  t[acctId1] = goldenAccount1
-  t[acctId2] = goldenAccount2
-  t
+let goldenAccounts = toWireMap({acctId1: goldenAccount1, acctId2: goldenAccount2})
 
-let goldenPrimaryAccounts = block:
-  var t = initTable[string, AccountId]()
-  t["urn:ietf:params:jmap:mail"] = acctId1
-  t["urn:ietf:params:jmap:contacts"] = acctId1
-  t
+let goldenPrimaryAccounts = toWireMap(
+  {"urn:ietf:params:jmap:mail": acctId1, "urn:ietf:params:jmap:contacts": acctId1}
+)
 
 let goldenDownloadUrl = parseUriTemplate(
     "https://jmap.example.com/download/{accountId}/{blobId}/{name}?accept={type}"
@@ -464,8 +456,8 @@ testCase parseSessionDuplicateCkCore:
   let args = makeSessionArgs()
   assertOk parseSession(
     capabilities = caps,
-    accounts = args.accounts,
-    primaryAccounts = args.primaryAccounts,
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = args.downloadUrl,
@@ -493,8 +485,8 @@ testCase parseSessionDownloadUrlMissingType:
   let args = makeSessionArgs()
   assertErrFields parseSession(
     capabilities = args.capabilities,
-    accounts = args.accounts,
-    primaryAccounts = args.primaryAccounts,
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = badDl,
@@ -509,8 +501,8 @@ testCase parseSessionDownloadUrlMissingName:
   let args = makeSessionArgs()
   assertErrFields parseSession(
     capabilities = args.capabilities,
-    accounts = args.accounts,
-    primaryAccounts = args.primaryAccounts,
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = badDl,
@@ -527,8 +519,8 @@ testCase parseSessionEventSourceMissingCloseafter:
   let args = makeSessionArgs()
   assertErrFields parseSession(
     capabilities = args.capabilities,
-    accounts = args.accounts,
-    primaryAccounts = args.primaryAccounts,
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = args.downloadUrl,
@@ -544,8 +536,8 @@ testCase parseSessionEmptyAccounts:
   let args = makeSessionArgs()
   assertOk parseSession(
     capabilities = args.capabilities,
-    accounts = initTable[AccountId, Account](),
-    primaryAccounts = args.primaryAccounts,
+    accounts = default(WireMap[AccountId, Account]),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = args.downloadUrl,
@@ -558,8 +550,8 @@ testCase parseSessionEmptyPrimaryAccounts:
   let args = makeSessionArgs()
   assertOk parseSession(
     capabilities = args.capabilities,
-    accounts = args.accounts,
-    primaryAccounts = initTable[string, AccountId](),
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = default(WireMap[string, AccountId]),
     username = args.username,
     apiUrl = args.apiUrl,
     downloadUrl = args.downloadUrl,
@@ -578,8 +570,8 @@ testCase parseSessionWhitespaceOnlyApiUrl:
   let args = makeSessionArgs()
   assertOk parseSession(
     capabilities = args.capabilities,
-    accounts = args.accounts,
-    primaryAccounts = args.primaryAccounts,
+    accounts = toWireMap(args.accounts),
+    primaryAccounts = toWireMap(args.primaryAccounts),
     username = args.username,
     apiUrl = "   ",
     downloadUrl = args.downloadUrl,
@@ -611,8 +603,15 @@ testCase parseSessionExtraDownloadVariables:
     )
     .get()
   let res = parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    extraUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    extraUrl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   )
   assertOk res
 

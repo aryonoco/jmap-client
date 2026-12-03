@@ -5,7 +5,6 @@
 
 import std/json
 import std/random
-import std/sets
 
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/primitives

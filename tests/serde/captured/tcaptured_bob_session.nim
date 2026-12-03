@@ -11,11 +11,10 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedBobSession:
   forEachCapturedServer("bob-session", j):

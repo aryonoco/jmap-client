@@ -82,7 +82,7 @@ testCase tcreatedIdsEnvelopeLive:
         var echoed = resp.createdIds.unsafeGet
         echoed.withValue(knownCid, v):
           assertOn target,
-            $v[] == $realEmailId, "echoed createdIds entry must match the supplied id"
+            $v == $realEmailId, "echoed createdIds entry must match the supplied id"
         do:
           assertOn target, false, "echoed createdIds must contain knownCid"
 

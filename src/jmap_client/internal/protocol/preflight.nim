@@ -12,20 +12,19 @@
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
 
-import std/tables
-
 import results
 
 import ../types/session
 import ../types/capabilities
 import ../types/identifiers
+import ../types/wire_containers
 import ./jmap_error
 
 func lowestAdvertising(session: Session, kind: CapabilityKind): Opt[AccountId] =
   ## Among the accounts whose ``accountCapabilities`` advertises ``kind`` (RFC
   ## 8620 §2), the one with the lexicographically lowest ``$AccountId``.
   ## Choosing by id string makes the no-designated-primary fallback
-  ## deterministic across runs — ``Table`` iteration order is not. ``Opt.none``
+  ## independent of the order the server lists its accounts in. ``Opt.none``
   ## when no account advertises the capability.
   var best = Opt.none(AccountId)
   for accountId, account in session.accounts:

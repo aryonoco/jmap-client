@@ -9,12 +9,10 @@
 
 {.push raises: [].}
 
-import std/sets
-import std/tables
-
 import jmap_client
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedSession:
   forEachCapturedServer("session", j):

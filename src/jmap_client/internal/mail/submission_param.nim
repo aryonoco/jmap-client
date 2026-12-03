@@ -20,10 +20,11 @@
 
 import std/hashes
 import std/sets
-import std/tables
+import std/sugar
 
 import ../types/primitives
 import ../types/validation
+import ../types/wire_containers
 
 import ../types/submission_atoms
 
@@ -547,22 +548,22 @@ type SubmissionParams* {.ruleOff: "objects".} = object
   ## carrying a single ``Envelope.Address`` parameter bag. Sealed
   ## Pattern-A object — ``rawValue`` is module-private. Construction is
   ## gated by ``parseSubmissionParams``. Serde (Step 10) and per-address
-  ## lookups (Step 3) reach the underlying ``OrderedTable`` via the
+  ## lookups (Step 3) reach the underlying ``WireMap`` via the
   ## ``toOrderedTable`` accessor.
-  rawValue: OrderedTable[SubmissionParamKey, SubmissionParam]
+  rawValue: WireMap[SubmissionParamKey, SubmissionParam]
 
 func toOrderedTable*(
     s: SubmissionParams
-): OrderedTable[SubmissionParamKey, SubmissionParam] {.inline.} =
-  ## Value-projection accessor — returns a copy of the underlying table.
+): WireMap[SubmissionParamKey, SubmissionParam] {.inline.} =
+  ## Value-projection accessor — returns a copy of the underlying map.
   s.rawValue
 
 func `==`*(a, b: SubmissionParams): bool =
-  ## Structural equality delegated to the underlying ``OrderedTable``.
+  ## Equality as maps, delegated to the underlying ``WireMap``.
   a.rawValue == b.rawValue
 
 func `$`*(a: SubmissionParams): string =
-  ## Textual form delegated to the underlying ``OrderedTable`` —
+  ## Textual form delegated to the underlying ``WireMap`` —
   ## diagnostic only; serde (Step 10) owns the wire form.
   $a.rawValue
 
@@ -604,7 +605,7 @@ func parseSubmissionParams*(
   if errs.len > 0:
     # errs is non-empty here, so parseNonEmptySeq cannot Err.
     return err(parseNonEmptySeq(errs).get())
-  var t = initOrderedTable[SubmissionParamKey, SubmissionParam]()
-  for item in items:
-    t[paramKey(item)] = item
-  return ok(SubmissionParams(rawValue: t))
+  let entries = collect:
+    for item in items:
+      (paramKey(item), item)
+  return ok(SubmissionParams(rawValue: toWireMap(entries)))

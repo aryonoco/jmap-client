@@ -17,6 +17,7 @@ import ./identifiers
 import ./methods_enum
 import ./primitives
 import ./validation
+import ./wire_containers
 
 # nimalyzer: Invocation intentionally has no public fields.
 # arguments / rawName / rawMethodCallId are module-private so construction
@@ -160,7 +161,7 @@ type Response* {.ruleOff: "objects".} = object
   ## ``DispatchedResponse``.
   rawMethodResponses: seq[Invocation]
     ## module-private; same format as Request.methodCalls
-  rawCreatedIds: Opt[Table[CreationId, Id]]
+  rawCreatedIds: Opt[WireMap[CreationId, Id]]
     ## module-private; only present if given in request
   rawSessionState: JmapState ## module-private; server's current Session.state
 
@@ -170,7 +171,7 @@ func methodResponses*(r: Response): lent seq[Invocation] =
   ## sealed container.
   return r.rawMethodResponses
 
-func createdIds*(r: Response): Opt[Table[CreationId, Id]] =
+func createdIds*(r: Response): Opt[WireMap[CreationId, Id]] =
   ## Only present if the request supplied a ``createdIds`` map.
   return r.rawCreatedIds
 
@@ -184,7 +185,7 @@ func sessionState*(r: Response): JmapState =
 
 func initResponse*(
     methodResponses: seq[Invocation],
-    createdIds: Opt[Table[CreationId, Id]],
+    createdIds: Opt[WireMap[CreationId, Id]],
     sessionState: JmapState,
 ): Response =
   ## Total, infallible constructor. The only callers are inside the

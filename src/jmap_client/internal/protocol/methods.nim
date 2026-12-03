@@ -261,18 +261,18 @@ type SetResponse*[T, U] = object
     ## the field; the library is lenient on receive per Postel's law.
     ## Consumers needing the post-call state fall back to ``oldState`` or
     ## to a fresh ``Foo/get``.
-  createResults*: Table[CreationId, Result[T, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
     ## Merged create outcomes. Wire ``created`` entries become
     ## ``Result.ok(entity)`` via ``T.fromJson``; wire ``notCreated`` entries
     ## become ``Result.err(setError)``. Last-writer-wins on duplicate keys.
-  updateResults*: Table[Id, Result[Opt[U], SetError]]
+  updateResults*: WireMap[Id, Result[Opt[U], SetError]]
     ## Merged update outcomes (RFC 8620 §5.3). Wire ``updated[id] = null``
     ## becomes ``ok(Opt.none(U))``; wire ``updated[id] = {...}`` becomes
     ## ``ok(Opt.some(?U.fromJson(v, path)))``. Wire ``notUpdated[id]``
     ## becomes ``Result.err(setError)``. ``U`` is the per-entity
     ## ``PartialT`` (typed three-state echo via ``FieldEcho`` per
     ## wire-nullable field).
-  destroyResults*: Table[Id, Result[void, SetError]]
+  destroyResults*: WireMap[Id, Result[void, SetError]]
     ## Merged destroy outcomes. Wire ``destroyed`` entries become
     ## ``Result.ok()``; wire ``notDestroyed`` entries become
     ## ``Result.err(setError)``.
@@ -280,7 +280,7 @@ type SetResponse*[T, U] = object
 iterator created*[T, U](r: SetResponse[T, U]): tuple[id: CreationId, value: T] =
   ## Successful creates (CreationId -> created entity). The typed
   ## ``createResults`` table remains for callers needing the SetError rail.
-  for cid, res in tables.pairs(r.createResults):
+  for cid, res in r.createResults.pairs:
     case res.isOk
     of true:
       yield (cid, res.unsafeValue)
@@ -291,7 +291,7 @@ iterator createFailures*[T, U](
     r: SetResponse[T, U]
 ): tuple[id: CreationId, error: SetError] =
   ## Per-creation SetErrors (RFC 8620 §5.3 notCreated).
-  for cid, res in tables.pairs(r.createResults):
+  for cid, res in r.createResults.pairs:
     case res.isOk
     of false:
       yield (cid, res.unsafeError)
@@ -302,7 +302,7 @@ iterator updated*[T, U](r: SetResponse[T, U]): tuple[id: Id, serverEcho: Opt[U]]
   ## Successful updates (Id -> the RFC 8620 §5.3 server-changed-property echo,
   ## ``Opt.none`` when the server echoed nothing). The common "isOk, ignore the
   ## echo" path is one ``for``; the typed table remains for echo-consuming callers.
-  for id, res in tables.pairs(r.updateResults):
+  for id, res in r.updateResults.pairs:
     case res.isOk
     of true:
       yield (id, res.unsafeValue)
@@ -311,7 +311,7 @@ iterator updated*[T, U](r: SetResponse[T, U]): tuple[id: Id, serverEcho: Opt[U]]
 
 iterator updateFailures*[T, U](r: SetResponse[T, U]): tuple[id: Id, error: SetError] =
   ## Per-update SetErrors (RFC 8620 §5.3 notUpdated).
-  for id, res in tables.pairs(r.updateResults):
+  for id, res in r.updateResults.pairs:
     case res.isOk
     of false:
       yield (id, res.unsafeError)
@@ -320,7 +320,7 @@ iterator updateFailures*[T, U](r: SetResponse[T, U]): tuple[id: Id, error: SetEr
 
 iterator destroyed*[T, U](r: SetResponse[T, U]): Id =
   ## Successfully destroyed ids (RFC 8620 §5.3 destroyed).
-  for id, res in tables.pairs(r.destroyResults):
+  for id, res in r.destroyResults.pairs:
     case res.isOk
     of true:
       yield id
@@ -329,7 +329,7 @@ iterator destroyed*[T, U](r: SetResponse[T, U]): Id =
 
 iterator destroyFailures*[T, U](r: SetResponse[T, U]): tuple[id: Id, error: SetError] =
   ## Per-destroy SetErrors (RFC 8620 §5.3 notDestroyed).
-  for id, res in tables.pairs(r.destroyResults):
+  for id, res in r.destroyResults.pairs:
     case res.isOk
     of false:
       yield (id, res.unsafeError)
@@ -351,7 +351,7 @@ type CopyResponse*[T] = object
     ## field — Stalwart 0.15.5 empirically omits ``newState`` for /copy
     ## responses with only failure rails populated. RFC 8620 §5.4 mandates
     ## the field; the library is lenient on receive per Postel's law.
-  createResults*: Table[CreationId, Result[T, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
     ## Merged copy outcomes. Same merging semantics as SetResponse
     ## create branch (Decision 3.9B).
 
@@ -606,7 +606,7 @@ func toJson*[T, CopyItem](req: CopyRequest[T, CopyItem]): JsonNode =
 # emits them — but the round-trip is load-bearing for serde tests.
 
 func emitSplitCreateResults[T](
-    createResults: Table[CreationId, Result[T, SetError]], node: JsonNode
+    createResults: WireMap[CreationId, Result[T, SetError]], node: JsonNode
 ) =
   ## Splits a merged ``createResults`` table into the wire ``created`` and
   ## ``notCreated`` maps; either key is omitted when its bucket is empty.
@@ -625,7 +625,7 @@ func emitSplitCreateResults[T](
     node["notCreated"] = notCreated
 
 func emitSplitUpdateResults[U](
-    updateResults: Table[Id, Result[Opt[U], SetError]], node: JsonNode
+    updateResults: WireMap[Id, Result[Opt[U], SetError]], node: JsonNode
 ) =
   ## Splits a merged ``updateResults`` table into ``updated`` and
   ## ``notUpdated`` wire maps. ``Opt.none(U)`` → JSON null;
@@ -650,7 +650,7 @@ func emitSplitUpdateResults[U](
     node["notUpdated"] = notUpdated
 
 func emitSplitDestroyResults(
-    destroyResults: Table[Id, Result[void, SetError]], node: JsonNode
+    destroyResults: WireMap[Id, Result[void, SetError]], node: JsonNode
 ) =
   ## Splits a merged ``destroyResults`` table into the wire ``destroyed``
   ## array and ``notDestroyed`` map. Empty buckets omit their key.
@@ -703,7 +703,7 @@ func toJson*[T](resp: CopyResponse[T]): JsonNode =
 
 func mergeCreateResults[T](
     node: JsonNode, path: JsonPath
-): Result[Table[CreationId, Result[T, SetError]], SerdeViolation] =
+): Result[WireMap[CreationId, Result[T, SetError]], SerdeViolation] =
   ## Merge wire ``created``/``notCreated`` maps into a unified Result table
   ## (RFC 8620 section 5.3, Decision 3.9B). Used by both SetResponse and
   ## CopyResponse. Last-writer-wins for duplicate keys (section 8.5).
@@ -713,24 +713,24 @@ func mergeCreateResults[T](
   ## MUST define ``fromJson(_: typedesc[T], JsonNode, JsonPath): Result[
   ## T, SerdeViolation]``.
   mixin fromJson
-  var tbl = initTable[CreationId, Result[T, SetError]]()
+  var entries: seq[(CreationId, Result[T, SetError])] = @[]
   let createdNode = node{"created"}
   if not createdNode.isNil and createdNode.kind == JObject:
     for k, v in createdNode.pairs:
       let cid = ?wrapInner(parseCreationId(k), path / "created" / k)
       let entity = ?T.fromJson(v, path / "created" / k)
-      tbl[cid] = Result[T, SetError].ok(entity)
+      entries.add((cid, Result[T, SetError].ok(entity)))
   let notCreatedNode = node{"notCreated"}
   if not notCreatedNode.isNil and notCreatedNode.kind == JObject:
     for k, v in notCreatedNode.pairs:
       let cid = ?wrapInner(parseCreationId(k), path / "notCreated" / k)
       let se = ?SetError.fromJson(v, path / "notCreated" / k)
-      tbl[cid] = Result[T, SetError].err(se)
-  return ok(tbl)
+      entries.add((cid, Result[T, SetError].err(se)))
+  return ok(toWireMap(entries))
 
 func mergeUpdateResults[U](
     node: JsonNode, path: JsonPath
-): Result[Table[Id, Result[Opt[U], SetError]], SerdeViolation] =
+): Result[WireMap[Id, Result[Opt[U], SetError]], SerdeViolation] =
   ## Merge wire ``updated``/``notUpdated`` maps into a unified Result
   ## table (RFC 8620 section 5.3, Decision 3.9B). Wire ``updated[id] =
   ## null`` → ``ok(Opt.none(U))``; non-null → ``ok(Opt.some(?U.fromJson(
@@ -739,44 +739,44 @@ func mergeUpdateResults[U](
   ##
   ## ``U.fromJson`` resolves at instantiation via ``mixin``.
   mixin fromJson
-  var tbl = initTable[Id, Result[Opt[U], SetError]]()
+  var entries: seq[(Id, Result[Opt[U], SetError])] = @[]
   let updatedNode = node{"updated"}
   if not updatedNode.isNil and updatedNode.kind == JObject:
     for k, v in updatedNode.pairs:
       let id = ?wrapInner(parseIdFromServer(k), path / "updated" / k)
       if v.isNil or v.kind == JNull:
-        tbl[id] = Result[Opt[U], SetError].ok(Opt.none(U))
+        entries.add((id, Result[Opt[U], SetError].ok(Opt.none(U))))
       else:
         let parsed = ?U.fromJson(v, path / "updated" / k)
-        tbl[id] = Result[Opt[U], SetError].ok(Opt.some(parsed))
+        entries.add((id, Result[Opt[U], SetError].ok(Opt.some(parsed))))
   let notUpdatedNode = node{"notUpdated"}
   if not notUpdatedNode.isNil and notUpdatedNode.kind == JObject:
     for k, v in notUpdatedNode.pairs:
       let id = ?wrapInner(parseIdFromServer(k), path / "notUpdated" / k)
       let se = ?SetError.fromJson(v, path / "notUpdated" / k)
-      tbl[id] = Result[Opt[U], SetError].err(se)
-  return ok(tbl)
+      entries.add((id, Result[Opt[U], SetError].err(se)))
+  return ok(toWireMap(entries))
 
 func mergeDestroyResults(
     node: JsonNode, path: JsonPath
-): Result[Table[Id, Result[void, SetError]], SerdeViolation] =
+): Result[WireMap[Id, Result[void, SetError]], SerdeViolation] =
   ## Merge wire ``destroyed``/``notDestroyed`` into a unified Result table
   ## (RFC 8620 section 5.3, Decision 3.9B). ``destroyed`` is a flat array
   ## on the wire; each ID becomes ``Result.ok()``. ``notDestroyed`` entries
   ## become ``Result.err(setError)``. Last-writer-wins on duplicate keys.
-  var tbl = initTable[Id, Result[void, SetError]]()
+  var entries: seq[(Id, Result[void, SetError])] = @[]
   let destroyedNode = node{"destroyed"}
   if not destroyedNode.isNil and destroyedNode.kind == JArray:
     for i, elem in destroyedNode.getElems(@[]):
       let id = ?wrapInner(parseIdFromServer(elem.getStr("")), path / "destroyed" / i)
-      tbl[id] = Result[void, SetError].ok()
+      entries.add((id, Result[void, SetError].ok()))
   let notDestroyedNode = node{"notDestroyed"}
   if not notDestroyedNode.isNil and notDestroyedNode.kind == JObject:
     for k, v in notDestroyedNode.pairs:
       let id = ?wrapInner(parseIdFromServer(k), path / "notDestroyed" / k)
       let se = ?SetError.fromJson(v, path / "notDestroyed" / k)
-      tbl[id] = Result[void, SetError].err(se)
-  return ok(tbl)
+      entries.add((id, Result[void, SetError].err(se)))
+  return ok(toWireMap(entries))
 
 # =============================================================================
 # Response fromJson (Pattern L3-B)

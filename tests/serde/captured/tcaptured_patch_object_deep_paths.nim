@@ -15,8 +15,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader

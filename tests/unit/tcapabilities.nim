@@ -3,7 +3,6 @@
 
 ## Tests for CapabilityKind parsing, URI round-trip, and CoreCapabilities queries.
 
-import std/sets
 import std/json
 
 import jmap_client/internal/types/primitives
@@ -60,7 +59,7 @@ testCase coreCapabilitiesHasCollation:
       zero,
       zero,
       zero,
-      toHashSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
+      toWireSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
     )
     .get()
   doAssert caps.hasCollation(CollationAsciiCasemap)
@@ -69,7 +68,7 @@ testCase coreCapabilitiesHasCollation:
 testCase hasCollationEmptySet:
   let zero = parseUnsignedInt(0).get()
   let caps = parseCoreCapabilities(
-      zero, zero, zero, zero, zero, zero, zero, initHashSet[CollationAlgorithm]()
+      zero, zero, zero, zero, zero, zero, zero, default(WireSet[CollationAlgorithm])
     )
     .get()
   doAssert not caps.hasCollation(CollationAsciiCasemap)
@@ -79,7 +78,7 @@ testCase hasCollationEmptySet:
 testCase serverCapabilityCore:
   let zero = parseUnsignedInt(0).get()
   let caps = parseCoreCapabilities(
-      zero, zero, zero, zero, zero, zero, zero, initHashSet[CollationAlgorithm]()
+      zero, zero, zero, zero, zero, zero, zero, default(WireSet[CollationAlgorithm])
     )
     .get()
   let sc = parseServerCapability(

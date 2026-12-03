@@ -6,7 +6,6 @@
 
 import std/json
 import std/random
-import std/sets
 
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/capabilities
@@ -37,7 +36,7 @@ testCase propServerCapabilityEveryArmExercised:
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
-      initHashSet[capabilities.CollationAlgorithm](),
+      default(WireSet[capabilities.CollationAlgorithm]),
     )
     .get()
   let coreCap = parseServerCapability(

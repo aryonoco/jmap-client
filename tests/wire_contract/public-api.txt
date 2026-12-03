@@ -521,7 +521,7 @@ const kwPhishing : Keyword
 const kwSeen : Keyword
 func parseKeyword (raw: string): Result[Keyword, ValidationError]
 func parseKeywordFromServer (raw: string): Result[Keyword, ValidationError]
-func toHashSet (ks: KeywordSet): HashSet[Keyword]
+func toHashSet (ks: KeywordSet): WireSet[Keyword]
 
 ## jmap_client/internal/mail/mail_builders
 const DefaultDisplayProperties : NonEmptySeq[email.EmailGetProperty]
@@ -679,8 +679,8 @@ func setName (name: string): MailboxUpdate
 func setParentId (parentId: Opt[Id]): MailboxUpdate
 func setRole (role: Opt[MailboxRole]): MailboxUpdate
 func setSortOrder (sortOrder: UnsignedInt): MailboxUpdate
-func toHashSet (ms: MailboxIdSet): HashSet[Id]
-func toHashSet (ms: NonEmptyMailboxIdSet): HashSet[Id]
+func toHashSet (ms: MailboxIdSet): WireSet[Id]
+func toHashSet (ms: NonEmptyMailboxIdSet): WireSet[Id]
 func toTable (s: NonEmptyMailboxUpdates): Table[Id, MailboxUpdateSet]
 func wireName (p: MailboxGetProperty): string
 
@@ -799,7 +799,7 @@ enumfield spkSize
 enumfield spkSmtpUtf8
 func toInt (m: MtPriority): int
 func toInt64 (h: HoldForSeconds): int64
-func toOrderedTable (s: SubmissionParams): OrderedTable[SubmissionParamKey, SubmissionParam]
+func toOrderedTable (s: SubmissionParams): WireMap[SubmissionParamKey, SubmissionParam]
 
 ## jmap_client/internal/mail/submission_status
 func $ (a: DeliveryStatusMap): string
@@ -835,7 +835,7 @@ func renderSmtpReply (p: ParsedSmtpReply): string
 enumfield sccPermanentFailure
 enumfield sccSuccess
 enumfield sccTransientFailure
-func toTable (m: DeliveryStatusMap): Table[RFC5321Mailbox, DeliveryStatus]
+func toTable (m: DeliveryStatusMap): WireMap[RFC5321Mailbox, DeliveryStatus]
 func toUint16 (d: DetailCode): uint16
 func toUint16 (r: ReplyCode): uint16
 func toUint16 (s: SubjectCode): uint16
@@ -956,7 +956,7 @@ type ParseProc [T]
 type ResponseHandle [T]
 func callId [T](h: NameBoundHandle[T]): MethodCallId
 func callId [T](h: ResponseHandle[T]): MethodCallId
-func createdIds (dr: DispatchedResponse): Opt[Table[CreationId, Id]]
+func createdIds (dr: DispatchedResponse): Opt[WireMap[CreationId, Id]]
 func get [T](dr: DispatchedResponse, h: NameBoundHandle[T]): Result[MethodOutcome[T], JmapError]
 func get [T](dr: DispatchedResponse, handle: ResponseHandle[T]): Result[MethodOutcome[T], JmapError]
 func getBoth [A; B](dr: DispatchedResponse, handles: CompoundHandles[A, B]): Result[CompoundResults[A, B], JmapError]
@@ -1455,7 +1455,7 @@ func submissionCapability (a: Account): Opt[SubmissionAccountCapabilities]
 func supportsVacationResponse (a: Account): bool
 enumfield upLiteral
 enumfield upVariable
-func variables (t: UriTemplate): lent HashSet[string]
+func variables (t: UriTemplate): lent WireSet[string]
 
 ## jmap_client/internal/types/session_endpoint
 func $ (e: SessionEndpoint): string
@@ -1481,7 +1481,7 @@ func initSubmissionExtensionMap (t: OrderedTable[RFC5321Keyword, seq[string]]): 
 func len (a: RFC5321Keyword): int
 func parseOrcptAddrType (raw: string): Result[OrcptAddrType, ValidationError]
 func parseRFC5321Keyword (raw: string): Result[RFC5321Keyword, ValidationError]
-func toOrderedTable (m: SubmissionExtensionMap): OrderedTable[RFC5321Keyword, seq[string]]
+func toOrderedTable (m: SubmissionExtensionMap): WireMap[RFC5321Keyword, seq[string]]
 
 ## jmap_client/internal/types/validation
 func $ (a: AccountId): string
@@ -1623,13 +1623,13 @@ func contains (a: NonEmptySeq[string], x: string): bool
 func contains (s: KeywordSet, e: Keyword): bool
 func contains (s: MailboxIdSet, e: Id): bool
 func contains (s: NonEmptyMailboxIdSet, e: Id): bool
-template defineSealedHashSetOps (T: typedesc, E: typedesc)
 template defineSealedIntOps (T: typedesc)
-template defineSealedNonEmptyHashSetOps (T: typedesc, E: typedesc)
 template defineSealedNonEmptySeqOps (T: typedesc)
+template defineSealedNonEmptyWireSetOps (T: typedesc, E: typedesc)
 template defineSealedOpaqueStringOps (T: typedesc)
 template defineSealedStringOps (T: typedesc)
 template defineSealedTagIntOps (T: typedesc)
+template defineSealedWireSetOps (T: typedesc, E: typedesc)
 func hash (a: AccountId): Hash
 func hash (a: ApiUrl): Hash
 func hash (a: BlobId): Hash

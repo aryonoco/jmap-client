@@ -26,8 +26,6 @@
 ## Listed in ``tests/testament_skip.txt`` so ``just test`` skips it; run
 ## via ``just test-integration`` after ``just stalwart-up``.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture
@@ -89,7 +87,7 @@ testCase temailGetHtmlBodyLive:
       htmlLeaf.contentType == "text/html",
       "htmlBody[0].contentType must be text/html (got " & htmlLeaf.contentType & ")"
 
-    let bodyValues = email.bodyValues.valueOr(initTable[PartId, EmailBodyValue]())
+    let bodyValues = email.bodyValues.valueOr(default(WireMap[PartId, EmailBodyValue]))
     assertOn target,
       bodyValues.len == 2,
       "bvsTextAndHtml must yield two bodyValues entries (got " & $bodyValues.len & ")"

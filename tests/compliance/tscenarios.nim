@@ -29,8 +29,15 @@ testCase scenarioSessionToRequest:
   ## then construct a Mailbox/get Request with the correct AccountId.
   let args = makeFastmailSession()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
 
@@ -101,7 +108,8 @@ testCase scenarioCreatedIdsRoundTrip:
   doAssert req.createdIds.get().len == 2
 
   # Response echoes the same createdIds
-  let resp = initResponse(@[makeInvocation()], Opt.some(cids), makeState("s2"))
+  let resp =
+    initResponse(@[makeInvocation()], Opt.some(toWireMap(cids)), makeState("s2"))
   doAssert resp.createdIds.isSome
   doAssert resp.createdIds.get()[makeCreationId("k0")] == makeId("serverId1")
 
@@ -118,7 +126,7 @@ testCase scenarioResponseCorrelation:
 
   let resp = initResponse(
     @[makeInvocation("Mailbox/get", mcid0), makeInvocation("Email/get", mcid1)],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("s1"),
   )
 
@@ -229,8 +237,15 @@ testCase scenarioFastmailSession:
   ## Fastmail-style session: multiple capabilities including vendor extensions.
   let args = makeFastmailSession()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
 
@@ -258,8 +273,15 @@ testCase scenarioMinimalSession:
   ## Bare minimum session: ckCore only, no accounts, no primary accounts.
   let args = makeMinimalSession()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert session.accounts.len == 0
@@ -280,8 +302,15 @@ testCase scenarioMultiTenantAccounts:
   primaryAccounts["urn:ietf:params:jmap:mail"] = makeAccountId("acct1")
 
   let session = parseSession(
-      args.capabilities, accounts, primaryAccounts, args.username, args.apiUrl,
-      args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(accounts),
+      toWireMap(primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
 
@@ -303,8 +332,15 @@ testCase scenarioSessionAccountCapabilityChain:
   ## Accessor chain: Session -> Account -> findCapability -> AccountCapabilityEntry.
   let args = makeFastmailSession()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   let acctId = session.primaryAccount(ckMail).get()
@@ -419,7 +455,7 @@ testCase scenarioDuplicateMethodCallIdsInRequest:
 testCase scenarioResponseWithErrorInvocation:
   ## Response containing an Invocation with name="error" is valid.
   let errInv = parseInvocation("error", %*{"type": "serverFail"}, makeMcid("c0")).get()
-  let resp = initResponse(@[errInv], Opt.none(Table[CreationId, Id]), makeState("s1"))
+  let resp = initResponse(@[errInv], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses[0].rawName == "error"
 
 testCase scenarioHasVariableEmptyString:

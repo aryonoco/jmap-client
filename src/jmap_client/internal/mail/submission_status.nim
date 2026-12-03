@@ -28,6 +28,7 @@ import std/strutils
 import std/tables
 
 import ../types/validation
+import ../types/wire_containers
 import ./submission_envelope
 
 # ---------------------------------------------------------------------------
@@ -527,7 +528,7 @@ type DeliveryStatusMap* {.ruleOff: "objects".} = object
   ## "local-part case is server-defined" semantics. Consumption is via
   ## the named domain operations (``countDelivered``, ``anyFailed``)
   ## and the ``toTable`` value-projection accessor.
-  rawValue: Table[RFC5321Mailbox, DeliveryStatus]
+  rawValue: WireMap[RFC5321Mailbox, DeliveryStatus]
 
 func initDeliveryStatusMap*(
     t: Table[RFC5321Mailbox, DeliveryStatus]
@@ -536,18 +537,20 @@ func initDeliveryStatusMap*(
   ## carries no invariant beyond type identity; validation lives on the
   ## individual elements. Consumed by serde when constructing
   ## ``PartialEmailSubmission``.
-  DeliveryStatusMap(rawValue: t)
+  DeliveryStatusMap(rawValue: toWireMap(toSeq(t.pairs)))
 
-func toTable*(m: DeliveryStatusMap): Table[RFC5321Mailbox, DeliveryStatus] {.inline.} =
-  ## Value-projection accessor — returns a copy of the underlying table.
+func toTable*(
+    m: DeliveryStatusMap
+): WireMap[RFC5321Mailbox, DeliveryStatus] {.inline.} =
+  ## Value-projection accessor — returns a copy of the underlying map.
   m.rawValue
 
 func `==`*(a, b: DeliveryStatusMap): bool =
-  ## Structural equality delegated to the underlying ``Table``.
+  ## Equality as maps, delegated to the underlying ``WireMap``.
   a.rawValue == b.rawValue
 
 func `$`*(a: DeliveryStatusMap): string =
-  ## Textual form delegated to the underlying ``Table`` (diagnostic only).
+  ## Textual form delegated to the underlying ``WireMap`` (diagnostic only).
   $a.rawValue
 
 func countDelivered*(m: DeliveryStatusMap): int =

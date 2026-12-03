@@ -35,8 +35,6 @@
 ## joins testament's megatest cleanly under ``just test-full`` when
 ## env vars are absent.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture
@@ -115,9 +113,9 @@ testCase temailGetHeaderFormsExtendedLive:
     assertOn target, getResp.list.len == 1, "Email/get must return the seeded message"
     let email = getResp.list[0]
     let requestedHeaders =
-      email.requestedHeaders.valueOr(initTable[HeaderPropertyKey, HeaderValue]())
+      email.requestedHeaders.valueOr(default(WireMap[HeaderPropertyKey, HeaderValue]))
     let requestedHeadersAll = email.requestedHeadersAll.valueOr(
-      initTable[HeaderPropertyKey, seq[HeaderValue]]()
+      default(WireMap[HeaderPropertyKey, seq[HeaderValue]])
     )
 
     let messageIdsKey = parseHeaderPropertyName("header:Message-ID:asMessageIds").expect(

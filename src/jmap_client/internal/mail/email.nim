@@ -16,6 +16,7 @@ import std/strutils
 import std/tables
 
 import ../types/validation
+import ../types/wire_containers
 import ../types/primitives
 import ../types/framework
 import ../types/identifiers
@@ -505,11 +506,11 @@ type Email* {.ruleOff: "objects".} = object
     ## precedent below.
 
   # -- Dynamic header properties (section 4.1.3) --
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
     ## Parsed headers requested via ``header:Name:asForm`` (last instance).
     ## A low-level §4.1.3 property, never a default fetch (§4.2): ``Opt.none``
     ## means "not requested", not "no matching headers".
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
     ## Parsed headers requested via ``header:Name:asForm:all`` (all instances).
     ## A low-level §4.1.3 property, never a default fetch (§4.2): ``Opt.none``
     ## means "not requested", not "no matching headers".
@@ -520,7 +521,7 @@ type Email* {.ruleOff: "objects".} = object
     ## ``bodyStructure`` is NOT a default Email/get property (RFC 8621 §4.2),
     ## so it is absent for every ``addEmailGet`` (which sends no property
     ## filter) and present only when a server volunteers it.
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
     ## Decoded text-part contents keyed by ``PartId``; empty unless a
     ## ``fetch*BodyValues`` flag was set. Keys reference parts in any of
     ## ``textBody`` / ``htmlBody`` / ``bodyStructure`` (RFC 8621 §4.1.4).
@@ -543,14 +544,9 @@ func isLeaf*(part: EmailBodyPart): bool =
 
 func bodyValue*(e: Email, pid: PartId): Opt[EmailBodyValue] =
   ## The decoded value for the body part identified by ``pid`` (RFC 8621
-  ## §4.1.4), or ``Opt.none`` when no value was fetched for it. A total,
-  ## ``std/tables``-free lookup into ``bodyValues`` — the consumer never imports
-  ## ``std/tables`` nor risks the ``KeyError`` of ``bodyValues[pid]``. Carries
+  ## §4.1.4), or ``Opt.none`` when no value was fetched for it. Carries
   ## the per-part ``isTruncated`` / ``isEncodingProblem`` signals.
-  if e.bodyValues.hasKey(pid):
-    Opt.some(e.bodyValues.getOrDefault(pid))
-  else:
-    Opt.none(EmailBodyValue)
+  e.bodyValues.get(pid)
 
 iterator leafTextParts*(e: Email): EmailBodyPart =
   ## Yields the leaf parts of ``textBody`` — the RFC 8621 §4.1.4 display-body
@@ -630,12 +626,12 @@ type PartialEmail* {.ruleOff: "objects".} = object
 
   # -- Raw headers (non-nullable on the wire — array always present when fetched) --
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
 
   # -- Body (bodyStructure nullable when not requested; others non-nullable) --
   bodyStructure*: FieldEcho[EmailBodyPart]
-  bodyValues*: Opt[Table[PartId, EmailBodyValue]]
+  bodyValues*: Opt[WireMap[PartId, EmailBodyValue]]
   textBody*: Opt[seq[EmailBodyPart]]
   htmlBody*: Opt[seq[EmailBodyPart]]
   attachments*: Opt[seq[EmailBodyPart]]
@@ -677,11 +673,11 @@ type ParsedEmail* {.ruleOff: "objects".} = object
     ## precedent below.
 
   # -- Dynamic header properties --
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
     ## Parsed headers requested via ``header:Name:asForm`` (last instance).
     ## A low-level §4.1.3 property, never a default fetch (§4.2): ``Opt.none``
     ## means "not requested", not "no matching headers".
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
     ## Parsed headers requested via ``header:Name:asForm:all`` (all instances).
     ## A low-level §4.1.3 property, never a default fetch (§4.2): ``Opt.none``
     ## means "not requested", not "no matching headers".
@@ -690,7 +686,7 @@ type ParsedEmail* {.ruleOff: "objects".} = object
   bodyStructure*: Opt[EmailBodyPart]
     ## Full MIME tree; ``Opt.none`` when ``bodyStructure`` was not requested
     ## (not a default Email/parse property, RFC 8621 §4.2).
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
     ## Decoded text-part contents keyed by ``PartId``; empty unless a
     ## ``fetch*BodyValues`` flag was set. Independent of ``bodyStructure`` — a
     ## populated ``bodyValues`` with absent ``bodyStructure`` is the normal
@@ -737,7 +733,7 @@ type EmailImportResponse* {.ruleOff: "objects".} = object
     ## the field — Stalwart 0.15.5 empirically omits ``newState`` for
     ## /import responses with only failure rails populated. RFC 8621 §4.8
     ## mandates the field; library is lenient on receive per Postel's law.
-  createResults*: Table[CreationId, Result[EmailCreatedItem, SetError]]
+  createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
     ## Per-CreationId success/error for imported entries.
 
 # =============================================================================

@@ -12,6 +12,7 @@ import jmap_client/internal/types/envelope
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/types/validation
 import ../mtestblock
+import ../mwire_shims
 
 # --- Invocation ---
 
@@ -73,7 +74,7 @@ testCase responseConstruction:
   let state = parseJmapState("state1").get()
   let resp = initResponse(
     @[initInvocation(mnMailboxGet, %*{"list": []}, mcid)],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     state,
   )
   doAssert resp.methodResponses.len == 1
@@ -97,7 +98,7 @@ testCase responseRfcExample:
         .get(),
       parseInvocation("error", %*{"type": "unknownMethod"}, c3).get(),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     state,
   )
   doAssert resp.methodResponses.len == 4
@@ -115,7 +116,7 @@ testCase responseWithCreatedIds:
   let state = parseJmapState("state2").get()
   var tbl = initTable[CreationId, Id]()
   tbl[cid] = id
-  let resp = initResponse(@[], Opt.some(tbl), state)
+  let resp = initResponse(@[], Opt.some(toWireMap(tbl)), state)
   doAssert resp.createdIds.isSome
   let extracted = resp.createdIds.get()
   doAssert extracted.len == 1

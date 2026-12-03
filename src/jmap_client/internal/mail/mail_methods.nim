@@ -144,7 +144,7 @@ type
     ## email representations. ``notParseable`` uses Nim spelling; the wire
     ## key is ``"notParsable"`` (RFC spelling).
     accountId*: AccountId
-    parsed*: Table[BlobId, ParsedEmail]
+    parsed*: WireMap[BlobId, ParsedEmail]
     notParseable*: seq[BlobId]
     notFound*: seq[BlobId]
 

@@ -233,23 +233,23 @@ func parseKeyedTable*[K, T](
       noSideEffect, raises: []
     .},
     path: JsonPath,
-): Result[Table[K, T], SerdeViolation] =
-  ## Parse a JSON object into ``Table[K, T]``. Each key is parsed via
-  ## the server-validated smart constructor ``parseKey``; each value
-  ## via ``parseValue``, which receives the descended path. Nil or
-  ## non-object node yields an empty table (lenient, D15).
+): Result[WireMap[K, T], SerdeViolation] =
+  ## Parse a JSON object into ``WireMap[K, T]``, in wire order. Each key
+  ## is parsed via the server-validated smart constructor ``parseKey``;
+  ## each value via ``parseValue``, which receives the descended path.
+  ## Nil or non-object node yields an empty map (lenient, D15).
   ##
-  ## ``K`` must satisfy Table's requirements (``hash``, ``==``) — every
-  ## opaque-token distinct-string in this codebase (``Id``, ``BlobId``,
+  ## ``K`` must have ``hash`` and ``==`` — every opaque-token
+  ## distinct-string in this codebase (``Id``, ``BlobId``,
   ## ``AccountId``, etc.) does so via the borrow convention.
   if node.isNil or node.kind != JObject:
-    return ok(initTable[K, T]())
-  var tbl = initTable[K, T](node.len)
+    return ok(default(WireMap[K, T]))
+  var entries = newSeqOfCap[(K, T)](node.len)
   for key, val in node.pairs:
     let k = ?wrapInner(parseKey(key), path / key)
     let parsed = ?parseValue(val, path / key)
-    tbl[k] = parsed
-  return ok(tbl)
+    entries.add((k, parsed))
+  return ok(toWireMap(entries))
 
 func optJsonField*(node: JsonNode, key: string, kind: JsonNodeKind): Opt[JsonNode] =
   ## Lenient typed-optional field access: absent, null, or wrong kind →

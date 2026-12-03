@@ -83,7 +83,7 @@ func fromJson*(
       parseCollationAlgorithm(elem.getStr("")), path / "collationAlgorithms" / i
     )
     algs.add(alg)
-  let collationAlgorithms = toHashSet(algs)
+  let collationAlgorithms = toWireSet(algs)
   return wrapInner(
     parseCoreCapabilities(
       maxSizeUpload, maxConcurrentUpload, maxSizeRequest, maxConcurrentRequests,
@@ -209,14 +209,14 @@ func fromJson*(
   let sortFld = node{"emailQuerySortOptions"}
   let emailQuerySortOptions =
     if sortFld.isNil or sortFld.kind == JNull:
-      initHashSet[string]()
+      default(WireSet[string])
     else:
       ?expectKind(sortFld, JArray, path / "emailQuerySortOptions")
       var acc: seq[string] = @[]
       for i, elem in sortFld.getElems(@[]):
         ?expectKind(elem, JString, path / "emailQuerySortOptions" / i)
         acc.add(elem.getStr(""))
-      toHashSet(acc)
+      toWireSet(acc)
 
   let mctlmFld = ?fieldJBool(node, "mayCreateTopLevelMailbox", path)
   let mayCreateTopLevelMailbox = mctlmFld.getBool(false)
@@ -448,20 +448,20 @@ func fromJson*(
 
   # 2. Parse accounts
   let acctsNode = ?fieldJObject(node, "accounts", path)
-  var accounts = initTable[AccountId, Account]()
+  var accounts: seq[(AccountId, Account)] = @[]
   for idStr, acctData in acctsNode.pairs:
     let accountId = ?wrapInner(parseAccountId(idStr), path / "accounts" / idStr)
     let account = ?Account.fromJson(acctData, path / "accounts" / idStr)
-    accounts[accountId] = account
+    accounts.add((accountId, account))
 
   # 3. Parse primaryAccounts (required per RFC §2)
   let primaryNode = ?fieldJObject(node, "primaryAccounts", path)
-  var primaryAccounts = initTable[string, AccountId]()
+  var primaryAccounts: seq[(string, AccountId)] = @[]
   for uri, idNode in primaryNode.pairs:
     ?expectKind(idNode, JString, path / "primaryAccounts" / uri)
     let accountId =
       ?wrapInner(parseAccountId(idNode.getStr("")), path / "primaryAccounts" / uri)
-    primaryAccounts[uri] = accountId
+    primaryAccounts.add((uri, accountId))
 
   # 4. Parse scalar fields
   let usernameNode = ?fieldJString(node, "username", path)
@@ -488,8 +488,8 @@ func fromJson*(
   return wrapInner(
     parseSession(
       capabilities = capabilities,
-      accounts = accounts,
-      primaryAccounts = primaryAccounts,
+      accounts = toWireMap(accounts),
+      primaryAccounts = toWireMap(primaryAccounts),
       username = username,
       apiUrl = apiUrl,
       downloadUrl = downloadUrl,

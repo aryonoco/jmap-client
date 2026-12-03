@@ -9,12 +9,12 @@
 
 import std/hashes
 import std/strutils
-import std/sets
 from std/json import JsonNode, newJObject, `$`
 
 import results
 
 import ./validation
+import ./wire_containers
 import ./primitives
 import ./collation
 export collation
@@ -66,7 +66,7 @@ type CoreCapabilities* {.ruleOff: "objects".} = object
   maxCallsInRequest*: UnsignedInt ## max method calls per single API request
   maxObjectsInGet*: UnsignedInt ## max objects per single /get call
   maxObjectsInSet*: UnsignedInt ## max create/update/destroy per /set call
-  collationAlgorithms*: HashSet[CollationAlgorithm]
+  collationAlgorithms*: WireSet[CollationAlgorithm]
     ## RFC 4790 collation algorithm identifiers advertised by the server
 
 func parseCoreCapabilities*(
@@ -77,7 +77,7 @@ func parseCoreCapabilities*(
     maxCallsInRequest: UnsignedInt,
     maxObjectsInGet: UnsignedInt,
     maxObjectsInSet: UnsignedInt,
-    collationAlgorithms: HashSet[CollationAlgorithm],
+    collationAlgorithms: WireSet[CollationAlgorithm],
 ): Result[CoreCapabilities, ValidationError] =
   ## Inputs are already typed (``UnsignedInt`` is a validated distinct).
   ## Returns ``ok`` unconditionally; the ``Result`` shape matches the

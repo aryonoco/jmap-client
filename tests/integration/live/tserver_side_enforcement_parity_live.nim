@@ -22,7 +22,6 @@
 
 import std/json
 import std/strutils
-import std/tables
 
 import results
 import jmap_client

@@ -12,12 +12,12 @@
 {.experimental: "strictCaseObjects".}
 
 import std/hashes
-import std/sets
 from std/json import JsonNode, newJObject, `$`
 
 import results
 
 import ./validation
+import ./wire_containers
 import ./primitives
 import ./capabilities
 import ./submission_atoms
@@ -41,7 +41,7 @@ type MailAccountCapabilities* {.ruleOff: "objects".} = object
     ## rather than synthesising a default.
   maxSizeAttachmentsPerEmail*: UnsignedInt
     ## maximum total attachment size per email in octets
-  emailQuerySortOptions*: HashSet[string]
+  emailQuerySortOptions*: WireSet[string]
     ## supported sort properties for ``Email/query`` calls
   mayCreateTopLevelMailbox*: bool ## whether the client may create top-level mailboxes
 
@@ -50,7 +50,7 @@ func parseMailAccountCapabilities*(
     maxMailboxDepth: Opt[UnsignedInt],
     maxSizeMailboxName: Opt[UnsignedInt],
     maxSizeAttachmentsPerEmail: UnsignedInt,
-    emailQuerySortOptions: HashSet[string],
+    emailQuerySortOptions: WireSet[string],
     mayCreateTopLevelMailbox: bool,
 ): Result[MailAccountCapabilities, ValidationError] =
   ## RFC 8621 §1.3.1 invariants enforced at construction:

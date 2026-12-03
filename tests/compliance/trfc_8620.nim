@@ -6,7 +6,6 @@
 ## convention rfc8620_S<section>_<description>.
 
 import std/json
-import std/sets
 import std/strutils
 import std/tables
 
@@ -245,16 +244,30 @@ testCase rfc8620_S2_sessionRequiresCoreCapability:
   let args = makeSessionArgs()
   let noCore: seq[ServerCapability] = @[]
   assertErrContains parseSession(
-    noCore, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+    noCore,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    args.downloadUrl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   ), "urn:ietf:params:jmap:core"
 
 testCase rfc8620_S2_sessionApiUrlNonEmpty:
   ## apiUrl MUST be non-empty.
   let args = makeSessionArgs()
   assertErrContains parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, "",
-    args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    "",
+    args.downloadUrl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   ), "apiUrl"
 
 testCase rfc8620_S2_sessionDownloadUrlVariables:
@@ -263,8 +276,15 @@ testCase rfc8620_S2_sessionDownloadUrlVariables:
   # A URL missing required template variables must be rejected.
   let badDl = parseUriTemplate("https://example.com/download/").get()
   assertErrContains parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    badDl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    badDl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   ), "downloadUrl"
 
 testCase rfc8620_S2_sessionUploadUrlVariable:
@@ -272,8 +292,15 @@ testCase rfc8620_S2_sessionUploadUrlVariable:
   let args = makeSessionArgs()
   let badUp = parseUriTemplate("https://example.com/upload/").get()
   assertErrContains parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    args.downloadUrl, badUp, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    args.downloadUrl,
+    badUp,
+    args.eventSourceUrl,
+    args.state,
   ), "uploadUrl"
 
 testCase rfc8620_S2_sessionEventSourceUrlVariables:
@@ -281,16 +308,30 @@ testCase rfc8620_S2_sessionEventSourceUrlVariables:
   let args = makeSessionArgs()
   let badEs = parseUriTemplate("https://example.com/events/").get()
   assertErrContains parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    args.downloadUrl, args.uploadUrl, badEs, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    args.downloadUrl,
+    args.uploadUrl,
+    badEs,
+    args.state,
   ), "eventSourceUrl"
 
 testCase rfc8620_S2_sessionValidConstructionSucceeds:
   ## A Session with all required fields and core capability succeeds.
   let args = makeSessionArgs()
   discard parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
 
@@ -303,8 +344,15 @@ testCase rfc8620_S2_sessionStatePreserved:
   ## The constructed Session's state field equals the input state.
   let args = makeSessionArgs()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert session.state == args.state
@@ -316,8 +364,15 @@ testCase rfc8620_S2_primaryAccountsCoreAccepted:
   var pa = args.primaryAccounts
   pa["urn:ietf:params:jmap:core"] = makeAccountId("A1")
   discard parseSession(
-      args.capabilities, args.accounts, pa, args.username, args.apiUrl,
-      args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(pa),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
 
@@ -418,7 +473,7 @@ testCase rfc8620_S3_4_responseMethodResponsesOrdering:
   ## Method responses maintain the order of the original request's method calls.
   let r0 = makeInvocation("A/get", makeMcid("c0"))
   let r1 = makeInvocation("B/get", makeMcid("c1"))
-  let resp = initResponse(@[r0, r1], Opt.none(Table[CreationId, Id]), makeState("s1"))
+  let resp = initResponse(@[r0, r1], Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses.len == 2
   doAssert resp.methodResponses[0].rawName == "A/get"
   doAssert resp.methodResponses[1].rawName == "B/get"
@@ -973,7 +1028,7 @@ testCase rfc8620_S3_4_responseCreatedIdsMerged:
   var merged = initTable[CreationId, Id]()
   merged[cid1] = id1
   merged[cid2] = id2
-  let resp = makeResponse(createdIds = Opt.some(merged))
+  let resp = makeResponse(createdIds = Opt.some(toWireMap(merged)))
   doAssert resp.createdIds.isSome
   let ids = resp.createdIds.get()
   doAssert ids.len == 2

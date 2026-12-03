@@ -87,14 +87,15 @@ func fromJson*(
 
 func parseCreatedIds(
     node: JsonNode, path: JsonPath
-): Result[Opt[Table[CreationId, Id]], SerdeViolation] =
-  ## Parse optional createdIds from a Request or Response JSON object.
+): Result[Opt[seq[(CreationId, Id)]], SerdeViolation] =
+  ## Parse optional createdIds from a Request or Response JSON object, as
+  ## entries in wire order; each envelope keeps them in its own container.
   ## Container-strict: wrong container kind raises (design doc section 9).
   let cnode = node{"createdIds"}
   if cnode.isNil:
-    return ok(Opt.none(Table[CreationId, Id]))
+    return ok(Opt.none(seq[(CreationId, Id)]))
   if cnode.kind == JNull:
-    return ok(Opt.none(Table[CreationId, Id]))
+    return ok(Opt.none(seq[(CreationId, Id)]))
   if cnode.kind != JObject:
     return err(
       SerdeViolation(
@@ -104,13 +105,29 @@ func parseCreatedIds(
         actualKind: cnode.kind,
       )
     )
-  var tbl = initTable[CreationId, Id]()
+  var entries: seq[(CreationId, Id)] = @[]
   for k, v in cnode.pairs:
     let cid = ?wrapInner(parseCreationId(k), path / "createdIds" / k)
     ?expectKind(v, JString, path / "createdIds" / k)
     let id = ?wrapInner(parseIdFromServer(v.getStr("")), path / "createdIds" / k)
-    tbl[cid] = id
-  return ok(Opt.some(tbl))
+    entries.add((cid, id))
+  return ok(Opt.some(entries))
+
+func asTable(entries: Opt[seq[(CreationId, Id)]]): Opt[Table[CreationId, Id]] =
+  ## A request's ``createdIds`` is the application's own map. It grows entry
+  ## by entry, as the builder's does, so the two agree field by field.
+  for e in entries:
+    var t = initTable[CreationId, Id]()
+    for (cid, id) in e:
+      t[cid] = id
+    return Opt.some(t)
+  Opt.none(Table[CreationId, Id])
+
+func asWireMap(entries: Opt[seq[(CreationId, Id)]]): Opt[WireMap[CreationId, Id]] =
+  ## A response's ``createdIds`` is filled by the decoder.
+  for e in entries:
+    return Opt.some(toWireMap(e))
+  Opt.none(WireMap[CreationId, Id])
 
 func fromJson*(
     T: typedesc[Request], node: JsonNode, path: JsonPath = emptyJsonPath()
@@ -128,7 +145,7 @@ func fromJson*(
   for i, callNode in callsNode.getElems(@[]):
     let inv = ?Invocation.fromJson(callNode, path / "methodCalls" / i)
     methodCalls.add(inv)
-  let createdIds = ?parseCreatedIds(node, path)
+  let createdIds = (?parseCreatedIds(node, path)).asTable
   return wrapInner(parseRequest(usingSeq, methodCalls, createdIds), path)
 
 func fromJson*(
@@ -145,7 +162,7 @@ func fromJson*(
   let sessionStateNode = ?fieldJString(node, "sessionState", path)
   let sessionState =
     ?wrapInner(parseJmapState(sessionStateNode.getStr("")), path / "sessionState")
-  let createdIds = ?parseCreatedIds(node, path)
+  let createdIds = (?parseCreatedIds(node, path)).asWireMap
   return ok(initResponse(methodResponses, createdIds, sessionState))
 
 func fromJson*(

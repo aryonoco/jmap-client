@@ -52,6 +52,8 @@ import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/call_meta
 import ./m_l2_serde
 export m_l2_serde
+import ./mwire_shims
+export mwire_shims
 
 proc zeroUint*(): UnsignedInt =
   parseUnsignedInt(0).get()
@@ -118,7 +120,7 @@ proc makeDispatchedResponse*(
 
 proc zeroCoreCaps*(): CoreCapabilities =
   let z = zeroUint()
-  parseCoreCapabilities(z, z, z, z, z, z, z, initHashSet[CollationAlgorithm]()).get()
+  parseCoreCapabilities(z, z, z, z, z, z, z, default(WireSet[CollationAlgorithm])).get()
 
 proc realisticCoreCaps*(): CoreCapabilities =
   parseCoreCapabilities(
@@ -129,7 +131,7 @@ proc realisticCoreCaps*(): CoreCapabilities =
     parseUnsignedInt(32).get(),
     parseUnsignedInt(1000).get(),
     parseUnsignedInt(500).get(),
-    toHashSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
+    toWireSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
   )
     .get()
 
@@ -152,7 +154,7 @@ proc makeCoreCapsWithLimits*(
     parseUnsignedInt(maxCallsInRequest).get(),
     parseUnsignedInt(maxObjectsInGet).get(),
     parseUnsignedInt(maxObjectsInSet).get(),
-    initHashSet[CollationAlgorithm](),
+    default(WireSet[CollationAlgorithm]),
   )
     .get()
 
@@ -191,8 +193,15 @@ type SessionArgs* =
 proc tryParseSessionFromArgs*(args: SessionArgs): Result[Session, ValidationError] =
   ## Convenience wrapper returning Result for error tests.
   parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    args.downloadUrl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   )
 
 proc parseSessionFromArgs*(args: SessionArgs): Session =
@@ -204,7 +213,7 @@ proc makeMailAccountCapabilities*(
     maxMailboxDepth: Opt[UnsignedInt] = Opt.none(UnsignedInt),
     maxSizeMailboxName: Opt[UnsignedInt] = Opt.some(parseUnsignedInt(490).get()),
     maxSizeAttachmentsPerEmail: UnsignedInt = parseUnsignedInt(50_000_000).get(),
-    emailQuerySortOptions: HashSet[string] = toHashSet(["receivedAt", "from"]),
+    emailQuerySortOptions: WireSet[string] = toWireSet(["receivedAt", "from"]),
     mayCreateTopLevelMailbox: bool = true,
 ): MailAccountCapabilities =
   parseMailAccountCapabilities(
@@ -336,7 +345,7 @@ proc makeBuiltRequest*(
 proc makeResponse*(
     methodResponses: seq[Invocation] = @[makeInvocation()],
     state = makeState("rs1"),
-    createdIds = Opt.none(Table[CreationId, Id]),
+    createdIds = Opt.none(WireMap[CreationId, Id]),
 ): Response =
   initResponse(methodResponses, createdIds, state)
 
@@ -594,10 +603,10 @@ proc makeEmail*(): Email =
     subject: Opt.none(string),
     sentAt: Opt.none(Date),
     headers: Opt.some(newSeq[EmailHeader]()),
-    requestedHeaders: Opt.none(Table[HeaderPropertyKey, HeaderValue]),
-    requestedHeadersAll: Opt.none(Table[HeaderPropertyKey, seq[HeaderValue]]),
+    requestedHeaders: Opt.none(WireMap[HeaderPropertyKey, HeaderValue]),
+    requestedHeadersAll: Opt.none(WireMap[HeaderPropertyKey, seq[HeaderValue]]),
     bodyStructure: Opt.some(leaf),
-    bodyValues: initTable[PartId, EmailBodyValue](),
+    bodyValues: default(WireMap[PartId, EmailBodyValue]),
     textBody: @[],
     htmlBody: @[],
     attachments: @[],
@@ -622,10 +631,10 @@ proc makeParsedEmail*(): ParsedEmail =
     subject: Opt.none(string),
     sentAt: Opt.none(Date),
     headers: Opt.some(newSeq[EmailHeader]()),
-    requestedHeaders: Opt.none(Table[HeaderPropertyKey, HeaderValue]),
-    requestedHeadersAll: Opt.none(Table[HeaderPropertyKey, seq[HeaderValue]]),
+    requestedHeaders: Opt.none(WireMap[HeaderPropertyKey, HeaderValue]),
+    requestedHeadersAll: Opt.none(WireMap[HeaderPropertyKey, seq[HeaderValue]]),
     bodyStructure: Opt.some(leaf),
-    bodyValues: initTable[PartId, EmailBodyValue](),
+    bodyValues: default(WireMap[PartId, EmailBodyValue]),
     textBody: @[],
     htmlBody: @[],
     attachments: @[],
@@ -765,15 +774,14 @@ proc validSessionJson*(): JsonNode =
 # ---------------------------------------------------------------------------
 
 proc coreCapEq*(a, b: CoreCapabilities): bool =
-  ## Field-by-field equality for CoreCapabilities, using subset check for
-  ## HashSet collationAlgorithms (avoids megatest == resolution issues).
+  ## Field-by-field equality for CoreCapabilities; ``collationAlgorithms``
+  ## compares as a set.
   a.maxSizeUpload == b.maxSizeUpload and a.maxConcurrentUpload == b.maxConcurrentUpload and
     a.maxSizeRequest == b.maxSizeRequest and
     a.maxConcurrentRequests == b.maxConcurrentRequests and
     a.maxCallsInRequest == b.maxCallsInRequest and a.maxObjectsInGet == b.maxObjectsInGet and
     a.maxObjectsInSet == b.maxObjectsInSet and
-    a.collationAlgorithms.len == b.collationAlgorithms.len and
-    a.collationAlgorithms <= b.collationAlgorithms
+    a.collationAlgorithms == b.collationAlgorithms
 
 proc capEq*(a, b: ServerCapability): bool =
   ## Deep value equality for ServerCapability (case object). Uses the
@@ -910,7 +918,7 @@ proc bodyPartEq*(a, b: EmailBodyPart): bool =
     return true
   a.partId == b.partId and a.blobId == b.blobId
 
-proc headerTableEq*(a, b: Table[HeaderPropertyKey, HeaderValue]): bool =
+proc headerTableEq*(a, b: WireMap[HeaderPropertyKey, HeaderValue]): bool =
   ## Value equality for dynamic header tables. Delegates to ``headerValueEq``
   ## for case-object values.
   if a.len != b.len:
@@ -922,7 +930,7 @@ proc headerTableEq*(a, b: Table[HeaderPropertyKey, HeaderValue]): bool =
       return false
   true
 
-proc headerTableAllEq*(a, b: Table[HeaderPropertyKey, seq[HeaderValue]]): bool =
+proc headerTableAllEq*(a, b: WireMap[HeaderPropertyKey, seq[HeaderValue]]): bool =
   ## Value equality for ``:all`` dynamic header tables. Element-wise
   ## ``headerValueEq`` on each seq.
   if a.len != b.len:
@@ -977,8 +985,8 @@ proc bodyFieldsEq[T](a, b: T): bool =
     a.preview == b.preview
 
 proc optMailboxIdSetEq(a, b: Opt[MailboxIdSet]): bool =
-  ## Sealed ``MailboxIdSet`` excludes ``==`` (from ``defineSealedHashSetOps``);
-  ## project to ``HashSet[Id]`` for comparison when both sides are some.
+  ## Sealed ``MailboxIdSet`` excludes ``==`` (from ``defineSealedWireSetOps``);
+  ## project to ``WireSet[Id]`` for comparison when both sides are some.
   if a.isSome and b.isSome:
     return a.unsafeGet.toHashSet == b.unsafeGet.toHashSet
   return a.isSome == b.isSome
@@ -989,15 +997,17 @@ proc optKeywordSetEq(a, b: Opt[KeywordSet]): bool =
     return a.unsafeGet.toHashSet == b.unsafeGet.toHashSet
   return a.isSome == b.isSome
 
-proc optHeaderTableEq(a, b: Opt[Table[HeaderPropertyKey, HeaderValue]]): bool =
-  ## ``requestedHeaders`` is now ``Opt[Table[...]]``; both none → equal,
+proc optHeaderTableEq(a, b: Opt[WireMap[HeaderPropertyKey, HeaderValue]]): bool =
+  ## ``requestedHeaders`` is ``Opt[WireMap[...]]``; both none → equal,
   ## both some → defer to ``headerTableEq`` (case-object ``HeaderValue``),
   ## mixed → not equal. Mirrors ``optBodyPartEq``.
   if a.isSome and b.isSome:
     return headerTableEq(a.unsafeGet, b.unsafeGet)
   return a.isSome == b.isSome
 
-proc optHeaderTableAllEq(a, b: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]): bool =
+proc optHeaderTableAllEq(
+    a, b: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
+): bool =
   ## Same shape as ``optHeaderTableEq`` for the ``:all`` dynamic header table.
   if a.isSome and b.isSome:
     return headerTableAllEq(a.unsafeGet, b.unsafeGet)
@@ -1094,7 +1104,7 @@ proc makeTypedResponse*(
   ## Takes the method name as a string so fixtures can target forward-compat
   ## or unknown methods alongside those in the MethodName enum.
   let inv = parseInvocation(methodName, args, mcid).get()
-  initResponse(@[inv], Opt.none(Table[CreationId, Id]), state)
+  initResponse(@[inv], Opt.none(WireMap[CreationId, Id]), state)
 
 proc makeErrorResponse*(
     errorType: string,
@@ -1103,7 +1113,7 @@ proc makeErrorResponse*(
 ): Response =
   ## Builds a Response with a single error invocation.
   let inv = makeErrorInvocation(mcid, errorType)
-  initResponse(@[inv], Opt.none(Table[CreationId, Id]), state)
+  initResponse(@[inv], Opt.none(WireMap[CreationId, Id]), state)
 
 # ---------------------------------------------------------------------------
 # Mail Part D JSON fixtures (derived from type factories via toJson)
@@ -2005,9 +2015,9 @@ proc makeEmailSetResponse*(
     accountId: accountId,
     oldState: oldState,
     newState: newState,
-    createResults: createResults,
-    updateResults: updateResults,
-    destroyResults: destroyResults,
+    createResults: toWireMap(createResults),
+    updateResults: toWireMap(updateResults),
+    destroyResults: toWireMap(destroyResults),
   )
 
 proc makeEmailCopyResponse*(
@@ -2026,7 +2036,7 @@ proc makeEmailCopyResponse*(
     accountId: accountId,
     oldState: oldState,
     newState: newState,
-    createResults: createResults,
+    createResults: toWireMap(createResults),
   )
 
 proc makeEmailImportResponse*(
@@ -2040,7 +2050,7 @@ proc makeEmailImportResponse*(
     accountId: accountId,
     oldState: oldState,
     newState: newState,
-    createResults: createResults,
+    createResults: toWireMap(createResults),
   )
 
 # ---------------------------------------------------------------------------

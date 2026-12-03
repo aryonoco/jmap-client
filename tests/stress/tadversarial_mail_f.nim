@@ -836,7 +836,7 @@ testCase getBothAdversarialGroup:
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         initInvocation(mnEmailSet, setOkArgs(), otherId),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -864,7 +864,7 @@ testCase getBothAdversarialGroup:
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         parseInvocation("error", errorArgs, sharedId).get(),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -887,7 +887,7 @@ testCase getBothAdversarialGroup:
         parseInvocation("error", errorArgs, sharedId).get(),
         initInvocation(mnEmailSet, setOkArgs(), sharedId),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)
@@ -1231,7 +1231,7 @@ testCase scaleInvariantsGroup:
         initInvocation(mnEmailCopy, copyOkArgs(), sharedId),
         initInvocation(mnEmailSet, setOkArgs(), sharedId),
       ],
-      Opt.none(Table[CreationId, Id]),
+      Opt.none(WireMap[CreationId, Id]),
       parseJmapState("ss1").get(),
     )
     let res = getBoth(makeDispatchedResponse(resp), handles)

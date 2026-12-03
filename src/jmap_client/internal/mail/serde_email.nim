@@ -71,7 +71,7 @@ type BodyFields {.ruleOff: "objects".} = object
   ## ``Opt[EmailBodyPart]`` because property-filtered ``Email/get``
   ## responses may omit it.
   bodyStructure: Opt[EmailBodyPart]
-  bodyValues: Table[PartId, EmailBodyValue]
+  bodyValues: WireMap[PartId, EmailBodyValue]
   textBody: seq[EmailBodyPart]
   htmlBody: seq[EmailBodyPart]
   attachments: seq[EmailBodyPart]
@@ -247,18 +247,18 @@ func parseRawHeaders(
 
 func parseBodyValues(
     node: JsonNode, path: JsonPath
-): Result[Table[PartId, EmailBodyValue], SerdeViolation] =
-  ## Parses bodyValues as Table[PartId, EmailBodyValue]. Absent/non-object
-  ## yields empty table. Keys parsed via parsePartIdFromServer for typed
-  ## PartId keys (D19).
-  var bv = initTable[PartId, EmailBodyValue]()
+): Result[WireMap[PartId, EmailBodyValue], SerdeViolation] =
+  ## Parses bodyValues as WireMap[PartId, EmailBodyValue], in wire order.
+  ## Absent/non-object yields the empty map. Keys parsed via
+  ## parsePartIdFromServer for typed PartId keys (D19).
+  var bv: seq[(PartId, EmailBodyValue)] = @[]
   let bvNode = node{"bodyValues"}
   if not bvNode.isNil and bvNode.kind == JObject:
     for key, val in bvNode.pairs:
       let pid = ?wrapInner(parsePartIdFromServer(key), path / "bodyValues" / key)
       let ebv = ?EmailBodyValue.fromJson(val, path / "bodyValues" / key)
-      bv[pid] = ebv
-  return ok(bv)
+      bv.add((pid, ebv))
+  return ok(toWireMap(bv))
 
 func parseBodyPartArray(
     node: JsonNode, key: string, path: JsonPath
@@ -332,15 +332,16 @@ func parseHeaderValueArray(
     values.add(?parseHeaderValue(form, elem, path / i))
   return ok(values)
 
-func promoteRequestedHeaders[K, V](tbl: Table[K, V]): Opt[Table[K, V]] =
-  ## Promotes a dynamic-header accumulator to ``Opt``: an empty table means
-  ## no ``header:`` property was requested (``Opt.none``); a populated table
-  ## carries the parsed values (``Opt.some``). Lets ``Opt.none`` distinguish
-  ## "not requested" from "requested but server matched nothing" (§4.1.3).
-  if tbl.len == 0:
-    Opt.none(Table[K, V])
+func promoteRequestedHeaders[K, V](entries: seq[(K, V)]): Opt[WireMap[K, V]] =
+  ## Promotes a dynamic-header accumulator to ``Opt``: no entries means
+  ## no ``header:`` property was requested (``Opt.none``); entries become
+  ## a map of the parsed values in wire order (``Opt.some``). Lets
+  ## ``Opt.none`` distinguish "not requested" from "requested but server
+  ## matched nothing" (§4.1.3).
+  if entries.len == 0:
+    Opt.none(WireMap[K, V])
   else:
-    Opt.some(tbl)
+    Opt.some(toWireMap(entries))
 
 # =============================================================================
 # emailFromJson
@@ -378,15 +379,15 @@ func emailFromJson*(
   let bf = ?parseBodyFields(node, path)
 
   # == Phase 2: Dynamic header discovery ==
-  var reqHeaders = initTable[HeaderPropertyKey, HeaderValue]()
-  var reqHeadersAll = initTable[HeaderPropertyKey, seq[HeaderValue]]()
+  var reqHeaders: seq[(HeaderPropertyKey, HeaderValue)] = @[]
+  var reqHeadersAll: seq[(HeaderPropertyKey, seq[HeaderValue])] = @[]
   for key, val in node.pairs:
     if key.startsWith("header:"):
       let hpk = ?wrapInner(parseHeaderPropertyName(key), path / key)
       if hpk.isAll:
-        reqHeadersAll[hpk] = ?parseHeaderValueArray(val, hpk.form, path / key)
+        reqHeadersAll.add((hpk, ?parseHeaderValueArray(val, hpk.form, path / key)))
       else:
-        reqHeaders[hpk] = ?parseHeaderValue(hpk.form, val, path / key)
+        reqHeaders.add((hpk, ?parseHeaderValue(hpk.form, val, path / key)))
   let requestedHeaders = promoteRequestedHeaders(reqHeaders)
   let requestedHeadersAll = promoteRequestedHeaders(reqHeadersAll)
 
@@ -479,30 +480,30 @@ func fromJson*(
   # Promote each accumulator to ``Opt.some(tbl)`` when non-empty, else
   # ``Opt.none``: the partial parser distinguishes "no dynamic headers
   # requested" from "requested but the server omitted them".
-  var reqHeaders = initTable[HeaderPropertyKey, HeaderValue]()
-  var reqHeadersAll = initTable[HeaderPropertyKey, seq[HeaderValue]]()
+  var reqHeaders: seq[(HeaderPropertyKey, HeaderValue)] = @[]
+  var reqHeadersAll: seq[(HeaderPropertyKey, seq[HeaderValue])] = @[]
   for key, val in node.pairs:
     if key.startsWith("header:"):
       let hpk = ?wrapInner(parseHeaderPropertyName(key), path / key)
       if hpk.isAll:
-        reqHeadersAll[hpk] = ?parseHeaderValueArray(val, hpk.form, path / key)
+        reqHeadersAll.add((hpk, ?parseHeaderValueArray(val, hpk.form, path / key)))
       else:
-        reqHeaders[hpk] = ?parseHeaderValue(hpk.form, val, path / key)
+        reqHeaders.add((hpk, ?parseHeaderValue(hpk.form, val, path / key)))
   let requestedHeaders =
     if reqHeaders.len == 0:
-      Opt.none(Table[HeaderPropertyKey, HeaderValue])
+      Opt.none(WireMap[HeaderPropertyKey, HeaderValue])
     else:
-      Opt.some(reqHeaders)
+      Opt.some(toWireMap(reqHeaders))
   let requestedHeadersAll =
     if reqHeadersAll.len == 0:
-      Opt.none(Table[HeaderPropertyKey, seq[HeaderValue]])
+      Opt.none(WireMap[HeaderPropertyKey, seq[HeaderValue]])
     else:
-      Opt.some(reqHeadersAll)
+      Opt.some(toWireMap(reqHeadersAll))
 
   # Body (bodyStructure wire-nullable; others wire-non-nullable)
   let bodyStructure = ?parsePartialFieldEcho[EmailBodyPart](node, "bodyStructure", path)
   let bodyValues =
-    ?parsePartialOptField[Table[PartId, EmailBodyValue]](node, "bodyValues", path)
+    ?parsePartialOptField[WireMap[PartId, EmailBodyValue]](node, "bodyValues", path)
   let textBody = ?parsePartialOptField[seq[EmailBodyPart]](node, "textBody", path)
   let htmlBody = ?parsePartialOptField[seq[EmailBodyPart]](node, "htmlBody", path)
   let attachments = ?parsePartialOptField[seq[EmailBodyPart]](node, "attachments", path)
@@ -647,15 +648,15 @@ func parsedEmailFromJson*(
   let bf = ?parseBodyFields(node, path)
 
   # == Phase 2: Dynamic header discovery ==
-  var reqHeaders = initTable[HeaderPropertyKey, HeaderValue]()
-  var reqHeadersAll = initTable[HeaderPropertyKey, seq[HeaderValue]]()
+  var reqHeaders: seq[(HeaderPropertyKey, HeaderValue)] = @[]
+  var reqHeadersAll: seq[(HeaderPropertyKey, seq[HeaderValue])] = @[]
   for key, val in node.pairs:
     if key.startsWith("header:"):
       let hpk = ?wrapInner(parseHeaderPropertyName(key), path / key)
       if hpk.isAll:
-        reqHeadersAll[hpk] = ?parseHeaderValueArray(val, hpk.form, path / key)
+        reqHeadersAll.add((hpk, ?parseHeaderValueArray(val, hpk.form, path / key)))
       else:
-        reqHeaders[hpk] = ?parseHeaderValue(hpk.form, val, path / key)
+        reqHeaders.add((hpk, ?parseHeaderValue(hpk.form, val, path / key)))
   let requestedHeaders = promoteRequestedHeaders(reqHeaders)
   let requestedHeadersAll = promoteRequestedHeaders(reqHeadersAll)
 
@@ -725,8 +726,8 @@ func emitRawHeaders(node: JsonNode, headers: Opt[seq[EmailHeader]]) =
 
 func emitDynamicHeaders(
     node: JsonNode,
-    requestedHeaders: Opt[Table[HeaderPropertyKey, HeaderValue]],
-    requestedHeadersAll: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]],
+    requestedHeaders: Opt[WireMap[HeaderPropertyKey, HeaderValue]],
+    requestedHeadersAll: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]],
 ) =
   ## Emit the §4.1.3 dynamic header properties as N top-level keys, shared by
   ## ``Email.toJson`` and ``ParsedEmail.toJson``. Non-default properties (§4.2):
@@ -1053,28 +1054,30 @@ func parseOptJmapStateField(
 
 func mergeCreatedResults(
     node: JsonNode, path: JsonPath
-): Result[Table[CreationId, Result[EmailCreatedItem, SetError]], SerdeViolation] =
-  ## Merges wire ``created`` and ``notCreated`` maps into a single Table
-  ## keyed by CreationId for EmailImportResponse (RFC 8621 §4.8).
-  var tbl = initTable[CreationId, Result[EmailCreatedItem, SetError]]()
+): Result[WireMap[CreationId, Result[EmailCreatedItem, SetError]], SerdeViolation] =
+  ## Merges wire ``created`` and ``notCreated`` maps into a single map
+  ## keyed by CreationId for EmailImportResponse (RFC 8621 §4.8). A key
+  ## on both rails ends as the error, the later rail.
+  var tbl: seq[(CreationId, Result[EmailCreatedItem, SetError])] = @[]
   let createdNode = node{"created"}
   if not createdNode.isNil and createdNode.kind == JObject:
     for k, v in createdNode.pairs:
       let cid = ?wrapInner(parseCreationId(k), path / "created" / k)
       let item = ?EmailCreatedItem.fromJson(v, path / "created" / k)
-      tbl[cid] = Result[EmailCreatedItem, SetError].ok(item)
+      tbl.add((cid, Result[EmailCreatedItem, SetError].ok(item)))
   let notCreatedNode = node{"notCreated"}
   if not notCreatedNode.isNil and notCreatedNode.kind == JObject:
     for k, v in notCreatedNode.pairs:
       let cid = ?wrapInner(parseCreationId(k), path / "notCreated" / k)
       let se = ?SetError.fromJson(v, path / "notCreated" / k)
-      tbl[cid] = Result[EmailCreatedItem, SetError].err(se)
-  return ok(tbl)
+      tbl.add((cid, Result[EmailCreatedItem, SetError].err(se)))
+  return ok(toWireMap(tbl))
 
 func emitCreateResults(
-    createResults: Table[CreationId, Result[EmailCreatedItem, SetError]], node: JsonNode
+    createResults: WireMap[CreationId, Result[EmailCreatedItem, SetError]],
+    node: JsonNode,
 ) =
-  ## Splits a merged createResults Table back into the wire
+  ## Splits a merged createResults map back into the wire
   ## ``created`` and ``notCreated`` maps; omits either key when empty.
   var created = newJObject()
   var notCreated = newJObject()

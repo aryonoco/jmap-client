@@ -13,12 +13,12 @@
 {.push raises: [], hint[XCannotRaiseY]: off.}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedVacationSetAllArms:
   forEachCapturedServer("vacation-set-all-arms", j):

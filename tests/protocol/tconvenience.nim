@@ -11,7 +11,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/builder
@@ -161,7 +160,7 @@ testCase getBothQueryGetSuccess:
       ),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -185,7 +184,7 @@ testCase getBothChangesGetSuccess:
       ),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -209,7 +208,7 @@ testCase getBothMailboxChangesGetSuccess:
         mnMailboxGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")
       ),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -232,7 +231,7 @@ testCase getBothMethodErrorRidesDataNotRail:
       parseInvocation("error", %*{"type": "serverFail"}, makeMcid("c0")).get(),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)

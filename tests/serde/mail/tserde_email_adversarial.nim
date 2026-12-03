@@ -10,7 +10,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 import std/strutils
 
 import jmap_client/internal/mail/email

@@ -7,7 +7,6 @@
 ## minValue invariants (maxMailboxesPerEmail ≥ 1, maxSizeMailboxName ≥ 100).
 
 import std/json
-import std/sets
 import std/tables
 
 import jmap_client/internal/serialisation/serde

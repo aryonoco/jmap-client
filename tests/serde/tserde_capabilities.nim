@@ -5,7 +5,6 @@
 ## round-trip, structural, golden, and edge-case tests.
 
 import std/json
-import std/sets
 import std/tables
 
 import jmap_client/internal/serialisation/serde

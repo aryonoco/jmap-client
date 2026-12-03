@@ -108,7 +108,7 @@ testCase getExtractsCorrectInvocation:
   let inv1 =
     initInvocation(mnMailboxGet, makeGetResponseJson("acct1", "s1"), makeMcid("c1"))
   let resp =
-    initResponse(@[inv0, inv1], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    initResponse(@[inv0, inv1], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let dr = makeDispatchedResponse(resp)
   let handle = makeResponseHandle[GetResponse[MockFoo]](makeMcid("c1"))
   let result = dr.get(handle)
@@ -157,7 +157,7 @@ testCase getMalformedErrorResponse:
   ## so it is a protocol fault: ``jeProtocol`` / ``pfMalformedError``.
   let malformedInv = parseInvocation("error", newJArray(), makeMcid("c0")).get()
   let resp =
-    initResponse(@[malformedInv], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    initResponse(@[malformedInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let dr = makeDispatchedResponse(resp)
   let handle = makeResponseHandle[GetResponse[MockFoo]](makeMcid("c0"))
   let result = dr.get(handle)

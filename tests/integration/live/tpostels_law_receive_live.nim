@@ -17,7 +17,6 @@
 ## lenient-receive parsers across whatever shape Stalwart returns.
 
 import std/json
-import std/tables
 
 import results
 import jmap_client

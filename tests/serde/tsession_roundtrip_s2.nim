@@ -21,6 +21,7 @@ import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/session
 
 import ../mtestblock
+import ../mwire_shims
 
 testCase sessionRoundTripS2:
   let input = %*{

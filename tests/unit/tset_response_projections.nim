@@ -29,6 +29,7 @@ import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 
 import ../mtestblock
+import ../mwire_shims
 
 proc cid(s: string): CreationId =
   ## Build a CreationId from a literal (test helper).
@@ -69,9 +70,9 @@ proc fixture(): SetResponse[int, int] =
     accountId: parseAccountId("acct1").get(),
     oldState: Opt.none(JmapState),
     newState: Opt.none(JmapState),
-    createResults: createResults,
-    updateResults: updateResults,
-    destroyResults: destroyResults,
+    createResults: toWireMap(createResults),
+    updateResults: toWireMap(updateResults),
+    destroyResults: toWireMap(destroyResults),
   )
 
 # --- created vs createFailures partition createResults ---
