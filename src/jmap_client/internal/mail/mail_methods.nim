@@ -147,6 +147,9 @@ type
     parsed*: WireMap[BlobId, ParsedEmail]
     notParseable*: seq[BlobId]
     notFound*: seq[BlobId]
+    failures*: seq[ItemFailure]
+      ## The ``parsed`` entries that did not decode, by blob id; a failed
+      ## entry appears nowhere in ``parsed``.
 
   SearchSnippetGetResponse* = object
     ## Response to SearchSnippet/get (RFC 8621 §5.1). Returns search
@@ -154,6 +157,9 @@ type
     accountId*: AccountId
     list*: seq[SearchSnippet]
     notFound*: seq[Id]
+    failures*: seq[ItemFailure]
+      ## The ``list`` entries that did not decode, by position; a failed
+      ## entry appears nowhere in ``list``.
 
 {.pop.}
 
@@ -180,6 +186,7 @@ func emailParseResponseFromJson(
       parsed: parsed,
       notParseable: notParseable,
       notFound: notFound,
+      failures: @[],
     )
   )
 
@@ -216,7 +223,11 @@ func searchSnippetGetResponseFromJson(
         snippets.add(?searchSnippetFromJson(elem, path / "list" / i))
       snippets
   let notFound = ?collapseNullToEmptySeq(node, "notFound", parseIdFromServer, path)
-  ok(SearchSnippetGetResponse(accountId: accountId, list: list, notFound: notFound))
+  ok(
+    SearchSnippetGetResponse(
+      accountId: accountId, list: list, notFound: notFound, failures: @[]
+    )
+  )
 
 func fromJson(
     T: typedesc[SearchSnippetGetResponse],

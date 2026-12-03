@@ -129,3 +129,33 @@ testCase memberNamesAndTheLastOfThem:
   doAssert not lastMemberStarts("""{"type":"multi"}""", 0, "type", "multipart/")
   doAssert not lastMemberStarts("""{"type" "multipart/a"}""", 0, "type", "multipart/")
   doAssert not lastMemberStarts("""["type","multipart/a"]""", 0, "type", "multipart/")
+
+func elementsOf(s: string, start = 0): (seq[Span], int) =
+  ## Every element the one-pass walk yields, and where it stopped.
+  var stop = 0
+  var found: seq[Span] = @[]
+  for element in elements(s, start, stop):
+    found.add element
+  (found, stop)
+
+testCase elementsInOnePass:
+  const list = " [1, \"a,]\" , [2,{\"k\":3}] /* , */,{} // ]\n,] tail"
+  let (found, stop) = elementsOf(list)
+  doAssert found.len == 4, $found.len
+  doAssert list[found[0].a ..< found[0].b] == "1"
+  doAssert list[found[1].a ..< found[1].b] == "\"a,]\""
+  doAssert list[found[2].a ..< found[2].b] == "[2,{\"k\":3}]"
+  doAssert list[found[3].a ..< found[3].b] == "{}"
+  doAssert stop == list.find("] tail") + 1
+  doAssert elementsOf("[]") == (newSeq[Span](), 2)
+  doAssert elementsOf("[ 7 ]")[1] == 5
+
+testCase elementsRefuseTheArraysOwnFaults:
+  # Each is malformed in the array itself, which nothing else reads.
+  for bad in [
+    "[,1]", "[1,,2]", "[,]", "[1 2]", "[1:2]", "[1}", "{\"a\":1}", "[/1]", "[1", "[1,",
+    "[\"a]", "[1 /* ]", "", "1",
+  ]:
+    doAssert elementsOf(bad)[1] == -1, bad
+  # A trailing comma is the grammar's, and so is accepted.
+  doAssert elementsOf("[1,]")[1] == 4

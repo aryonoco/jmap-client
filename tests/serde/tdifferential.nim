@@ -24,6 +24,8 @@ import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/mailbox
+import jmap_client/internal/mail/mailbox_changes_response
+import jmap_client/internal/mail/mail_methods
 import jmap_client/internal/mail/serde_addresses
 import jmap_client/internal/mail/serde_body
 import jmap_client/internal/mail/serde_email
@@ -40,6 +42,7 @@ import jmap_client/internal/mail/submission_envelope
 import jmap_client/internal/mail/submission_status
 import jmap_client/internal/mail/thread as mail_thread
 import jmap_client/internal/mail/vacation
+import jmap_client/internal/protocol/methods
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/serialisation/serde_framework
@@ -246,8 +249,149 @@ proc visitMailGet(name: string, list: JsonNode, where: string) =
   else:
     discard
 
+proc recordText[T](v: T): string =
+  ## A record as text, for comparing two decodes of it.
+  when T is Email:
+    $v.toJsonForFixture()
+  elif compiles(v.toJson()):
+    $v.toJson()
+  else:
+    ""
+
+proc shapeOf[T](r: GetResponse[T]): string =
+  ## What a ``/get`` result holds, records by their text.
+  var text = $r.accountId & "|" & $r.state & "|" & $r.notFound.len
+  for record in r.list:
+    text.add "|" & recordText(record)
+  text
+
+proc shapeOf[T, U](r: SetResponse[T, U]): string =
+  ## What a ``/set`` result holds, outcome by outcome.
+  var text = $r.accountId & "|" & $r.oldState & "|" & $r.newState
+  for cid, outcome in r.createResults:
+    text.add "|" & $cid & "=" & (if outcome.isOk: recordText(outcome.get())
+    else: "err")
+  for id, outcome in r.updateResults:
+    text.add "|" & $id & "=" & $outcome.isOk
+  for id, outcome in r.destroyResults:
+    text.add "|" & $id & "=" & $outcome.isOk
+  text
+
+proc shapeOf[T](r: CopyResponse[T]): string =
+  ## What a ``/copy`` result holds.
+  var text = $r.fromAccountId & "|" & $r.accountId & "|" & $r.newState
+  for cid, outcome in r.createResults:
+    text.add "|" & $cid & "=" & (if outcome.isOk: recordText(outcome.get())
+    else: "err")
+  text
+
+proc shapeOf(r: EmailImportResponse): string =
+  ## What an Email/import result holds.
+  var text = $r.accountId & "|" & $r.newState
+  for cid, outcome in r.createResults:
+    text.add "|" & $cid & "=" & (if outcome.isOk: recordText(outcome.get())
+    else: "err")
+  text
+
+proc shapeOf[T](r: ChangesResponse[T]): string =
+  ## What a ``/changes`` result holds.
+  $r.accountId & "|" & $r.oldState & "|" & $r.newState & "|" & $r.hasMoreChanges & "|" &
+    $r.created.len & "|" & $r.updated.len & "|" & $r.destroyed.len
+
+proc shapeOf(r: MailboxChangesResponse): string =
+  ## A Mailbox/changes result, with its extension.
+  shapeOf(r.base) & "|" & $r.updatedProperties.isSome
+
+proc shapeOf[T](r: QueryResponse[T]): string =
+  ## What a ``/query`` result holds.
+  $r.accountId & "|" & $r.queryState & "|" & $r.position & "|" & $r.ids.len & "|" &
+    $r.total.isSome & "|" & $r.limit.isSome
+
+proc shapeOf[T](r: QueryChangesResponse[T]): string =
+  ## What a ``/queryChanges`` result holds.
+  $r.oldQueryState & "|" & $r.newQueryState & "|" & $r.total.isSome & "|" &
+    $r.removed.len & "|" & $r.added.len
+
+proc agreeResult[R](node: JsonNode, where: string) =
+  ## A whole method result, decoded by the tree decoder and through
+  ## ``decodeMethod``, which decodes each record on its own: both succeed
+  ## with the same records and no item failure, or both fail, or the tree
+  ## refused the call where the reader set records aside.
+  let tree = R.fromJson(node)
+  let typed = R.fromWire(node)
+  when compiles(typed.get().failures):
+    if tree.isErr and typed.isOk and typed.get().failures.len > 0:
+      # By design (spec §5.9): the records the tree refused cost only
+      # themselves. Each was compared on its own above.
+      inc tally.bothFailed
+      return
+  doAssert tree.isOk == typed.isOk,
+    where & ": " & $R & " tree " & $tree.isOk & ", reader " & $typed.isOk
+  if tree.isOk:
+    when compiles(typed.get().failures):
+      doAssert typed.get().failures.len == 0, where & ": " & $R
+    doAssert shapeOf(tree.get()) == shapeOf(typed.get()), where & ": " & $R
+    inc tally.compared
+  else:
+    inc tally.bothFailed
+
+proc agreeMailResult(name: string, args: JsonNode, where: string) =
+  ## The mail method results with a tree decoder of their own.
+  case name
+  of "Mailbox/get":
+    agreeResult[GetResponse[Mailbox]](args, where)
+  of "Mailbox/set":
+    agreeResult[SetResponse[MailboxCreatedItem, PartialMailbox]](args, where)
+  of "Mailbox/changes":
+    agreeResult[MailboxChangesResponse](args, where)
+  of "Thread/get":
+    agreeResult[GetResponse[mail_thread.Thread]](args, where)
+  of "Identity/get":
+    agreeResult[GetResponse[Identity]](args, where)
+  of "Identity/set":
+    agreeResult[SetResponse[IdentityCreatedItem, PartialIdentity]](args, where)
+  of "Email/get":
+    agreeResult[GetResponse[Email]](args, where)
+  of "Email/set":
+    agreeResult[SetResponse[EmailCreatedItem, PartialEmail]](args, where)
+  of "Email/copy":
+    agreeResult[CopyResponse[EmailCreatedItem]](args, where)
+  of "Email/import":
+    agreeResult[EmailImportResponse](args, where)
+  of "Email/changes":
+    agreeResult[ChangesResponse[Email]](args, where)
+  of "Email/query":
+    agreeResult[QueryResponse[Email]](args, where)
+  of "Email/queryChanges":
+    agreeResult[QueryChangesResponse[Email]](args, where)
+  of "EmailSubmission/get":
+    agreeResult[GetResponse[AnyEmailSubmission]](args, where)
+  else:
+    discard
+
+proc agreeReaderOnly(name: string, args: JsonNode, where: string) =
+  ## Email/parse and SearchSnippet/get, whose tree decoders are private to
+  ## their module: the reader decodes every record, as many as were sent.
+  case name
+  of "Email/parse":
+    let typed = EmailParseResponse.fromWire(args)
+    doAssert typed.isOk and typed.get().failures.len == 0, where
+    let parsed = args{"parsed"}
+    doAssert typed.get().parsed.len == (if parsed.isNil: 0 else: parsed.len), where
+    inc tally.compared
+  of "SearchSnippet/get":
+    let typed = SearchSnippetGetResponse.fromWire(args)
+    doAssert typed.isOk and typed.get().failures.len == 0, where
+    doAssert typed.get().list.len == args{"list"}.len, where
+    inc tally.compared
+  else:
+    discard
+
 proc visitInvocation(name: string, args: JsonNode, where: string) =
-  ## The mail records a method response holds, by the method's name.
+  ## The mail records a method response holds, by the method's name, and
+  ## the whole result.
+  agreeMailResult(name, args, where)
+  agreeReaderOnly(name, args, where)
   let list = args{"list"}
   if list != nil and list.kind == JArray:
     visitMailGet(name, list, where & "/list")
@@ -618,6 +762,62 @@ block byDesign:
   doAssert AnyEmailSubmission.fromJson(fullSub).isErr
   let typedFull = AnyEmailSubmission.fromWire(fullSub).get().asFinal().get()
   doAssert typedFull.envelope.isNone and typedFull.deliveryStatus.isNone
+
+block byDesignPerRecord:
+  # Spec §5.9: a record that does not decode costs that record, not the
+  # call. The tree decoder refused the whole result.
+  let get = %*{
+    "accountId": "a",
+    "state": "s",
+    "list": [
+      {"id": "m1", "name": 5},
+      {
+        "id": "m2",
+        "name": "Box",
+        "sortOrder": 0,
+        "totalEmails": 0,
+        "unreadEmails": 0,
+        "totalThreads": 0,
+        "unreadThreads": 0,
+        "myRights": {
+          "mayReadItems": true,
+          "mayAddItems": true,
+          "mayRemoveItems": true,
+          "maySetSeen": true,
+          "maySetKeywords": true,
+          "mayCreateChild": true,
+          "mayRename": true,
+          "mayDelete": true,
+          "maySubmit": true,
+        },
+        "isSubscribed": true,
+      },
+    ],
+    "notFound": [],
+  }
+  doAssert GetResponse[Mailbox].fromJson(get).isErr
+  let typedGet = GetResponse[Mailbox].fromWire(get).get()
+  doAssert typedGet.list.len == 1 and typedGet.failures.len == 1
+  doAssert typedGet.failures[0].positionKind == ipIndex
+  doAssert $typedGet.failures[0].id.get() == "m1"
+  let set = %*{"accountId": "a", "newState": "s", "created": {"c1": {"id": 5}}}
+  doAssert SetResponse[MailboxCreatedItem, PartialMailbox].fromJson(set).isErr
+  let typedSet = SetResponse[MailboxCreatedItem, PartialMailbox].fromWire(set).get()
+  doAssert typedSet.createResults.len == 0 and typedSet.failures.len == 1
+  doAssert typedSet.failures[0].positionKind == ipKey
+  # A Mailbox/changes ``updatedProperties`` of the wrong kind reads as none.
+  let changes = %*{
+    "accountId": "a",
+    "oldState": "s1",
+    "newState": "s2",
+    "hasMoreChanges": false,
+    "created": [],
+    "updated": [],
+    "destroyed": [],
+    "updatedProperties": "name",
+  }
+  doAssert MailboxChangesResponse.fromJson(changes).isErr
+  doAssert MailboxChangesResponse.fromWire(changes).get().updatedProperties.isNone
 
 doAssert tally.compared > 13_500,
   $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

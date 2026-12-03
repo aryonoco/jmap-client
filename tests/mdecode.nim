@@ -8,6 +8,7 @@
 {.push raises: [].}
 
 import std/json
+import std/strutils
 
 import results
 
@@ -27,6 +28,17 @@ func prefixed(path: JsonPath, v: SerdeViolation): SerdeViolation =
   result = v
   result.path = JsonPath(rawValue: path.rawValue & v.path.rawValue)
 
+const byteOrderMark = "\xEF\xBB\xBF"
+
+proc wholeText[T](
+    target: typedesc[T], text: string, limits: Limits
+): Result[T, DecodeError] =
+  ## The text through ``decodeMethod``, the door dispatch takes, over a span
+  ## of all of it but a leading byte-order mark.
+  discard $target
+  let first = if text.startsWith(byteOrderMark): byteOrderMark.len else: 0
+  decodeMethod(T, text, Span(a: first, b: text.len), limits)
+
 proc fromWire*[T](
     target: typedesc[T], node: JsonNode, path = emptyJsonPath()
 ): Result[T, SerdeViolation] =
@@ -39,9 +51,9 @@ proc fromWire*[T](
       ""
     else:
       $node
-  let decoded = decodeBody[target](text, defaultLimits())
+  let decoded = wholeText(target, text, defaultLimits())
   if decoded.isOk:
-    let value = decoded.get().value
+    let value = decoded.get()
     ok(value)
   else:
     err(prefixed(path, decoded.error().violation))
@@ -50,12 +62,7 @@ proc fromWireText*[T](
     target: typedesc[T], text: string, limits = defaultLimits()
 ): Result[T, DecodeError] =
   ## Decodes wire text as it stands, octet for octet.
-  let decoded = decodeBody[target](text, limits)
-  if decoded.isOk:
-    let value = decoded.get().value
-    ok(value)
-  else:
-    err(decoded.error())
+  wholeText(target, text, limits)
 
 type UriKeyed[T] = object
   ## A capability as it travels: the one member of an object, named by its

@@ -28,6 +28,11 @@ import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/protocol/entity
+import jmap_client/internal/serialisation/read_core
+import jmap_client/internal/serialisation/read_primitives
+
+# The record reader finds ``Id``'s reader where it is instantiated.
+export read_core, read_primitives
 
 # =============================================================================
 # Entity type
@@ -102,6 +107,15 @@ func fromJson*(
   let id = ?wrapInner(parseIdFromServer(idNode.getStr("")), path / "id")
   let nameNode = ?fieldJString(node, "name", path)
   ok(TestWidget(id: id, name: nameNode.getStr("")))
+
+proc readValue*(
+    r: var JmapReader, v: var TestWidget
+) {.raises: [IOError, JmapReadError].} =
+  r.readRecord(v)
+
+template expectedKind*(T: type TestWidget): JsonKind =
+  discard $T
+  jkObject
 
 {.pop.} # params
 {.pop.} # objects

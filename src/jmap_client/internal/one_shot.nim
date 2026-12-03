@@ -50,6 +50,7 @@ import ./protocol/methods
 import ./protocol/dispatch
 import ./protocol/builder
 import ./protocol/jmap_error
+import ./serialisation/serde
 
 # =============================================================================
 # connect — one-call client bootstrap (RFC 8620 §2)
@@ -472,17 +473,27 @@ func buildSendSpec(
     create = Opt.some(subCreate), onSuccessUpdateEmail = Opt.some(onSucc)
   ).lift
 
-func readCreatedId[T](
-    created: WireMap[CreationId, Result[T, SetError]],
+func readCreatedId[T, U](
+    response: SetResponse[T, U],
     cid: CreationId,
     methodName: MethodName,
     callId: MethodCallId,
 ): Result[Id, JmapError] =
   ## Reads the server-assigned id for ``cid`` from a /set ``created`` map. A
   ## create the server refused with a typed SetError (RFC 8620 §5.3) collapses
-  ## onto the jeSet rail (the typed reason survives); a create absent from both
-  ## the created and notCreated rails is a malformed response.
-  let entry = created.get(cid).valueOr:
+  ## onto the jeSet rail (the typed reason survives); a create whose echo did
+  ## not decode is a malformed response carrying why; a create absent from
+  ## every rail is a malformed response.
+  for failure in response.failures:
+    case failure.positionKind
+    of ipKey:
+      if failure.key == $cid:
+        # The server reported the create; only its echo is unreadable, so the
+        # violation is the answer, not a missing call.
+        return err(jmapProtocol(protocolDecode(callId, failure.violation)))
+    of ipIndex:
+      discard
+  let entry = response.createResults.get(cid).valueOr:
     # The create key the request named is absent from the response (RFC 8620
     # §5.3 obliges the server to report every requested create on one rail).
     return err(jmapProtocol(protocolMissingCall(callId)))
@@ -525,9 +536,7 @@ proc sendPlainText*(
   # not consume; only the primary EmailSubmission/set outcome gates success.
   let subSet = ?(?dr.get(subHandles.primary)).fulfil(mnEmailSubmissionSet)
 
-  let emailId =
-    ?readCreatedId(emailOut.createResults, draftCid, mnEmailSet, callId(emailHandle))
-  let submissionId = ?readCreatedId(
-    subSet.createResults, subCid, mnEmailSubmissionSet, callId(subHandles.primary)
-  )
+  let emailId = ?readCreatedId(emailOut, draftCid, mnEmailSet, callId(emailHandle))
+  let submissionId =
+    ?readCreatedId(subSet, subCid, mnEmailSubmissionSet, callId(subHandles.primary))
   ok(SentEmail(emailId: emailId, submissionId: submissionId))

@@ -220,6 +220,10 @@ type GetResponse*[T] = object
     ## found object or a missing id, never both); ``GetResponse[T].fromJson``
     ## drops any server-emitted overlap from this rail and keeps the
     ## ``list`` entry.
+  failures*: seq[ItemFailure]
+    ## The ``list`` entries that did not decode, each with its position, its
+    ## id when one could be recovered, and why. One bad record costs that
+    ## record, not the whole call; a failed entry appears nowhere else.
 
 type ChangesResponse*[T] = object
   ## Response arguments for Foo/changes (RFC 8620 section 5.2).
@@ -278,6 +282,9 @@ type SetResponse*[T, U] = object
     ## Merged destroy outcomes. Wire ``destroyed`` entries become
     ## ``Result.ok()``; wire ``notDestroyed`` entries become
     ## ``Result.err(setError)``.
+  failures*: seq[ItemFailure]
+    ## The ``created`` and ``updated`` echoes that did not decode, by key. A
+    ## failed echo appears in neither result map.
 
 iterator created*[T, U](r: SetResponse[T, U]): tuple[id: CreationId, value: T] =
   ## Successful creates (CreationId -> created entity). The typed
@@ -356,6 +363,9 @@ type CopyResponse*[T] = object
   createResults*: WireMap[CreationId, Result[T, SetError]]
     ## Merged copy outcomes. Same merging semantics as SetResponse
     ## create branch (Decision 3.9B).
+  failures*: seq[ItemFailure]
+    ## The ``created`` echoes that did not decode, by key; a failed echo
+    ## appears nowhere in ``createResults``.
 
 type QueryResponse*[T] = object
   ## Response arguments for Foo/query (RFC 8620 section 5.5).
@@ -708,7 +718,9 @@ func fromJson*[T](
   let rawNotFound = ?parseOptIdArray(node{"notFound"}, path / "notFound")
   let notFound = reconcileNotFound(listNode, rawNotFound)
   return ok(
-    GetResponse[T](accountId: accountId, state: state, list: list, notFound: notFound)
+    GetResponse[T](
+      accountId: accountId, state: state, list: list, notFound: notFound, failures: @[]
+    )
   )
 
 func fromJson*[T](
@@ -770,6 +782,7 @@ func fromJson*[T, U](
       createResults: createResults,
       updateResults: updateResults,
       destroyResults: destroyResults,
+      failures: @[],
     )
   )
 
@@ -799,6 +812,7 @@ func fromJson*[T](
       newState: newState,
       oldState: oldState,
       createResults: createResults,
+      failures: @[],
     )
   )
 

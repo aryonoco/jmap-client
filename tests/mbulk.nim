@@ -195,13 +195,20 @@ func emailJson(g: var Rng, i: int): string =
   result.add ",\"hasAttachment\":" & $attached
   result.add ",\"preview\":" & q(preview) & "}"
 
-func realisticEmailsJson*(count: int, seed = 1): string =
-  ## A JSON array of ``count`` emails, about three kilobytes each.
+func realisticEmailsJson*(count: int, seed = 1, brokenEvery = 0): string =
+  ## A JSON array of ``count`` emails, about three kilobytes each. With
+  ## ``brokenEvery`` above zero, every email at that interval repeats
+  ## ``size`` as a negative number just before its last member, so it fails only
+  ## after nearly all of it has been read.
   var g = initRng(seed)
   result = newStringOfCap(count * 3_300 + 2)
   result.add '['
   for i in 0 ..< count:
     if i > 0:
       result.add ','
-    result.add g.emailJson(i)
+    let email = g.emailJson(i)
+    if brokenEvery > 0 and (i + 1) mod brokenEvery == 0:
+      result.add email.replace(",\"preview\":", ",\"size\":-1,\"preview\":")
+    else:
+      result.add email
   result.add ']'

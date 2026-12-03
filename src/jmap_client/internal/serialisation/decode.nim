@@ -51,11 +51,15 @@ func memoryError(limits: Limits): DecodeError =
   )
 
 func decodeRange[T](
-    body: openArray[char], first, last: int, limits: Limits, budget: int
+    body: openArray[char],
+    first, last: int,
+    limits: Limits,
+    budget: int,
+    slice: SliceOrigin,
 ): Result[Decoded[T], DecodeError] =
   ## ``body[first .. last]``, with offsets reported in the whole of ``body``.
   ## The caller has checked the range.
-  let ctx = ReadContext(limits: limits, budget: budget, baseOffset: first)
+  let ctx = ReadContext(limits: limits, budget: budget, baseOffset: first, slice: slice)
   try:
     # Bound before `ok`: Nim 2.2.14 leaks a raising call's in-place result.
     let decoded = JmapJson.decode(body.toOpenArray(first, last), Decoded[T], ctx)
@@ -81,18 +85,37 @@ func decodeBody*[T](
   ## One value of ``T`` filling the whole body; a byte-order mark before it
   ## is dropped, and only white space and comments may follow it.
   let first = if startsWithBom(body): byteOrderMark.len else: 0
-  decodeRange[T](body, first, body.len - 1, limits, limits.maxMemoryBytes)
+  decodeRange[T](body, first, body.len - 1, limits, limits.maxMemoryBytes, soCaller)
+
+func decodeSpan[T](
+    body: openArray[char], span: Span, limits: Limits, budget: int, slice: SliceOrigin
+): Result[Decoded[T], DecodeError] =
+  ## The range and the budget checked, then the read.
+  if span.a < 0 or span.b > body.len or span.a >= span.b:
+    return err(syntaxError("empty or out-of-range span", -1))
+  if budget < 0:
+    return err(memoryError(limits))
+  decodeRange[T](body, span.a, span.b - 1, limits, budget, slice)
 
 func decodeSliceWithin*[T](
     body: openArray[char], span: Span, limits: Limits, budget: int
 ): Result[Decoded[T], DecodeError] =
   ## As ``decodeSlice``, with ``budget`` octets in place of
   ## ``maxMemoryBytes``.
-  if span.a < 0 or span.b > body.len or span.a >= span.b:
-    return err(syntaxError("empty or out-of-range span", -1))
-  if budget < 0:
-    return err(memoryError(limits))
-  decodeRange[T](body, span.a, span.b - 1, limits, budget)
+  decodeSpan[T](body, span, limits, budget, soCaller)
+
+func decodeScannedWithin*[T](
+    body: openArray[char], span: Span, limits: Limits, budget: int
+): Result[Decoded[T], DecodeError] =
+  ## As ``decodeSliceWithin``, for a span the scanner delimited while a
+  ## door read the body around it; only the doors call it. The span then
+  ## holds exactly one value, because the scanner stops where the first
+  ## ends, so the pass that looks for a second one is skipped: on a list of
+  ## entities it would scan every entity twice. Nothing else is trusted:
+  ## the lexer still reads every octet, the end is still checked, and every
+  ## allocation is still charged first. A span from anywhere else must go
+  ## through ``decodeSliceWithin``.
+  decodeSpan[T](body, span, limits, budget, soScanner)
 
 func decodeSlice*[T](
     body: openArray[char], span: Span, limits: Limits

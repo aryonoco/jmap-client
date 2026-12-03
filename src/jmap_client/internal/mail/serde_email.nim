@@ -1095,6 +1095,7 @@ func fromJson*(
       oldState: oldState,
       newState: newState,
       createResults: createResults,
+      failures: @[],
     )
   )
 

@@ -44,12 +44,21 @@ type
     violation*: SerdeViolation
     offset*: int
 
+  SliceOrigin* = enum
+    ## Where the input's bounds came from. The zero value is the cautious
+    ## one, so a context that does not say is checked.
+    soCaller ## from the caller: it may hold anything, a second value too
+    soScanner
+      ## delimited by the scanner as one value inside a body already read,
+      ## so a second value after it cannot be there
+
   ReadContext* = object
     ## What a door hands the reader through ``decode``: the limits, the
-    ## budget and, for a slice, where it starts.
+    ## budget and, for a slice, where it starts and who bounded it.
     limits*: Limits
     budget*: int ## octets this call may still charge; zero is legal
     baseOffset*: int ## added to offsets when the input is a slice
+    slice*: SliceOrigin
 
   Decoded*[T] = object
     ## The carrier: ``decode`` returns only the record, so what the reader
@@ -76,6 +85,7 @@ type
       ## Of what is charged, the octets the reader's own buffers hold. They
       ## outlive any one member, so a repeated member never refunds them.
     baseOffset: int
+    slice: SliceOrigin
     path: string
       ## One buffer for the path, appended to on the way in and truncated on
       ## the way out. A segment is ``k<len>:<octets>`` for a member name or
@@ -134,6 +144,7 @@ proc init*(T: type JmapReader, stream: InputStream, ctx: ReadContext): T =
     lowWater: ctx.budget,
     own: 0,
     baseOffset: ctx.baseOffset,
+    slice: ctx.slice,
     path: "",
     key: "",
     keyAt: 0,
@@ -786,6 +797,41 @@ proc readValue*(r: var JmapReader, v: var Span) {.rd.} =
   r.lex.stream.advance(token.b)
   v = Span(a: here + token.a, b: here + token.b)
 
+func grownFor(held, limit: int): int =
+  ## The next capacity of a list growing one element at a time: doubled,
+  ## never past what the limit lets it hold.
+  min(max(4, held * 2), max(limit, held + 1))
+
+proc readValue*(r: var JmapReader, v: var seq[Span]) {.rd.} =
+  ## Where each element of the array sits in the whole body, in one pass of
+  ## the scanner: no count ahead, and the lexer never walks the array. The
+  ## list grows by doubling, each capacity charged before it is allocated
+  ## and the one it replaces refunded once dropped.
+  r.expectKind(jkArray)
+  let here = r.offset
+  let n = r.unread()
+  var stop = -1
+  var spans: seq[Span] = @[]
+  var held = 0
+  for element in elements(r.ahead(n), 0, stop):
+    if spans.len >= r.limits.maxListLength:
+      r.failLimit(lkListLength)
+    if spans.len == held:
+      let grown = grownFor(held, r.limits.maxListLength)
+      r.charge(seqOctets(grown, sizeof(Span)))
+      var wider = newSeqOfCap[Span](grown)
+      for kept in spans:
+        wider.add kept
+      spans = move(wider)
+      if held > 0:
+        r.refund(seqOctets(held, sizeof(Span)))
+      held = grown
+    spans.add Span(a: here + element.a, b: here + element.b)
+  if stop < 0:
+    r.failSyntax("malformed or unterminated array")
+  r.lex.stream.advance(stop)
+  v = move(spans)
+
 proc readValue*(r: var JmapReader, v: var RawJson) {.raises: [JmapReadError].} =
   ## The value's octets as sent, checked to be UTF-8 and nothing more.
   let token = r.spanAhead()
@@ -1040,7 +1086,11 @@ proc expectEnd(r: var JmapReader) {.rd.} =
 proc readValue*[T](r: var JmapReader, v: var Decoded[T]) {.rd.} =
   ## The whole input: one value of ``T`` and nothing after it.
   mixin readValue
-  r.refuseSecondValue()
+  case r.slice
+  of soCaller:
+    r.refuseSecondValue()
+  of soScanner:
+    discard
   readValue(r, v.value)
   r.expectEnd()
   v.charged = r.charged

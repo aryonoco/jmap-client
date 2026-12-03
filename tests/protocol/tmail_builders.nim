@@ -46,7 +46,7 @@ testCase mailboxChangesResponseWithUpdatedProperties:
     "destroyed": [],
     "updatedProperties": ["name", "sortOrder"],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   let resp = res.get()
   assertSome resp.updatedProperties
@@ -66,7 +66,7 @@ testCase mailboxChangesResponseWithoutUpdatedProperties:
     "updated": [],
     "destroyed": [],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertNone res.get().updatedProperties
 
@@ -82,7 +82,7 @@ testCase mailboxChangesResponseWithNullUpdatedProperties:
     "destroyed": [],
   }
   node["updatedProperties"] = newJNull()
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertNone res.get().updatedProperties
 
@@ -98,7 +98,7 @@ testCase mailboxChangesResponseForwardingAccessors:
     "destroyed": ["id3"],
     "updatedProperties": ["name"],
   }
-  let resp = MailboxChangesResponse.fromJson(node).get()
+  let resp = MailboxChangesResponse.fromWire(node).get()
   assertEq $resp.base.accountId, "acct1"
   assertEq $resp.base.oldState, "s1"
   assertEq $resp.base.newState, "s2"
@@ -117,14 +117,15 @@ testCase mailboxChangesResponseMissingBaseField:
     "updated": [],
     "destroyed": [],
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  assertErr MailboxChangesResponse.fromWire(node)
 
 # ===========================================================================
 # B. Adversarial MailboxChangesResponse serde tests
 # ===========================================================================
 
-testCase mailboxChangesResponseUpdatedPropertiesWrongType:
-  ## updatedProperties: "name" (string, not array) → err.
+testCase mailboxChangesResponseUpdatedPropertiesWrongTypeReadsAsNone:
+  ## updatedProperties: "name" (string, not array) may be omitted, so a value
+  ## of the wrong kind reads as none.
   let node = %*{
     "accountId": "acct1",
     "oldState": "s1",
@@ -135,7 +136,9 @@ testCase mailboxChangesResponseUpdatedPropertiesWrongType:
     "destroyed": [],
     "updatedProperties": "name",
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
+  doAssert res.isOk
+  assertNone res.get().updatedProperties
 
 testCase mailboxChangesResponseUpdatedPropertiesNonStringElement:
   ## updatedProperties: ["name", 123] (non-string element) → err.
@@ -149,7 +152,7 @@ testCase mailboxChangesResponseUpdatedPropertiesNonStringElement:
     "destroyed": [],
     "updatedProperties": ["name", 123],
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  assertErr MailboxChangesResponse.fromWire(node)
 
 testCase mailboxChangesResponseEmptyUpdatedProperties:
   ## updatedProperties: [] (empty array) → Opt.some(@[]).
@@ -163,7 +166,7 @@ testCase mailboxChangesResponseEmptyUpdatedProperties:
     "destroyed": [],
     "updatedProperties": [],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertSome res.get().updatedProperties
   assertLen res.get().updatedProperties.get(), 0

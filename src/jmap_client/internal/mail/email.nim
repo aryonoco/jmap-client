@@ -23,6 +23,7 @@ import ../types/identifiers
 import ../types/errors
 import ../types/collation
 import ../types/field_echo
+import ../serialisation/serde
 
 import ./keyword
 import ./mailbox
@@ -735,6 +736,9 @@ type EmailImportResponse* {.ruleOff: "objects".} = object
     ## mandates the field; library is lenient on receive per Postel's law.
   createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
     ## Per-CreationId success/error for imported entries.
+  failures*: seq[ItemFailure]
+    ## The ``created`` echoes that did not decode, by key; a failed echo
+    ## appears nowhere in ``createResults``.
 
 # =============================================================================
 # EmailCopyItem

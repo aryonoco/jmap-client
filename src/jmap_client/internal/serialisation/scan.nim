@@ -445,6 +445,42 @@ iterator members(s: openArray[char], start: int): Member =
     yield Member(key: key, value: value)
     i = value.b
 
+iterator elements*(s: openArray[char], start: int, stop: var int): Span =
+  ## The elements of the array at ``start``, in order, in one pass over its
+  ## octets. ``stop`` ends one past the closing bracket, or -1 when the array
+  ## is malformed: then the elements before the fault have been yielded and
+  ## the caller refuses the whole array.
+  ##
+  ## Unlike ``delimit``, this checks the array's own grammar, because nothing
+  ## else reads it: each element begins where a value may, a comma separates
+  ## two, one may trail, and a square bracket closes. What lies inside an
+  ## element is left to the lexer that decodes it.
+  stop = -1
+  let open = blankEnd(s, start)
+  if open < s.len and s[open] == '[':
+    var i = open + 1
+    var afterItem = false
+    var broken = false
+    while not broken:
+      i = blankEnd(s, i)
+      if i >= s.len:
+        broken = true
+      elif s[i] == ']':
+        stop = i + 1
+        break
+      elif afterItem:
+        broken = s[i] != ','
+        afterItem = false
+        inc i
+      elif s[i] == '/':
+        broken = true
+      else:
+        let element = valueSpan(s, i).valueOr:
+          break
+        yield element
+        afterItem = true
+        i = element.b
+
 func memberNamed*(s: openArray[char], start: int, name: string): bool =
   ## Whether the object at ``start`` has a member called ``name``, compared
   ## with its escapes decoded. Only the object's own members are looked at.

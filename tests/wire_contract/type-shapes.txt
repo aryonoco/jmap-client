@@ -236,6 +236,7 @@
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
   createResults*: WireMap[CreationId, Result[T, SetError]]
+  failures*: seq[ItemFailure]
 
 ## CoreCapabilities [jmap_client/internal/types/capabilities]
   maxSizeUpload*: UnsignedInt
@@ -515,12 +516,14 @@
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
   createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
+  failures*: seq[ItemFailure]
 
 ## EmailParseResponse [jmap_client/internal/mail/mail_methods]
   accountId*: AccountId
   parsed*: WireMap[BlobId, ParsedEmail]
   notParseable*: seq[BlobId]
   notFound*: seq[BlobId]
+  failures*: seq[ItemFailure]
 
 ## EmailQuerySnippetChain [jmap_client/internal/mail/mail_methods]
   queryH*: ResponseHandle[QueryResponse[Email]]
@@ -688,6 +691,7 @@
   state*: JmapState
   list*: seq[T]
   notFound*: seq[Id]
+  failures*: seq[ItemFailure]
 
 ## HasAnyRoleFilter [jmap_client/internal/mail/mail_filters]
   hrfNoConstraint
@@ -1386,6 +1390,7 @@
   accountId*: AccountId
   list*: seq[SearchSnippet]
   notFound*: seq[Id]
+  failures*: seq[ItemFailure]
 
 ## SendMailboxes [jmap_client/internal/one_shot]
   drafts*: Id
@@ -1505,6 +1510,7 @@
   createResults*: WireMap[CreationId, Result[T, SetError]]
   updateResults*: WireMap[Id, Result[Opt[U], SetError]]
   destroyResults*: WireMap[Id, Result[void, SetError]]
+  failures*: seq[ItemFailure]
 
 ## SortDirection [jmap_client/internal/types/framework]
   sdServerDefault
