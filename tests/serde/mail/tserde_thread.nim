@@ -35,7 +35,7 @@ testCase toJsonStructure: # scenario 18
 
 testCase fromJsonValidSingle: # scenario 19
   let node = %*{"id": "t1", "emailIds": ["e1"]}
-  let res = thread.Thread.fromJson(node)
+  let res = thread.Thread.fromWire(node)
   assertOk res
   assertEq res.get().id, id
   assertLen res.get().emailIds, 1
@@ -43,25 +43,25 @@ testCase fromJsonValidSingle: # scenario 19
 
 testCase fromJsonValidMultipleOrder: # scenario 20
   let node = %*{"id": "t1", "emailIds": ["e1", "e2", "e3"]}
-  let res = thread.Thread.fromJson(node)
+  let res = thread.Thread.fromWire(node)
   assertOk res
   assertEq res.get().emailIds.asSeq, @[e1, e2, e3]
 
 testCase fromJsonEmptyEmailIds: # scenario 21
   let node = %*{"id": "t1", "emailIds": []}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 # ============= C. Round-trip =============
 
 testCase roundTripSingle:
   let original = parseThread(id, @[e1]).get()
-  let roundTripped = thread.Thread.fromJson(original.toJson()).get()
+  let roundTripped = thread.Thread.fromWire(original.toJson()).get()
   assertEq roundTripped.id, original.id
   assertEq roundTripped.emailIds, original.emailIds
 
 testCase roundTripMultiple:
   let original = parseThread(id, @[e1, e2, e3]).get()
-  let roundTripped = thread.Thread.fromJson(original.toJson()).get()
+  let roundTripped = thread.Thread.fromWire(original.toJson()).get()
   assertEq roundTripped.id, original.id
   assertEq roundTripped.emailIds, original.emailIds
 
@@ -69,28 +69,28 @@ testCase roundTripMultiple:
 
 testCase fromJsonNotObject:
   let node = %"string"
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonMissingId:
   let node = %*{"emailIds": ["e1"]}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonMissingEmailIds:
   let node = %*{"id": "t1"}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonEmailIdsNotArray:
   let node = %*{"id": "t1", "emailIds": "x"}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonInvalidElement:
   let node = %*{"id": "t1", "emailIds": [42]}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonNullId:
   let node = %*{"id": nil, "emailIds": ["e1"]}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)
 
 testCase fromJsonNullEmailIds:
   let node = %*{"id": "t1", "emailIds": nil}
-  assertErr thread.Thread.fromJson(node)
+  assertErr thread.Thread.fromWire(node)

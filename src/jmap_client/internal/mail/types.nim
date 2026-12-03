@@ -32,8 +32,11 @@ export thread
 export identity
 export vacation
 export mail_errors
-export keyword
-export mailbox
+# ``keywordSetFromOwned`` and ``mailboxIdSetFromOwned`` are the decoder's
+# constructors: they hand a set over without copying it, which only the
+# reader that charged it has reason to do.
+export keyword except keywordSetFromOwned
+export mailbox except mailboxIdSetFromOwned
 export mailbox_changes_response
 export mail_filters
 export headers except parseFromString

@@ -30,6 +30,6 @@ testCase tcapturedThreadGet:
     doAssert ($t.id).len > 0, "Thread.id must be non-empty"
     doAssert t.emailIds.len >= 1,
       "RFC 8621 §3 invariant — Thread.emailIds must carry at least one entry"
-    let rt = jthread.Thread.fromJson(t.toJson()).expect("Thread round-trip")
+    let rt = jthread.Thread.fromWire(t.toJson()).expect("Thread round-trip")
     doAssert rt.id == t.id, "Thread.id must round-trip"
     doAssert rt.emailIds == t.emailIds, "Thread.emailIds must round-trip"

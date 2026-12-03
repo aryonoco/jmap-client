@@ -36,7 +36,7 @@ testCase tcapturedMultiInstanceEnvelope:
     doAssert fullList.len >= 1
     doAssert fullList[0].hasKey("myRights"), "full leg must carry myRights"
     doAssert fullList[0].hasKey("name"), "full leg must carry name"
-    discard Mailbox.fromJson(fullList[0]).expect("Mailbox.fromJson full record")
+    discard Mailbox.fromWire(fullList[0]).expect("Mailbox.fromJson full record")
 
     # Leg 1 — sparse {id, name}: ``properties`` filter respected.
     let sparseList = resp.methodResponses[1].arguments{"list"}

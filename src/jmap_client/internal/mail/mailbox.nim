@@ -292,6 +292,11 @@ func initMailboxIdSet*(ids: openArray[Id]): MailboxIdSet =
   ## WireSet.
   MailboxIdSet(rawValue: toWireSet(ids))
 
+func mailboxIdSetFromOwned*(s: sink WireSet[Id]): MailboxIdSet =
+  ## The decoder's constructor: it takes the set the decoder built and
+  ## charged, so nothing is copied that no budget counted.
+  MailboxIdSet(rawValue: s)
+
 func toWireSet*(ms: MailboxIdSet): WireSet[Id] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ms.rawValue

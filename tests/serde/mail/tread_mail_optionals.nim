@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+
+## The sparse projections of RFC 8621 §2 and §6: on ``PartialMailbox`` and
+## ``PartialIdentity`` every member the wire may omit, given each JSON kind
+## it does not expect, reads as none (an ``Opt``) or absent (a
+## ``FieldEcho``); the right kind reads as a value; and the members whose
+## ``null`` means something keep absent, ``null`` and a value apart.
+
+import results
+
+import jmap_client/internal/mail/identity
+import jmap_client/internal/mail/mailbox
+import jmap_client/internal/types/field_echo
+
+import ../../mdecode
+import ../../mtestblock
+
+type Member = object
+  ## One member of a projection: its wire name, the JSON kind it expects
+  ## and a value of that kind it accepts.
+  name*: string
+  expected*: JsonKind
+  valid*: string
+
+const samples = [
+  (jkString, "\"x\""),
+  (jkInteger, "7"),
+  (jkNumber, "1.5"),
+  (jkBool, "true"),
+  (jkArray, "[1]"),
+  (jkObject, """{"a":1}"""),
+] ## One value of every JSON kind but ``null``.
+
+const rights =
+  """{"mayReadItems":true,"mayAddItems":true,"mayRemoveItems":true,""" &
+  """"maySetSeen":true,"maySetKeywords":true,"mayCreateChild":true,""" &
+  """"mayRename":true,"mayDelete":true,"maySubmit":true}"""
+
+const mailboxMembers = [
+  Member(name: "id", expected: jkString, valid: "\"m1\""),
+  Member(name: "name", expected: jkString, valid: "\"Inbox\""),
+  Member(name: "parentId", expected: jkString, valid: "\"m0\""),
+  Member(name: "role", expected: jkString, valid: "\"inbox\""),
+  Member(name: "sortOrder", expected: jkInteger, valid: "3"),
+  Member(name: "totalEmails", expected: jkInteger, valid: "4"),
+  Member(name: "unreadEmails", expected: jkInteger, valid: "5"),
+  Member(name: "totalThreads", expected: jkInteger, valid: "6"),
+  Member(name: "unreadThreads", expected: jkInteger, valid: "7"),
+  Member(name: "myRights", expected: jkObject, valid: rights),
+  Member(name: "isSubscribed", expected: jkBool, valid: "false"),
+]
+
+const identityMembers = [
+  Member(name: "id", expected: jkString, valid: "\"i1\""),
+  Member(name: "name", expected: jkString, valid: "\"Alice\""),
+  Member(name: "email", expected: jkString, valid: "\"a@example.com\""),
+  Member(name: "replyTo", expected: jkArray, valid: """[{"email":"r@example.com"}]"""),
+  Member(name: "bcc", expected: jkArray, valid: """[{"email":"b@example.com"}]"""),
+  Member(name: "textSignature", expected: jkString, valid: "\"-- a\""),
+  Member(name: "htmlSignature", expected: jkString, valid: "\"<p>a</p>\""),
+  Member(name: "mayDelete", expected: jkBool, valid: "true"),
+]
+
+proc isUnset[T](v: T, member: string): bool =
+  ## Whether ``member`` of ``v`` holds nothing: none, or absent.
+  result = false
+  var found = false
+  for name, field in fieldPairs(v):
+    if name == member:
+      found = true
+      when typeof(field) is FieldEcho:
+        result = field.kind == fekAbsent
+      else:
+        result = field.isNone
+  doAssert found, "no member " & member
+
+proc memberCount[T](v: T): int =
+  ## How many members ``T`` has.
+  result = 0
+  for _, _ in fieldPairs(v):
+    inc result
+
+proc decodeOne[T](member, text: string): T =
+  ## ``T`` from an object holding only ``member`` with the value ``text``.
+  let body = "{\"" & member & "\":" & text & "}"
+  let decoded = T.fromWireText(body)
+  doAssert decoded.isOk, $T & " refused " & body
+  decoded.get()
+
+proc everyMemberListed[T](members: openArray[Member]) =
+  ## The table covers every member of ``T``, so no member goes untried.
+  doAssert memberCount(default(T)) == members.len, $T
+
+proc wrongKindsReadAsNone[T](members: openArray[Member]) =
+  ## Each member, given each kind it does not expect, is none or absent;
+  ## the right kind is a value, so the check is not vacuous.
+  for m in members:
+    doAssert not decodeOne[T](m.name, m.valid).isUnset(m.name), $T & "." & m.name
+    for (kind, text) in samples:
+      if kind != m.expected:
+        doAssert decodeOne[T](m.name, text).isUnset(m.name),
+          $T & "." & m.name & " given " & text
+
+proc threeStates[T](
+    member, valid: string, read: proc(v: T): FieldEchoKind {.nimcall, raises: [].}
+) =
+  ## ``member`` absent, ``null`` and a value read as three states.
+  doAssert read(T.fromWireText("{}").get()) == fekAbsent, member
+  doAssert read(decodeOne[T](member, "null")) == fekNull, member
+  doAssert read(decodeOne[T](member, valid)) == fekValue, member
+
+testCase partialMailboxWrongKindsReadAsNone:
+  everyMemberListed[PartialMailbox](mailboxMembers)
+  wrongKindsReadAsNone[PartialMailbox](mailboxMembers)
+
+testCase partialIdentityWrongKindsReadAsNone:
+  everyMemberListed[PartialIdentity](identityMembers)
+  wrongKindsReadAsNone[PartialIdentity](identityMembers)
+
+testCase partialMailboxKeepsThreeStates:
+  threeStates[PartialMailbox](
+    "parentId",
+    "\"m0\"",
+    proc(v: PartialMailbox): FieldEchoKind =
+      v.parentId.kind,
+  )
+  threeStates[PartialMailbox](
+    "role",
+    "\"inbox\"",
+    proc(v: PartialMailbox): FieldEchoKind =
+      v.role.kind,
+  )
+
+testCase partialIdentityKeepsThreeStates:
+  threeStates[PartialIdentity](
+    "replyTo",
+    """[{"email":"r@example.com"}]""",
+    proc(v: PartialIdentity): FieldEchoKind =
+      v.replyTo.kind,
+  )
+  threeStates[PartialIdentity](
+    "bcc",
+    """[{"email":"b@example.com"}]""",
+    proc(v: PartialIdentity): FieldEchoKind =
+      v.bcc.kind,
+  )
+
+testCase rightKindWrongInsideIsAViolation:
+  # The leniency is about the JSON kind only (RFC 8621 §2: a role is a
+  # string; this one holds a control character).
+  let e = PartialMailbox.fromWireText("""{"role":"in\u0001box"}""").error()
+  doAssert e.violation.kind == svkFieldParserFailed
+  doAssert $e.violation.path == "/role"
+  let f = PartialIdentity.fromWireText("""{"replyTo":[{"email":""}]}""").error()
+  doAssert f.violation.kind == svkFieldParserFailed
+  doAssert $f.violation.path == "/replyTo/0"

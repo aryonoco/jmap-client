@@ -16,6 +16,22 @@ import std/strutils
 
 import results
 
+import jmap_client/internal/mail/addresses
+import jmap_client/internal/mail/headers
+import jmap_client/internal/mail/identity
+import jmap_client/internal/mail/keyword
+import jmap_client/internal/mail/mailbox
+import jmap_client/internal/mail/serde_addresses
+import jmap_client/internal/mail/serde_headers
+import jmap_client/internal/mail/serde_identity
+import jmap_client/internal/mail/serde_keyword
+import jmap_client/internal/mail/serde_mailbox
+import jmap_client/internal/mail/serde_snippet
+import jmap_client/internal/mail/serde_thread
+import jmap_client/internal/mail/serde_vacation
+import jmap_client/internal/mail/snippet
+import jmap_client/internal/mail/thread as mail_thread
+import jmap_client/internal/mail/vacation
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/serialisation/serde_framework
@@ -24,6 +40,7 @@ import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/envelope
+import jmap_client/internal/types/field_echo
 import jmap_client/internal/types/errors
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/identifiers
@@ -72,6 +89,39 @@ proc agree[T](node: JsonNode, where: string) =
     inc tally.compared
   else:
     inc tally.bothFailed
+
+proc agreeSnippet(node: JsonNode, where: string) =
+  ## A search snippet, whose tree decoder is a named entry point.
+  let tree = searchSnippetFromJson(node)
+  let typed = SearchSnippet.fromWire(node)
+  doAssert tree.isOk == typed.isOk, where & ": SearchSnippet"
+  if tree.isOk:
+    doAssert tree.get().toJson() == typed.get().toJson(), where & ": SearchSnippet"
+    inc tally.compared
+  else:
+    inc tally.bothFailed
+
+proc agreeHeader(key: string, value: JsonNode, where: string) =
+  ## A header property, parsed in the form its name gives: one value, or
+  ## each of all the instances.
+  let parsedKey = parseHeaderPropertyName(key)
+  if parsedKey.isErr:
+    return
+  let form = parsedKey.get().form
+  let values =
+    if parsedKey.get().isAll and value.kind == JArray:
+      value.getElems()
+    else:
+      @[value]
+  for i, item in values:
+    let tree = parseHeaderValue(form, item)
+    let typed = HeaderValue.fromWire(form, item)
+    doAssert tree.isOk == typed.isOk, where & "/" & $i & ": HeaderValue"
+    if tree.isOk:
+      doAssert tree.get().toJson() == typed.get().toJson(), where & ": HeaderValue"
+      inc tally.compared
+    else:
+      inc tally.bothFailed
 
 proc agreeKeyed[T](uri: string, data: JsonNode, where: string) =
   ## The capability ``uri`` with ``data``, decoded both ways.
@@ -130,6 +180,90 @@ const
 proc visitMember(key: string, value: JsonNode, where: string)
   ## A member, by its name; defined below, as it recurses through ``visit``.
 
+proc agreeEach[T](node: JsonNode, where: string) =
+  ## Each element of a list.
+  if node.isNil or node.kind != JArray:
+    return
+  for i, item in node.getElems():
+    agree[T](item, where & "/" & $i)
+
+proc agreeValues[T](node: JsonNode, where: string) =
+  ## Each value of a map that is an object.
+  if node.isNil or node.kind != JObject:
+    return
+  for key, item in node.pairs:
+    if item.kind == JObject:
+      agree[T](item, where & "/" & key)
+
+proc visitMailGet(name: string, list: JsonNode, where: string) =
+  ## The records of a mail ``/get``, read as the full record and as the
+  ## sparse projection: a projection that omits a required member is
+  ## refused by both as a full record.
+  case name
+  of "Mailbox/get":
+    agreeEach[Mailbox](list, where)
+    agreeEach[PartialMailbox](list, where)
+    for i, item in list.getElems():
+      let role = item{"role"}
+      if role != nil and role.kind == JString:
+        agree[MailboxRole](role, where & "/" & $i & "/role")
+  of "Thread/get":
+    agreeEach[mail_thread.Thread](list, where)
+    agreeEach[PartialThread](list, where)
+  of "Identity/get":
+    agreeEach[Identity](list, where)
+    agreeEach[PartialIdentity](list, where)
+  of "VacationResponse/get":
+    agreeEach[VacationResponse](list, where)
+    agreeEach[PartialVacationResponse](list, where)
+  of "SearchSnippet/get":
+    for i, item in list.getElems():
+      agreeSnippet(item, where & "/" & $i)
+  else:
+    discard
+
+proc visitInvocation(name: string, args: JsonNode, where: string) =
+  ## The mail records a method response holds, by the method's name.
+  let list = args{"list"}
+  if list != nil and list.kind == JArray:
+    visitMailGet(name, list, where & "/list")
+  case name
+  of "Mailbox/set":
+    agreeValues[MailboxCreatedItem](args{"created"}, where & "/created")
+    agreeValues[PartialMailbox](args{"updated"}, where & "/updated")
+  of "Identity/set":
+    agreeValues[IdentityCreatedItem](args{"created"}, where & "/created")
+    agreeValues[PartialIdentity](args{"updated"}, where & "/updated")
+  of "VacationResponse/set":
+    agreeValues[PartialVacationResponse](args{"updated"}, where & "/updated")
+  else:
+    discard
+
+const addressKeys = ["from", "to", "cc", "bcc", "replyTo", "sender"]
+
+proc visitMailObject(key: string, value: JsonNode, where: string) =
+  ## An object member of a mail record whose name says which type it is.
+  case key
+  of "keywords":
+    agree[KeywordSet](value, where)
+  of "mailboxIds":
+    agree[MailboxIdSet](value, where)
+  of "myRights":
+    agree[MailboxRights](value, where)
+  else:
+    discard
+
+proc visitMail(key: string, value: JsonNode, where: string) =
+  ## A member of a mail record whose name says which type it is.
+  if key.startsWith("header:"):
+    agreeHeader(key, value, where)
+  elif value.kind == JObject:
+    visitMailObject(key, value, where)
+  elif key in addressKeys:
+    agreeEach[EmailAddress](value, where)
+  elif key == "headers":
+    agreeEach[EmailHeader](value, where)
+
 proc visit(node: JsonNode, where: string) =
   ## Every part of ``node`` that is one of the ported types.
   case node.kind
@@ -139,6 +273,8 @@ proc visit(node: JsonNode, where: string) =
   of JArray:
     if node.len == 3 and node[0].kind == JString and node[0].getStr() == "error":
       agree[MethodError](node[1], where & "/1")
+    elif node.len == 3 and node[0].kind == JString and node[1].kind == JObject:
+      visitInvocation(node[0].getStr(), node[1], where & "/1")
     for i, item in node.getElems():
       visit(item, where & "/" & $i)
   of JNull, JBool, JInt, JFloat, JString:
@@ -171,6 +307,7 @@ proc visitContainer(key: string, value: JsonNode, where: string) =
 
 proc visitMember(key: string, value: JsonNode, where: string) =
   ## A member, by its name, then everything inside it.
+  visitMail(key, value, where)
   case value.kind
   of JString:
     visitString(key, value, where)
@@ -253,10 +390,16 @@ block fixtureValuesAgree:
     makeChangesResponseJson(),
     makeSetResponseJson(),
     makeQueryResponseJson(),
+    makeEmailJson(),
+    makeParsedEmailJson(),
   ]:
     if isSession(node):
       agreeSession(node, "mfixtures")
     visit(node, "mfixtures")
+  agreeSnippet(makeSearchSnippetJson(), "searchSnippet")
+  visitInvocation(
+    "SearchSnippet/get", makeSearchSnippetGetResponseJson(), "searchSnippetGet"
+  )
   for caps in [realisticCoreCaps(), zeroCoreCaps()]:
     agree[CoreCapabilities](caps.toJson(), "coreCapabilities")
   agreeSession(parseSessionFromArgs(makeSessionArgs()).toJson(), "sessionArgs")
@@ -285,6 +428,27 @@ block byDesign:
   let typedMail = MailAccountCapabilities.fromWire(mail).get()
   doAssert typedMail.maxMailboxesPerEmail.isNone
   doAssert typedMail.emailQuerySortOptions.len == 0
+  # The mail records: an ``Opt`` of the wrong kind reads as none, a
+  # ``FieldEcho`` as absent, and a member held with a default as that
+  # default, where the tree decoder refused each.
+  let partial = %*{"sortOrder": "1", "parentId": 5, "myRights": []}
+  doAssert PartialMailbox.fromJson(partial).isErr
+  let typedPartial = PartialMailbox.fromWire(partial).get()
+  doAssert typedPartial.sortOrder.isNone and typedPartial.myRights.isNone
+  doAssert typedPartial.parentId.kind == fekAbsent
+  let ident = %*{"id": "i1", "email": "a@b", "name": 1, "mayDelete": "yes", "bcc": {}}
+  doAssert Identity.fromJson(ident).isErr
+  let typedIdent = Identity.fromWire(ident).get()
+  doAssert typedIdent.name == "" and typedIdent.mayDelete == daUnreported
+  doAssert typedIdent.bcc.isNone
+  let vacation = %*{"id": "singleton", "isEnabled": true, "fromDate": 1}
+  doAssert VacationResponse.fromJson(vacation).isErr
+  doAssert VacationResponse.fromWire(vacation).get().fromDate.isNone
+  let created = %*{"id": "m1", "totalEmails": "3"}
+  doAssert MailboxCreatedItem.fromJson(created).isErr
+  doAssert MailboxCreatedItem.fromWire(created).get().totalEmails.isNone
+  doAssert parseHeaderValue(hfAddresses, %"x").isErr
+  doAssert HeaderValue.fromWire(hfAddresses, %"x").get().addresses.isNone
 
-doAssert tally.compared > 1_300,
+doAssert tally.compared > 1_950,
   $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

@@ -26,45 +26,45 @@ testCase emailHeaderToJson: # scenario 8
 
 testCase emailHeaderRoundTrip: # scenario 9
   let original = parseEmailHeader("From", "joe@example.com").get()
-  let roundTripped = EmailHeader.fromJson(original.toJson()).get()
+  let roundTripped = EmailHeader.fromWire(original.toJson()).get()
   assertEq roundTripped.name, original.name
   assertEq roundTripped.value, original.value
 
 # ============= C. EmailHeader fromJson edge cases (scenarios 11a–11f) =============
 
 testCase fromJsonNonObject: # scenario 11a
-  assertErr EmailHeader.fromJson(%*[1, 2, 3])
+  assertErr EmailHeader.fromWire(%*[1, 2, 3])
 
 testCase fromJsonAbsentName: # scenario 11b
-  assertErr EmailHeader.fromJson(%*{"value": "test"})
+  assertErr EmailHeader.fromWire(%*{"value": "test"})
 
 testCase fromJsonNullName: # scenario 11c
-  assertErr EmailHeader.fromJson(%*{"name": nil, "value": "test"})
+  assertErr EmailHeader.fromWire(%*{"name": nil, "value": "test"})
 
 testCase fromJsonWrongKindName: # scenario 11d
-  assertErr EmailHeader.fromJson(%*{"name": 42, "value": "test"})
+  assertErr EmailHeader.fromWire(%*{"name": 42, "value": "test"})
 
 testCase fromJsonAbsentValue: # scenario 11e
-  assertErr EmailHeader.fromJson(%*{"name": "From"})
+  assertErr EmailHeader.fromWire(%*{"name": "From"})
 
 testCase fromJsonNullValue: # scenario 11f
-  assertErr EmailHeader.fromJson(%*{"name": "From", "value": nil})
+  assertErr EmailHeader.fromWire(%*{"name": "From", "value": nil})
 
 # ============= D. parseHeaderValue — all forms (scenarios 30–39) =============
 
 testCase parseHfRaw: # scenario 30
-  let res = parseHeaderValue(hfRaw, %"raw header content")
+  let res = HeaderValue.fromWire(hfRaw, %"raw header content")
   assertOk res
   assertSomeEq res.get().rawValue, "raw header content"
 
 testCase parseHfText: # scenario 31
-  let res = parseHeaderValue(hfText, %"text header content")
+  let res = HeaderValue.fromWire(hfText, %"text header content")
   assertOk res
   assertSomeEq res.get().textValue, "text header content"
 
 testCase parseHfAddresses: # scenario 32
   let node = %*[{"name": "Joe", "email": "joe@example.com"}]
-  let res = parseHeaderValue(hfAddresses, node)
+  let res = HeaderValue.fromWire(hfAddresses, node)
   assertOk res
   assertSome res.get().addresses
   assertLen res.get().addresses.get(), 1
@@ -73,7 +73,7 @@ testCase parseHfAddresses: # scenario 32
 testCase parseHfGroupedAddresses: # scenario 33
   let node =
     %*[{"name": "Team", "addresses": [{"name": "Joe", "email": "joe@example.com"}]}]
-  let res = parseHeaderValue(hfGroupedAddresses, node)
+  let res = HeaderValue.fromWire(hfGroupedAddresses, node)
   assertOk res
   assertSome res.get().groups
   assertLen res.get().groups.get(), 1
@@ -81,52 +81,72 @@ testCase parseHfGroupedAddresses: # scenario 33
 
 testCase parseHfMessageIds: # scenario 34
   let node = %*["<msg1@example.com>", "<msg2@example.com>"]
-  let res = parseHeaderValue(hfMessageIds, node)
+  let res = HeaderValue.fromWire(hfMessageIds, node)
   assertOk res
   assertSome res.get().messageIds
   assertLen res.get().messageIds.get(), 2
 
 testCase parseHfMessageIdsNull: # scenario 35
-  let res = parseHeaderValue(hfMessageIds, newJNull())
+  let res = HeaderValue.fromWire(hfMessageIds, newJNull())
   assertOk res
   assertNone res.get().messageIds
 
 testCase parseHfDate: # scenario 36
-  let res = parseHeaderValue(hfDate, %"2023-01-15T12:00:00Z")
+  let res = HeaderValue.fromWire(hfDate, %"2023-01-15T12:00:00Z")
   assertOk res
   assertSome res.get().date
 
 testCase parseHfDateNull: # scenario 37
-  let res = parseHeaderValue(hfDate, newJNull())
+  let res = HeaderValue.fromWire(hfDate, newJNull())
   assertOk res
   assertNone res.get().date
 
 testCase parseHfUrls: # scenario 38
   let node = %*["https://example.com/unsub", "https://example.com/help"]
-  let res = parseHeaderValue(hfUrls, node)
+  let res = HeaderValue.fromWire(hfUrls, node)
   assertOk res
   assertSome res.get().urls
   assertLen res.get().urls.get(), 2
 
 testCase parseHfUrlsNull: # scenario 39
-  let res = parseHeaderValue(hfUrls, newJNull())
+  let res = HeaderValue.fromWire(hfUrls, newJNull())
   assertOk res
   assertNone res.get().urls
 
 # ============= E. Wrong JSON kinds (scenarios 40–41, 51–52) =============
+# Every form is optional on the wire, so a value of the wrong JSON kind reads
+# as none, as ``null`` does (spec §5.4); the tree decoder refused it.
+
+func holdsNone(v: HeaderValue): bool =
+  ## Whether the value of any form is none.
+  case v.form
+  of hfRaw: v.rawValue.isNone
+  of hfText: v.textValue.isNone
+  of hfAddresses: v.addresses.isNone
+  of hfGroupedAddresses: v.groups.isNone
+  of hfMessageIds: v.messageIds.isNone
+  of hfDate: v.date.isNone
+  of hfUrls: v.urls.isNone
+
+proc assertReadsAsNone(form: HeaderForm, node: JsonNode) =
+  ## ``node`` read as ``form`` is that form's none.
+  let res = HeaderValue.fromWire(form, node)
+  assertOk res
+  doAssert res.get().form == form
+  doAssert res.get().holdsNone, $form & " " & $node
 
 testCase wrongKindHfRaw: # scenario 40
-  assertErr parseHeaderValue(hfRaw, %42)
+  assertReadsAsNone(hfRaw, %42)
 
 testCase wrongKindHfAddresses: # scenario 41
-  assertErr parseHeaderValue(hfAddresses, %"not an array")
+  assertReadsAsNone(hfAddresses, %"not an array")
 
 testCase wrongKindRemainingForms: # scenario 51
-  assertErr parseHeaderValue(hfText, %42)
-  assertErr parseHeaderValue(hfGroupedAddresses, %"not an array")
-  assertErr parseHeaderValue(hfMessageIds, %*{"not": "array"})
-  assertErr parseHeaderValue(hfDate, %*[1, 2])
-  assertErr parseHeaderValue(hfUrls, %*{"not": "array"})
+  assertReadsAsNone(hfText, %42)
+  assertReadsAsNone(hfGroupedAddresses, %"not an array")
+  assertReadsAsNone(hfMessageIds, %*{"not": "array"})
+  assertReadsAsNone(hfDate, %*[1, 2])
+  assertReadsAsNone(hfUrls, %*{"not": "array"})
 
 testCase nullForSingleInstanceForm: # scenario 52
   # RFC 8621 §4.1.3: an absent single-instance header is returned as null, so
@@ -134,7 +154,7 @@ testCase nullForSingleInstanceForm: # scenario 52
   # no longer reject it. (Detailed none-value checks live in
   # ``tserde_header_null.nim``.)
   for form in [hfRaw, hfText, hfAddresses, hfGroupedAddresses]:
-    assertOk parseHeaderValue(form, newJNull())
+    assertOk HeaderValue.fromWire(form, newJNull())
 
 # ============= F. HeaderValue toJson (scenario 42) =============
 
@@ -185,18 +205,18 @@ testCase headerValueToJsonAllForms: # scenario 42
 testCase headerValueRoundTrip: # scenario 43
   # hfRaw
   let rawOrig = HeaderValue(form: hfRaw, rawValue: Opt.some("test"))
-  let rawRT = parseHeaderValue(hfRaw, rawOrig.toJson()).get()
+  let rawRT = HeaderValue.fromWire(hfRaw, rawOrig.toJson()).get()
   assertSomeEq rawRT.rawValue, "test"
 
   # hfText
   let textOrig = HeaderValue(form: hfText, textValue: Opt.some("test text"))
-  let textRT = parseHeaderValue(hfText, textOrig.toJson()).get()
+  let textRT = HeaderValue.fromWire(hfText, textOrig.toJson()).get()
   assertSomeEq textRT.textValue, "test text"
 
   # hfAddresses
   let ea = parseEmailAddress("joe@example.com", Opt.some("Joe")).get()
   let addrOrig = HeaderValue(form: hfAddresses, addresses: Opt.some(@[ea]))
-  let addrRT = parseHeaderValue(hfAddresses, addrOrig.toJson()).get()
+  let addrRT = HeaderValue.fromWire(hfAddresses, addrOrig.toJson()).get()
   assertSome addrRT.addresses
   assertLen addrRT.addresses.get(), 1
   assertEq addrRT.addresses.get()[0].email, "joe@example.com"
@@ -204,34 +224,34 @@ testCase headerValueRoundTrip: # scenario 43
   # hfGroupedAddresses
   let group = EmailAddressGroup(name: Opt.some("Team"), addresses: @[ea])
   let groupOrig = HeaderValue(form: hfGroupedAddresses, groups: Opt.some(@[group]))
-  let groupRT = parseHeaderValue(hfGroupedAddresses, groupOrig.toJson()).get()
+  let groupRT = HeaderValue.fromWire(hfGroupedAddresses, groupOrig.toJson()).get()
   assertSome groupRT.groups
   assertLen groupRT.groups.get(), 1
 
   # hfMessageIds — Some
   let msgOrig = HeaderValue(form: hfMessageIds, messageIds: Opt.some(@["<msg@ex.com>"]))
-  let msgRT = parseHeaderValue(hfMessageIds, msgOrig.toJson()).get()
+  let msgRT = HeaderValue.fromWire(hfMessageIds, msgOrig.toJson()).get()
   assertSomeEq msgRT.messageIds, @["<msg@ex.com>"]
 
   # hfMessageIds — None
   let msgNone = HeaderValue(form: hfMessageIds, messageIds: Opt.none(seq[string]))
-  let msgNoneRT = parseHeaderValue(hfMessageIds, msgNone.toJson()).get()
+  let msgNoneRT = HeaderValue.fromWire(hfMessageIds, msgNone.toJson()).get()
   assertNone msgNoneRT.messageIds
 
   # hfDate — Some
   let d = parseDate("2023-01-15T12:00:00Z").get()
   let dateOrig = HeaderValue(form: hfDate, date: Opt.some(d))
-  let dateRT = parseHeaderValue(hfDate, dateOrig.toJson()).get()
+  let dateRT = HeaderValue.fromWire(hfDate, dateOrig.toJson()).get()
   assertSomeEq dateRT.date, d
 
   # hfUrls — Some
   let urlOrig = HeaderValue(form: hfUrls, urls: Opt.some(@["https://example.com"]))
-  let urlRT = parseHeaderValue(hfUrls, urlOrig.toJson()).get()
+  let urlRT = HeaderValue.fromWire(hfUrls, urlOrig.toJson()).get()
   assertSomeEq urlRT.urls, @["https://example.com"]
 
   # hfUrls — None
   let urlNone = HeaderValue(form: hfUrls, urls: Opt.none(seq[string]))
-  let urlNoneRT = parseHeaderValue(hfUrls, urlNone.toJson()).get()
+  let urlNoneRT = HeaderValue.fromWire(hfUrls, urlNone.toJson()).get()
   assertNone urlNoneRT.urls
 
 testCase headerValueDateNoneToJson: # scenario 44
@@ -242,24 +262,24 @@ testCase headerValueDateNoneToJson: # scenario 44
 # ============= H. Empty arrays (scenarios 45–48) =============
 
 testCase emptyAddressesArray: # scenario 45
-  let res = parseHeaderValue(hfAddresses, %*[])
+  let res = HeaderValue.fromWire(hfAddresses, %*[])
   assertOk res
   assertSome res.get().addresses
   assertLen res.get().addresses.get(), 0
 
 testCase emptyGroupsArray: # scenario 46
-  let res = parseHeaderValue(hfGroupedAddresses, %*[])
+  let res = HeaderValue.fromWire(hfGroupedAddresses, %*[])
   assertOk res
   assertSome res.get().groups
   assertLen res.get().groups.get(), 0
 
 testCase emptyMessageIdsArray: # scenario 47
-  let res = parseHeaderValue(hfMessageIds, %*[])
+  let res = HeaderValue.fromWire(hfMessageIds, %*[])
   assertOk res
   assertSomeEq res.get().messageIds, newSeq[string]()
 
 testCase emptyUrlsArray: # scenario 48
-  let res = parseHeaderValue(hfUrls, %*[])
+  let res = HeaderValue.fromWire(hfUrls, %*[])
   assertOk res
   assertSomeEq res.get().urls, newSeq[string]()
 
@@ -267,22 +287,22 @@ testCase emptyUrlsArray: # scenario 48
 
 testCase malformedAddressElement: # scenario 49
   let node = %*[{"name": "Joe"}] # missing email field
-  assertErr parseHeaderValue(hfAddresses, node)
+  assertErr HeaderValue.fromWire(hfAddresses, node)
 
 testCase malformedDateString: # scenario 50
-  assertErr parseHeaderValue(hfDate, %"not-a-date")
+  assertErr HeaderValue.fromWire(hfDate, %"not-a-date")
 
 # ============= J. Edge cases (scenarios 52a–52c) =============
 
 testCase emptyRawString: # scenario 52a
-  let res = parseHeaderValue(hfRaw, %"")
+  let res = HeaderValue.fromWire(hfRaw, %"")
   assertOk res
   assertSomeEq res.get().rawValue, ""
 
 testCase mixedKindArray: # scenario 52b
   let node = %*[42, "not-an-object"]
-  assertErr parseHeaderValue(hfAddresses, node)
+  assertErr HeaderValue.fromWire(hfAddresses, node)
 
 testCase nonStringInMessageIdArray: # scenario 52c
   let node = %*["valid", 42]
-  assertErr parseHeaderValue(hfMessageIds, node)
+  assertErr HeaderValue.fromWire(hfMessageIds, node)

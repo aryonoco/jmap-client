@@ -24,7 +24,7 @@ testCase toJsonMailboxRole: # scenario 28
   assertEq node, newJString("inbox")
 
 testCase fromJsonMailboxRole: # scenario 29
-  assertOkEq MailboxRole.fromJson(newJString("inbox")), roleInbox
+  assertOkEq MailboxRole.fromWire(newJString("inbox")), roleInbox
 
 # ============= B. MailboxIdSet serde =============
 
@@ -39,7 +39,7 @@ testCase toJsonMailboxIdSet: # scenario 32
   assertLen node, 2
 
 testCase fromJsonMailboxIdSet: # scenario 33
-  let res = MailboxIdSet.fromJson(%*{"mbx1": true, "mbx2": true})
+  let res = MailboxIdSet.fromWire(%*{"mbx1": true, "mbx2": true})
   assertOk res
   let ms = res.get()
   assertLen ms, 2
@@ -49,7 +49,7 @@ testCase fromJsonMailboxIdSet: # scenario 33
 testCase fromJsonMailboxIdSetFalse: # scenario 34
   ## Explicit ``false`` for any mailbox id value is rejected structurally
   ## via ``svkEnumNotRecognised``.
-  let res = MailboxIdSet.fromJson(%*{"mbx1": false})
+  let res = MailboxIdSet.fromWire(%*{"mbx1": false})
   doAssert res.isErr
   doAssert res.error.kind == svkEnumNotRecognised
   doAssert res.error.rawValue == "false"
@@ -59,7 +59,7 @@ testCase roundTripMailboxIdSet: # scenario 35
   let id1 = parseIdFromServer("mbx1").get()
   let id2 = parseIdFromServer("mbx2").get()
   let original = initMailboxIdSet(@[id1, id2])
-  let roundTripped = MailboxIdSet.fromJson(original.toJson()).get()
+  let roundTripped = MailboxIdSet.fromWire(original.toJson()).get()
   assertLen roundTripped, 2
   doAssert id1 in roundTripped
   doAssert id2 in roundTripped
@@ -78,7 +78,7 @@ testCase fromJsonMailboxRights: # scenario 36
     "mayDelete": true,
     "maySubmit": false,
   }
-  let res = MailboxRights.fromJson(node)
+  let res = MailboxRights.fromWire(node)
   assertOk res
   let mr = res.get()
   assertEq mr.mayReadItems, true
@@ -102,7 +102,7 @@ testCase fromJsonMailboxRightsMissing: # scenario 37
     "mayRename": false,
     "mayDelete": true, # maySubmit absent
   }
-  assertErr MailboxRights.fromJson(node)
+  assertErr MailboxRights.fromWire(node)
 
 testCase fromJsonMailboxRightsNonBool: # scenario 38
   let node = %*{
@@ -116,7 +116,7 @@ testCase fromJsonMailboxRightsNonBool: # scenario 38
     "mayDelete": true,
     "maySubmit": false,
   }
-  assertErr MailboxRights.fromJson(node)
+  assertErr MailboxRights.fromWire(node)
 
 testCase roundTripMailboxRights: # scenario 39
   let original = MailboxRights(
@@ -130,7 +130,7 @@ testCase roundTripMailboxRights: # scenario 39
     mayDelete: true,
     maySubmit: false,
   )
-  let roundTripped = MailboxRights.fromJson(original.toJson()).get()
+  let roundTripped = MailboxRights.fromWire(original.toJson()).get()
   assertEq roundTripped.mayReadItems, original.mayReadItems
   assertEq roundTripped.mayAddItems, original.mayAddItems
   assertEq roundTripped.mayRemoveItems, original.mayRemoveItems
@@ -167,7 +167,7 @@ testCase fromJsonMailbox: # scenario 40
     },
     "isSubscribed": true,
   }
-  let res = Mailbox.fromJson(node)
+  let res = Mailbox.fromWire(node)
   assertOk res
   let mbx = res.get()
   assertEq $mbx.id, "mbx1"
@@ -205,7 +205,7 @@ testCase fromJsonMailboxNameAbsent: # scenario 41
     },
     "isSubscribed": false,
   }
-  assertErr Mailbox.fromJson(node)
+  assertErr Mailbox.fromWire(node)
 
 testCase fromJsonMailboxNameEmpty: # scenario 42
   let node = %*{
@@ -231,7 +231,7 @@ testCase fromJsonMailboxNameEmpty: # scenario 42
     },
     "isSubscribed": false,
   }
-  assertErr Mailbox.fromJson(node)
+  assertErr Mailbox.fromWire(node)
 
 testCase fromJsonMailboxParentIdNull: # scenario 43
   let node = %*{
@@ -257,7 +257,7 @@ testCase fromJsonMailboxParentIdNull: # scenario 43
     },
     "isSubscribed": false,
   }
-  let mbx = Mailbox.fromJson(node).get()
+  let mbx = Mailbox.fromWire(node).get()
   assertNone mbx.parentId
 
 testCase fromJsonMailboxParentIdPresent: # scenario 44
@@ -284,7 +284,7 @@ testCase fromJsonMailboxParentIdPresent: # scenario 44
     },
     "isSubscribed": false,
   }
-  let mbx = Mailbox.fromJson(node).get()
+  let mbx = Mailbox.fromWire(node).get()
   assertSome mbx.parentId
 
 testCase fromJsonMailboxRoleNull: # scenario 45
@@ -311,7 +311,7 @@ testCase fromJsonMailboxRoleNull: # scenario 45
     },
     "isSubscribed": false,
   }
-  let mbx = Mailbox.fromJson(node).get()
+  let mbx = Mailbox.fromWire(node).get()
   assertNone mbx.role
 
 testCase fromJsonMailboxRolePresent: # scenario 46
@@ -338,7 +338,7 @@ testCase fromJsonMailboxRolePresent: # scenario 46
     },
     "isSubscribed": false,
   }
-  let mbx = Mailbox.fromJson(node).get()
+  let mbx = Mailbox.fromWire(node).get()
   assertSomeEq mbx.role, roleInbox
 
 testCase fromJsonMailboxRoleUppercase: # scenario 47
@@ -365,7 +365,7 @@ testCase fromJsonMailboxRoleUppercase: # scenario 47
     },
     "isSubscribed": false,
   }
-  let mbx = Mailbox.fromJson(node).get()
+  let mbx = Mailbox.fromWire(node).get()
   assertSomeEq mbx.role, roleInbox
 
 testCase roundTripMailbox: # scenario 48
@@ -393,7 +393,7 @@ testCase roundTripMailbox: # scenario 48
     myRights: rights,
     isSubscribed: true,
   )
-  let roundTripped = Mailbox.fromJson(original.toJsonForFixture()).get()
+  let roundTripped = Mailbox.fromWire(original.toJsonForFixture()).get()
   assertEq roundTripped.id, original.id
   assertEq roundTripped.name, original.name
   assertEq roundTripped.parentId, original.parentId
@@ -428,7 +428,7 @@ testCase fromJsonMailboxMissingField: # scenario 49
     },
     "isSubscribed": false,
   }
-  assertErr Mailbox.fromJson(node)
+  assertErr Mailbox.fromWire(node)
 
 # ============= E. MailboxCreate serde =============
 
@@ -531,7 +531,7 @@ testCase fromJsonMailboxCreatedItemMinimal:
   ## strict-RFC §5.3 minor divergence. ``MailboxCreatedItem.fromJson``
   ## accepts this shape via the ``Opt`` payload fields.
   let node = parseJson("""{"id":"h"}""")
-  let r = MailboxCreatedItem.fromJson(node)
+  let r = MailboxCreatedItem.fromWire(node)
   doAssert r.isOk, $r
   let item = r.get()
   assertEq $item.id, "h"
@@ -550,7 +550,7 @@ testCase fromJsonMailboxCreatedItemFull:
         "maySetSeen":true,"maySetKeywords":true,"mayCreateChild":true,
         "mayRename":true,"mayDelete":true,"maySubmit":true}}"""
   )
-  let r = MailboxCreatedItem.fromJson(node)
+  let r = MailboxCreatedItem.fromWire(node)
   doAssert r.isOk, $r
   let item = r.get()
   doAssert item.totalEmails.isSome and
@@ -562,12 +562,12 @@ testCase fromJsonMailboxCreatedItemFull:
   doAssert item.unreadThreads.isSome and
     item.unreadThreads.get() == parseUnsignedInt(1).get()
   doAssert item.myRights.isSome
-  let reparsed = MailboxCreatedItem.fromJson(item.toJson())
+  let reparsed = MailboxCreatedItem.fromWire(item.toJson())
   doAssert reparsed.isOk, $reparsed
   doAssert reparsed.get().totalEmails == item.totalEmails
 
 testCase fromJsonMailboxCreatedItemMissingId:
   ## ``id`` is required per RFC 8620 §5.3 — its absence rejects the item.
   let node = parseJson("""{"totalEmails":0}""")
-  let r = MailboxCreatedItem.fromJson(node)
+  let r = MailboxCreatedItem.fromWire(node)
   doAssert r.isErr

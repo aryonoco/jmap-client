@@ -64,6 +64,11 @@ func initKeywordSet*(keywords: openArray[Keyword]): KeywordSet =
   ## underlying WireSet.
   KeywordSet(rawValue: toWireSet(keywords))
 
+func keywordSetFromOwned*(s: sink WireSet[Keyword]): KeywordSet =
+  ## The decoder's constructor: it takes the set the decoder built and
+  ## charged, so nothing is copied that no budget counted.
+  KeywordSet(rawValue: s)
+
 func toWireSet*(ks: KeywordSet): WireSet[Keyword] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ks.rawValue

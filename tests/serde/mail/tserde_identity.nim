@@ -7,7 +7,6 @@ import std/json
 
 import jmap_client/internal/mail/addresses
 import jmap_client/internal/mail/identity
-import jmap_client/internal/mail/serde_addresses
 import jmap_client/internal/mail/serde_identity
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/types/validation
@@ -32,7 +31,7 @@ testCase fromJsonAllFields: # scenario 24
     "htmlSignature": "<p>Joe</p>",
     "mayDelete": true,
   }
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   let ident = res.get()
   assertEq $ident.id, "id1"
@@ -51,7 +50,7 @@ testCase fromJsonAllFields: # scenario 24
 
 testCase fromJsonDefaults: # scenario 25
   let node = %*{"id": "id1", "email": "joe@example.com", "mayDelete": false}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   let ident = res.get()
   assertEq ident.name, ""
@@ -62,25 +61,25 @@ testCase fromJsonDefaults: # scenario 25
 
 testCase fromJsonNameAbsent: # scenario 26
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "textSignature": "x"}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertEq res.get().name, ""
 
 testCase fromJsonTextSignatureAbsent: # scenario 27
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "name": "J"}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertEq res.get().textSignature, ""
 
 testCase fromJsonHtmlSignatureAbsent: # scenario 28
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertEq res.get().htmlSignature, ""
 
 testCase fromJsonReplyToNull: # scenario 29
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "replyTo": nil}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertNone res.get().replyTo
 
@@ -91,7 +90,7 @@ testCase fromJsonReplyToWithAddresses: # scenario 30
     "mayDelete": false,
     "replyTo": [{"email": "r@e.c", "name": "R"}],
   }
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertSome res.get().replyTo
   assertLen res.get().replyTo.get(), 1
@@ -110,7 +109,7 @@ testCase roundTripFull: # scenario 31
     htmlSignature: "<p>Joe</p>",
     mayDelete: daYes,
   )
-  let roundTripped = Identity.fromJson(ident.toJson()).get()
+  let roundTripped = Identity.fromWire(ident.toJson()).get()
   assertEq $roundTripped.id, $ident.id
   assertEq roundTripped.name, ident.name
   assertEq roundTripped.email, ident.email
@@ -131,7 +130,7 @@ testCase roundTripMinimal:
     htmlSignature: "",
     mayDelete: daNo,
   )
-  let roundTripped = Identity.fromJson(ident.toJson()).get()
+  let roundTripped = Identity.fromWire(ident.toJson()).get()
   assertEq roundTripped.name, ""
   assertEq roundTripped.email, "min@e.c"
   assertNone roundTripped.replyTo
@@ -148,64 +147,67 @@ testCase fromJsonEmptyEmail: # scenario 32
   ## Client-construction validation lives in ``parseIdentityCreate``,
   ## not in the receive parser.
   let node = %*{"id": "id1", "email": "", "mayDelete": false}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertEq res.get().email, ""
 
 testCase fromJsonNullEmail:
   let node = %*{"id": "id1", "email": nil, "mayDelete": false}
-  assertErr Identity.fromJson(node)
+  assertErr Identity.fromWire(node)
 
 testCase fromJsonMissingId:
   let node = %*{"email": "j@e.c", "mayDelete": false}
-  assertErr Identity.fromJson(node)
+  assertErr Identity.fromWire(node)
 
 testCase fromJsonMissingEmail:
   let node = %*{"id": "id1", "mayDelete": false}
-  assertErr Identity.fromJson(node)
+  assertErr Identity.fromWire(node)
 
 testCase fromJsonMissingMayDelete:
   ## Stalwart 0.15.5 omits ``mayDelete``; the parser is lenient (B8) — an
   ## absent field yields ``daUnreported`` rather than failing, so the omission
   ## is no longer misreported as "may not delete".
   let node = %*{"id": "id1", "email": "j@e.c"}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertEq res.get().mayDelete, daUnreported
 
 testCase fromJsonNotObject:
-  assertErr Identity.fromJson(%"string")
-  assertErr Identity.fromJson(newJArray())
+  assertErr Identity.fromWire(%"string")
+  assertErr Identity.fromWire(newJArray())
+
+# A member the wire may omit reads as none or as its default when it is of
+# the wrong JSON kind (spec §5.4); the tree decoder refused each of these.
 
 testCase fromJsonReplyToWrongType:
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "replyTo": "string"}
-  assertErr Identity.fromJson(node)
+  assertNone Identity.fromWire(node).get().replyTo
 
 testCase fromJsonNameWrongType:
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "name": 123}
-  assertErr Identity.fromJson(node)
+  assertEq Identity.fromWire(node).get().name, ""
 
 testCase fromJsonMayDeleteWrongType:
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": "true"}
-  assertErr Identity.fromJson(node)
+  assertEq Identity.fromWire(node).get().mayDelete, daUnreported
 
 # ============= D. Identity fromJson — nested EmailAddress validation =============
 
 testCase fromJsonReplyToWithInvalidEmail:
   let node =
     %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "replyTo": [{"email": ""}]}
-  assertErr Identity.fromJson(node)
+  assertErr Identity.fromWire(node)
 
 testCase fromJsonBccNull:
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "bcc": nil}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertNone res.get().bcc
 
 testCase fromJsonBccWithAddresses:
   let node =
     %*{"id": "id1", "email": "j@e.c", "mayDelete": false, "bcc": [{"email": "a@b.c"}]}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertSome res.get().bcc
   assertLen res.get().bcc.get(), 1
@@ -213,7 +215,7 @@ testCase fromJsonBccWithAddresses:
 
 testCase fromJsonReplyToAbsent:
   let node = %*{"id": "id1", "email": "j@e.c", "mayDelete": false}
-  let res = Identity.fromJson(node)
+  let res = Identity.fromWire(node)
   assertOk res
   assertNone res.get().replyTo
 

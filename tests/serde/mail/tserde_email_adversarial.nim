@@ -13,14 +13,12 @@ import std/json
 import std/strutils
 
 import jmap_client/internal/mail/email
-import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/body
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/addresses
 import jmap_client/internal/mail/snippet
 import jmap_client/internal/mail/mail_filters
 import jmap_client/internal/mail/serde_email
-import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/mail/serde_mail_filters
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/types/validation
@@ -226,14 +224,14 @@ testCase filterHeaderColonPreserved: # scenario 110
 testCase snippetXssInSubject: # scenario 112
   ## HTML in subject preserved verbatim — no sanitisation at serde layer.
   let j = %*{"emailId": "e1", "subject": "<script>alert(1)</script>", "preview": nil}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   assertSomeEq res.get().subject, "<script>alert(1)</script>"
 
 testCase snippetExtraFieldIgnored: # scenario 113
   ## Extra unknown field preserved under Postel's law.
   let j = %*{"emailId": "e1", "subject": nil, "preview": nil, "unknownField": 42}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
 
 testCase emailAllWrongTypes: # scenario 114
@@ -368,6 +366,6 @@ testCase filterBeforeAfterContradiction: # scenario 122
 testCase snippetDanglingEmailId: # scenario 123
   ## Snippet with emailId not in any result set — no referential integrity check.
   let j = %*{"emailId": "nonExistentEmailId999", "subject": "orphan", "preview": nil}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   assertEq $res.get().emailId, "nonExistentEmailId999"

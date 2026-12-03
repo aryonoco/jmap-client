@@ -47,7 +47,7 @@ testCase tcapturedVacationGet:
       doAssert vr.subject.isSome, "captured fixture sets a subject"
       doAssert vr.textBody.isSome, "captured fixture sets a textBody"
       let rt =
-        VacationResponse.fromJson(vr.toJson()).expect("VacationResponse round-trip")
+        VacationResponse.fromWire(vr.toJson()).expect("VacationResponse round-trip")
       doAssert rt.isEnabled == vr.isEnabled, "isEnabled must round-trip"
       doAssert rt.subject == vr.subject, "subject must round-trip"
       doAssert rt.textBody == vr.textBody, "textBody must round-trip"

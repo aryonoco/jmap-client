@@ -18,6 +18,7 @@ import jmap_client/internal/mail/body
 import jmap_client/internal/mail/serde_headers
 import jmap_client/internal/mail/serde_body
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
 
@@ -58,7 +59,7 @@ testCase propRoundTripEmailHeader:
     let eh = rng.genEmailHeader(trial)
     lastInput = eh.name & ": " & eh.value
     let j = eh.toJson()
-    let rt = EmailHeader.fromJson(j).get()
+    let rt = EmailHeader.fromWire(j).get()
     doAssert rt.name == eh.name, "EmailHeader name mismatch"
     doAssert rt.value == eh.value, "EmailHeader value mismatch"
 
@@ -82,12 +83,12 @@ testCase propRoundTripEmailBodyValue:
     doAssert rt.isTruncated == bv.isTruncated, "EmailBodyValue isTruncated mismatch"
 
 testCase propRoundTripHeaderValue:
-  checkProperty "HeaderValue round-trip: parseHeaderValue(form, toJson(v)) == v":
+  checkProperty "HeaderValue round-trip: HeaderValue.fromWire(form, toJson(v)) == v":
     let form = rng.genHeaderForm()
     let v = rng.genHeaderValue(form)
     lastInput = $form
     let j = v.toJson()
-    let rt = parseHeaderValue(form, j).get()
+    let rt = HeaderValue.fromWire(form, j).get()
     doAssert rt.form == v.form, "HeaderValue form mismatch"
     case form
     of hfRaw:
@@ -154,7 +155,7 @@ testCase propParseHeaderValueTotality:
     let form = rng.genHeaderForm()
     let node = rng.genArbitraryJsonNode(2)
     lastInput = $form & " " & $node.kind
-    discard parseHeaderValue(form, node)
+    discard HeaderValue.fromWire(form, node)
 
 testCase propEmailBodyPartFromJsonTotality:
   checkPropertyN "EmailBodyPart.fromJson never crashes on arbitrary JSON",
@@ -174,7 +175,7 @@ testCase propEmailHeaderFromJsonTotality:
   checkPropertyN "EmailHeader.fromJson never crashes on arbitrary JSON", ThoroughTrials:
     let j = rng.genArbitraryJsonNode(2)
     lastInput = $j.kind
-    discard EmailHeader.fromJson(j)
+    discard EmailHeader.fromWire(j)
 
 testCase propEmailBodyValueFromJsonTotality:
   checkPropertyN "EmailBodyValue.fromJson never crashes on arbitrary JSON",
@@ -204,12 +205,12 @@ testCase propIdempotenceEmailBodyPart:
     doAssert j1 == j2, "EmailBodyPart idempotence violated"
 
 testCase propIdempotenceHeaderValue:
-  checkProperty "HeaderValue idempotence: toJson(parseHeaderValue(form, toJson(v))) == toJson(v)":
+  checkProperty "HeaderValue idempotence: toJson(HeaderValue.fromWire(form, toJson(v))) == toJson(v)":
     let form = rng.genHeaderForm()
     let v = rng.genHeaderValue(form)
     lastInput = $form
     let j1 = v.toJson()
-    let rt = parseHeaderValue(form, j1).get()
+    let rt = HeaderValue.fromWire(form, j1).get()
     let j2 = rt.toJson()
     doAssert j1 == j2, "HeaderValue idempotence violated"
 
@@ -218,7 +219,7 @@ testCase propIdempotenceEmailHeader:
     let eh = rng.genEmailHeader(trial)
     lastInput = eh.name
     let j1 = eh.toJson()
-    let rt = EmailHeader.fromJson(j1).get()
+    let rt = EmailHeader.fromWire(j1).get()
     let j2 = rt.toJson()
     doAssert j1 == j2, "EmailHeader idempotence violated"
 

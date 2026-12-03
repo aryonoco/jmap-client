@@ -24,7 +24,7 @@ import ../../mtestblock
 
 testCase fromJsonValid: # scenario 64
   let j = %*{"emailId": "e1", "subject": "Re: hi", "preview": "body fragment"}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   let ss = res.get()
   assertEq ss.emailId, parseIdFromServer("e1").get()
@@ -33,7 +33,7 @@ testCase fromJsonValid: # scenario 64
 
 testCase fromJsonNullSubjectPreview: # scenario 65
   let j = %*{"emailId": "e1", "subject": nil, "preview": nil}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   let ss = res.get()
   assertEq ss.emailId, parseIdFromServer("e1").get()
@@ -45,7 +45,7 @@ testCase fromJsonNullSubjectPreview: # scenario 65
 testCase fixtureRoundTrip:
   let original = makeSearchSnippet()
   let j = makeSearchSnippetJson()
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   let rt = res.get()
   assertEq rt.emailId, original.emailId

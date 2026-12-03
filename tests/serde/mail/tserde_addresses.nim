@@ -32,7 +32,7 @@ testCase toJsonEmailAddressWithoutName: # scenario 5
 
 testCase fromJsonEmailAddressValidWithName: # scenario 6
   let node = %*{"name": "Joe", "email": "joe@example.com"}
-  let res = EmailAddress.fromJson(node)
+  let res = EmailAddress.fromWire(node)
   assertOk res
   let ea = res.get()
   assertEq ea.email, "joe@example.com"
@@ -40,23 +40,23 @@ testCase fromJsonEmailAddressValidWithName: # scenario 6
 
 testCase fromJsonEmailAddressMissingEmail: # scenario 7
   let node = %*{"name": "Joe"}
-  assertErr EmailAddress.fromJson(node)
+  assertErr EmailAddress.fromWire(node)
 
 testCase fromJsonEmailAddressNullEmail: # scenario 8
   let node = %*{"name": "Joe", "email": nil}
-  assertErr EmailAddress.fromJson(node)
+  assertErr EmailAddress.fromWire(node)
 
 # ============= C. EmailAddress round-trip =============
 
 testCase roundTripEmailAddressWithName:
   let original = parseEmailAddress("joe@example.com", Opt.some("Joe")).get()
-  let roundTripped = EmailAddress.fromJson(original.toJson()).get()
+  let roundTripped = EmailAddress.fromWire(original.toJson()).get()
   assertEq roundTripped.email, original.email
   assertSomeEq roundTripped.name, "Joe"
 
 testCase roundTripEmailAddressWithoutName:
   let original = parseEmailAddress("joe@example.com").get()
-  let roundTripped = EmailAddress.fromJson(original.toJson()).get()
+  let roundTripped = EmailAddress.fromWire(original.toJson()).get()
   assertEq roundTripped.email, original.email
   assertNone roundTripped.name
 
@@ -64,23 +64,23 @@ testCase roundTripEmailAddressWithoutName:
 
 testCase fromJsonEmailAddressNameAbsent:
   let node = %*{"email": "joe@example.com"}
-  let res = EmailAddress.fromJson(node)
+  let res = EmailAddress.fromWire(node)
   assertOk res
   assertNone res.get().name
 
 testCase fromJsonEmailAddressNameNull:
   let node = %*{"name": nil, "email": "joe@example.com"}
-  let res = EmailAddress.fromJson(node)
+  let res = EmailAddress.fromWire(node)
   assertOk res
   assertNone res.get().name
 
 testCase fromJsonEmailAddressNotObject:
   let node = %"just a string"
-  assertErr EmailAddress.fromJson(node)
+  assertErr EmailAddress.fromWire(node)
 
 testCase fromJsonEmailAddressEmptyEmail:
   let node = %*{"email": ""}
-  assertErr EmailAddress.fromJson(node)
+  assertErr EmailAddress.fromWire(node)
 
 # ============= E. EmailAddressGroup serde =============
 
@@ -88,7 +88,7 @@ testCase roundTripEmailAddressGroupFull: # scenario 12
   let ea1 = parseEmailAddress("joe@example.com", Opt.some("Joe")).get()
   let ea2 = parseEmailAddress("jane@example.com", Opt.some("Jane")).get()
   let group = EmailAddressGroup(name: Opt.some("Team"), addresses: @[ea1, ea2])
-  let roundTripped = EmailAddressGroup.fromJson(group.toJson()).get()
+  let roundTripped = EmailAddressGroup.fromWire(group.toJson()).get()
   assertSomeEq roundTripped.name, "Team"
   assertLen roundTripped.addresses, 2
   assertEq roundTripped.addresses[0].email, "joe@example.com"
@@ -97,20 +97,20 @@ testCase roundTripEmailAddressGroupFull: # scenario 12
 testCase roundTripEmailAddressGroupNullName:
   let ea = parseEmailAddress("joe@example.com").get()
   let group = EmailAddressGroup(name: Opt.none(string), addresses: @[ea])
-  let roundTripped = EmailAddressGroup.fromJson(group.toJson()).get()
+  let roundTripped = EmailAddressGroup.fromWire(group.toJson()).get()
   assertNone roundTripped.name
   assertLen roundTripped.addresses, 1
 
 testCase roundTripEmailAddressGroupEmptyAddresses:
   let group = EmailAddressGroup(name: Opt.some("Empty"), addresses: @[])
-  let roundTripped = EmailAddressGroup.fromJson(group.toJson()).get()
+  let roundTripped = EmailAddressGroup.fromWire(group.toJson()).get()
   assertSomeEq roundTripped.name, "Empty"
   assertLen roundTripped.addresses, 0
 
 testCase fromJsonEmailAddressGroupMissingAddresses:
   let node = %*{"name": "Team"}
-  assertErr EmailAddressGroup.fromJson(node)
+  assertErr EmailAddressGroup.fromWire(node)
 
 testCase fromJsonEmailAddressGroupBadElement:
   let node = %*{"name": "Team", "addresses": [{"email": ""}]}
-  assertErr EmailAddressGroup.fromJson(node)
+  assertErr EmailAddressGroup.fromWire(node)

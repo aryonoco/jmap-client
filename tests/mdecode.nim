@@ -11,14 +11,15 @@ import std/json
 
 import results
 
-import jmap_client/internal/serialisation/decode
+import jmap_client/internal/mail/decode_mail
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/types/limits
+import jmap_client/internal/mail/headers
 
-export decode, limits
+export decode_mail, limits
 
 func prefixed(path: JsonPath, v: SerdeViolation): SerdeViolation =
   ## ``v`` with ``path`` in front of its own path, as if the literal had
@@ -82,6 +83,41 @@ proc fromWire*[T: ServerCapability | AccountCapabilityEntry](
     else:
       $(%*{uri: node})
   let decoded = decodeBody[UriKeyed[target]](text, defaultLimits())
+  if decoded.isOk:
+    let value = decoded.get().value.value
+    ok(value)
+  else:
+    var v = decoded.error().violation
+    if v.path.rawValue.len > 0:
+      v.path = JsonPath(rawValue: v.path.rawValue[1 .. ^1])
+    err(prefixed(path, v))
+
+type FormKeyed = object
+  ## A parsed header value as it travels: the value of a member that names
+  ## its form. It has no reader of its own without that form.
+  value*: HeaderValue
+
+proc readValue*(
+    r: var JmapReader, v: var FormKeyed
+) {.raises: [IOError, JmapReadError].} =
+  ## The header value in the object's one member, named by its form.
+  r.forMembers(wireKey):
+    let form = parseHeaderForm(wireKey).valueOr:
+      r.failInner(error)
+    r.withMember($form):
+      r.readHeaderValue(form, v.value)
+
+proc fromWire*(
+    target: typedesc[HeaderValue],
+    form: HeaderForm,
+    node: JsonNode,
+    path = emptyJsonPath(),
+): Result[HeaderValue, SerdeViolation] =
+  ## The literal read as a header value of ``form``; a violation's path
+  ## starts at the value, after ``path``.
+  discard $target
+  let text = $(%*{$form: node})
+  let decoded = decodeBody[FormKeyed](text, defaultLimits())
   if decoded.isOk:
     let value = decoded.get().value.value
     ok(value)

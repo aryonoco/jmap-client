@@ -34,7 +34,7 @@ testCase toJsonEmpty: # scenario 19
 # ============= B. KeywordSet fromJson =============
 
 testCase fromJsonValid: # scenario 20
-  let res = KeywordSet.fromJson(%*{"$seen": true})
+  let res = KeywordSet.fromWire(%*{"$seen": true})
   assertOk res
   let ks = res.get()
   assertLen ks, 1
@@ -43,7 +43,7 @@ testCase fromJsonValid: # scenario 20
 testCase fromJsonFalseValue: # scenario 21
   ## Explicit ``false`` for any keyword value is rejected structurally via
   ## ``svkEnumNotRecognised`` at the offending path.
-  let res = KeywordSet.fromJson(%*{"$seen": false})
+  let res = KeywordSet.fromWire(%*{"$seen": false})
   doAssert res.isErr
   doAssert res.error.kind == svkEnumNotRecognised
   doAssert res.error.rawValue == "false"
@@ -53,7 +53,7 @@ testCase fromJsonFalseValue: # scenario 21
 
 testCase roundTrip: # scenario 22
   let original = initKeywordSet(@[kwSeen, kwFlagged, kwDraft])
-  let roundTripped = KeywordSet.fromJson(original.toJson()).get()
+  let roundTripped = KeywordSet.fromWire(original.toJson()).get()
   assertLen roundTripped, 3
   doAssert kwSeen in roundTripped
   doAssert kwFlagged in roundTripped
