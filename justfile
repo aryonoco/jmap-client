@@ -836,6 +836,16 @@ lint-banned-imports:
     nim r --hints:off --warnings:off tests/lint/h22_banned_imports.nim
     @echo "H22 banned-import lint passed"
 
+# H23 reader modules. The typed reader is impure and reached only through
+# the pure doors: a read_*.nim module is imported only by another reader
+# module or a door; nothing under src/ casts effects away; readers, doors
+# and the scanner hold no cast and no std/json, and start with their push
+# pragma; parseJson survives only in the files not yet cut over.
+lint-reader-modules:
+    @echo "Running H23 reader-module lint..."
+    nim r --hints:off --warnings:off tests/lint/h23_reader_modules.nim
+    @echo "H23 reader-module lint passed"
+
 # H24 one results. Nim drops a repeated --path and lets the last new one
 # win, so a stray copy of `results` on the search path silently replaces
 # the pinned fork. The probe imports every decode dependency; exactly one
@@ -1098,7 +1108,7 @@ analyse:
 analyze: analyse
 
 # Run all code quality checks
-check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports analyse
+check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports lint-reader-modules analyse
     @echo "All quality checks passed"
 
 # =============================================================================
@@ -1112,7 +1122,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

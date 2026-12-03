@@ -27,6 +27,8 @@ import ./mwire_shims
 export mwire_shims
 import ./mwire_encode
 export mwire_encode
+import ./mdecode
+export mdecode
 
 {.push ruleOff: "hasDoc".}
 

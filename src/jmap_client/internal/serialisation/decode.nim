@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+
+## The doors to the typed reader (Layer 2). Pure functions: nim-serialization
+## wraps the read in its own effect block, because a memory input reads
+## nothing but the octets it was given. A failure leaves the reader as one
+## exception type of ours and is turned here into a ``DecodeError``.
+##
+## The reader modules are re-exported, because a generic door resolves the
+## reader of ``T`` where it is instantiated.
+
+{.push raises: [], noSideEffect.}
+{.experimental: "strictCaseObjects".}
+
+import ../types/limits
+import ../types/span
+import ./serde
+import ./read_core
+
+export read_core
+
+const byteOrderMark = "\xEF\xBB\xBF"
+
+func syntaxError(detail: string, offset: int): DecodeError =
+  ## A failure the reader did not describe, or a slice that holds no value.
+  DecodeError(
+    violation: SerdeViolation(
+      kind: svkSyntax, path: JsonPath(rawValue: @[]), syntaxDetail: detail
+    ),
+    offset: offset,
+  )
+
+func memoryError(limits: Limits): DecodeError =
+  ## A budget that was spent before the call began.
+  DecodeError(
+    violation: SerdeViolation(
+      kind: svkLimit,
+      path: JsonPath(rawValue: @[]),
+      limit: lkMemoryBytes,
+      configured: limits.maxMemoryBytes,
+    ),
+    offset: -1,
+  )
+
+func decodeRange[T](
+    body: openArray[char], first, last: int, limits: Limits, budget: int
+): Result[Decoded[T], DecodeError] =
+  ## ``body[first .. last]``, with offsets reported in the whole of ``body``.
+  ## The caller has checked the range.
+  let ctx = ReadContext(limits: limits, budget: budget, baseOffset: first)
+  try:
+    # Bound before `ok`: Nim 2.2.14 leaks a raising call's in-place result.
+    let decoded = JmapJson.decode(body.toOpenArray(first, last), Decoded[T], ctx)
+    ok(decoded)
+  except JmapReadError as e:
+    err(DecodeError(violation: e.violation, offset: e.offset))
+  except SerializationError as e:
+    err(syntaxError(e.msg, -1))
+
+func startsWithBom(body: openArray[char]): bool =
+  ## Whether a UTF-8 byte-order mark precedes the value.
+  if body.len < byteOrderMark.len:
+    return false
+  for i, c in byteOrderMark:
+    if body[i] != c:
+      return false
+  true
+
+func decodeBody*[T](
+    body: openArray[char], limits: Limits
+): Result[Decoded[T], DecodeError] =
+  ## One value of ``T`` filling the whole body; a byte-order mark before it
+  ## is dropped, and only white space and comments may follow it.
+  let first = if startsWithBom(body): byteOrderMark.len else: 0
+  decodeRange[T](body, first, body.len - 1, limits, limits.maxMemoryBytes)
+
+func decodeSliceWithin*[T](
+    body: openArray[char], span: Span, limits: Limits, budget: int
+): Result[Decoded[T], DecodeError] =
+  ## As ``decodeSlice``, with ``budget`` octets in place of
+  ## ``maxMemoryBytes``.
+  if span.a < 0 or span.b > body.len or span.a >= span.b:
+    return err(syntaxError("empty or out-of-range span", -1))
+  if budget < 0:
+    return err(memoryError(limits))
+  decodeRange[T](body, span.a, span.b - 1, limits, budget)
+
+func decodeSlice*[T](
+    body: openArray[char], span: Span, limits: Limits
+): Result[Decoded[T], DecodeError] =
+  ## One value of ``T`` filling ``body[span.a ..< span.b]``, with offsets in
+  ## the whole body.
+  decodeSliceWithin[T](body, span, limits, limits.maxMemoryBytes)

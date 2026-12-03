@@ -21,6 +21,8 @@ import std/json
 # on its fixture-replay assertion.
 import ../../m_l2_serde
 export m_l2_serde
+import ../../mdecode
+export mdecode
 
 template loadCapturedFixture*(name: static string): JsonNode =
   ## Embeds ``tests/testdata/captured/<name>.json`` at compile time and
@@ -32,6 +34,13 @@ template loadCapturedFixture*(name: static string): JsonNode =
   const path = "../../testdata/captured/" & name & ".json"
   const data = staticRead(path)
   parseJson(data)
+
+template loadCapturedText*(name: static string): string =
+  ## Embeds ``tests/testdata/captured/<name>.json`` at compile time and
+  ## returns its text octet for octet, for the typed decoder.
+  const path = "../../testdata/captured/" & name & ".json"
+  const data = staticRead(path)
+  data
 
 template forEachCapturedServer*(baseName: static string, fixture, body: untyped) =
   ## Loads ``<baseName>-stalwart.json``, ``<baseName>-james.json``, and
