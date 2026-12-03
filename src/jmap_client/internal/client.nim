@@ -35,12 +35,13 @@ import ./types/validation
 import ./types/errors
 import ./serialisation/serde
 import ./serialisation/serde_envelope
-import ./serialisation/serde_session
+import ./serialisation/decode
 import ./transport
 import ./types/identifiers
 import ./protocol/builder
 import ./protocol/dispatch
 import ./protocol/jmap_error
+import ./protocol/decode_errors
 import ./protocol/call_meta
 import ./transport/url_resolution
 import ./transport/classify
@@ -389,11 +390,10 @@ proc fetchSession*(client: JmapClient): JmapResult[Session] =
   let httpResp = client.transport.send(req).valueOr:
     return err(toJmapError(error))
   client.fireDebug(wdReceive, httpResp.body.toOpenArrayByte(0, httpResp.body.high))
-  let jsonNode = ?parseJmapJson(httpResp, rcSession, client.limits)
-  let session = ?Session.fromJson(jsonNode).mapErr(
-    proc(sv: SerdeViolation): JmapError =
-      jmapProtocol(protocolDecode(sv))
-  )
+  let body = ?sessionBody(httpResp, rcSession, client.limits)
+  let decoded = decodeBody[Session](body, client.limits).valueOr:
+    return err(toJmapError(error))
+  let session = decoded.value
   client.session = Opt.some(session)
   ok(session)
 

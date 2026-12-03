@@ -43,12 +43,18 @@ proc newBodyTransport(body: string, transportCap = 0): Transport =
 
 proc clientServing(body: string, maxResponseBytes: int, transportCap = 0): JmapClient =
   ## A client over ``newBodyTransport`` whose limits cap the body at
-  ## ``maxResponseBytes``.
+  ## ``maxResponseBytes``. The memory budget is the default's, not four
+  ## times this small cap: the session is decoded now, and these rows are
+  ## about the cap alone.
   initJmapClient(
     directEndpoint("https://example.com/jmap").get(),
     bearerCredential("test-token").get(),
     newBodyTransport(body, transportCap),
-    parseLimits(maxResponseBytes = maxResponseBytes).get(),
+    parseLimits(
+      maxResponseBytes = maxResponseBytes,
+      maxMemoryBytes = Opt.some(defaultLimits().maxMemoryBytes),
+    )
+      .get(),
   )
     .get()
 

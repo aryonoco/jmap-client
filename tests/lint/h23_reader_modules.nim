@@ -38,9 +38,10 @@ const
     "src/jmap_client/internal/mail/decode_mail.nim",
   ]
   Scanner = "src/jmap_client/internal/serialisation/scan.nim"
-  NotYetCutOver = ["src/jmap_client/internal/transport/classify.nim"]
-    ## Files that still parse a body with ``std/json``. Each leaves this list
-    ## when its body goes through a door.
+  NotYetCutOver: array[0, string] = []
+    ## Files that still parse a body with ``std/json``. Each left this list
+    ## when its body went through a door; it stays, empty, so a rule that
+    ## reads it cannot quietly start exempting a file again.
   ReaderPush = "{.push raises: [].}"
   DoorPush = "{.push raises: [], noSideEffect.}"
   JsonModules = ["json", "std/json", "pure/json"]
@@ -199,6 +200,7 @@ const
     ),
     ("src/jmap_client/internal/serialisation/decode.nim", "{.push raises: [].}"),
     ("src/jmap_client/internal/serialisation/serde.nim", "let n = parseJson(s)"),
+    ("src/jmap_client/internal/transport/classify.nim", "let n = parseJson(s)"),
   ]
   MustPass = [
     (
@@ -211,7 +213,6 @@ const
     ),
     ("src/jmap_client/internal/client.nim", "# {.cast(noSideEffect).}:\nimport ./ready"),
     ("src/jmap_client/internal/client.nim", "import std/json\nlet broadcast = 1"),
-    ("src/jmap_client/internal/transport/classify.nim", "let n = parseJson(s)"),
     ("src/jmap_client/internal/serialisation/serde.nim", "## std/json's parseJson"),
     (
       "src/jmap_client/internal/serialisation/read_x.nim",

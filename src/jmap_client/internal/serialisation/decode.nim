@@ -71,22 +71,23 @@ func decodeRange[T](
   except SerializationError as e:
     err(syntaxError(e.msg, -1))
 
-func startsWithBom(body: openArray[char]): bool =
-  ## Whether a UTF-8 byte-order mark precedes the value.
+func valueStart*(body: openArray[char]): int =
+  ## Where the value begins: after a UTF-8 byte-order mark, if one leads.
   if body.len < byteOrderMark.len:
-    return false
+    return 0
   for i, c in byteOrderMark:
     if body[i] != c:
-      return false
-  true
+      return 0
+  byteOrderMark.len
 
 func decodeBody*[T](
     body: openArray[char], limits: Limits
 ): Result[Decoded[T], DecodeError] =
   ## One value of ``T`` filling the whole body; a byte-order mark before it
   ## is dropped, and only white space and comments may follow it.
-  let first = if startsWithBom(body): byteOrderMark.len else: 0
-  decodeRange[T](body, first, body.len - 1, limits, limits.maxMemoryBytes, soCaller)
+  decodeRange[T](
+    body, valueStart(body), body.len - 1, limits, limits.maxMemoryBytes, soCaller
+  )
 
 func decodeSpan[T](
     body: openArray[char], span: Span, limits: Limits, budget: int, slice: SliceOrigin
