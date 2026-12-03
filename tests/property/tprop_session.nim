@@ -3,7 +3,6 @@
 
 ## Property-based tests for Session and UriTemplate.
 
-import std/json
 import std/random
 import std/tables
 
@@ -199,7 +198,7 @@ testCase propSessionWithRandomCapabilities:
     let coreCap = parseServerCapability(
         "urn:ietf:params:jmap:core",
         Opt.some(genCoreCapabilities(rng)),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
       .get()
     var caps = @[coreCap]
@@ -219,7 +218,7 @@ testCase propSessionCoreCapabilitiesPreserved:
     var args = makeSessionArgs()
     args.capabilities = @[
       parseServerCapability(
-        "urn:ietf:params:jmap:core", Opt.some(randomCore), Opt.none(JsonNode)
+        "urn:ietf:params:jmap:core", Opt.some(randomCore), Opt.none(RawJson)
       )
         .get()
     ]

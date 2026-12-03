@@ -229,7 +229,7 @@ testCase rfc8620_S1_8_rawUriPreservedForVendorExtension:
   let sc = parseServerCapability(
       "https://vendor.example/custom",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   doAssert sc.uri == "https://vendor.example/custom"
@@ -567,10 +567,10 @@ testCase rfc8620_S3_6_1_rfc7807ExtrasPreservesExtraFields:
   ## Non-standard fields in the problem details object are preserved in extras.
   let extra = %*{"vendor-field": "vendor-value"}
   let re = requestError(
-    "urn:ietf:params:jmap:error:unknownCapability", extras = Opt.some(extra)
+    "urn:ietf:params:jmap:error:unknownCapability", extras = Opt.some(toRaw(extra))
   )
   doAssert re.extras.isSome
-  doAssert re.extras.get()["vendor-field"].getStr() == "vendor-value"
+  doAssert parseJson(re.extras.get().text)["vendor-field"].getStr() == "vendor-value"
 
 # =============================================================================
 # S3.6.2 — Method-Level Errors (RFC 8620 section 3.6.2)
@@ -1043,7 +1043,7 @@ testCase rfc8620_S3_6_1_requestErrorAllRfc7807Fields:
     title = Opt.some("Rate Limit"),
     detail = Opt.some("Too many requests"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(newJObject()),
+    extras = Opt.some(toRaw(newJObject())),
   )
   doAssert re.kind == retLimit
   doAssert re.status.get() == 400

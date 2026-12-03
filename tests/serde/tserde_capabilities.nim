@@ -244,7 +244,7 @@ testCase serverCapabilityDeserUnknownUri:
   assertEq cap.uri, "https://vendor.example/ext"
   let raw = cap.asRawData()
   assertSome raw
-  doAssert raw.get(){"maxFoosFinangled"} != nil
+  doAssert parseJson(raw.get().text){"maxFoosFinangled"} != nil
 
 testCase serverCapabilityDeserKnownNonCoreUri:
   let r = ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJObject()).get()
@@ -260,7 +260,7 @@ testCase serverCapabilityToJsonDiscardArmEmitsEmpty:
   ## ckMail is a discard arm at session scope — RFC 8621 §1.3.1 declares
   ## it empty; toJson emits the empty object regardless of payload.
   let mailCap = parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
     .get()
   let j = mailCap.toJson()
@@ -392,13 +392,12 @@ testCase serverCapabilityNestedRawDataRoundTrip:
   doAssert rt == cap
 
 testCase serverCapabilityJNullDataNonDiscardArm:
-  ## Documents behaviour when server sends null for a rawXxxData arm.
-  ## JNull projects through ownData to be replaced by newJObject() (the
-  ## valueOr fallback in parseServerCapability).
+  ## Documents behaviour when server sends null for a rawXxxData arm: the
+  ## null is kept as its text; only an absent node becomes ``{}``.
   let r = ServerCapability.fromJson("urn:ietf:params:jmap:mdn", newJNull()).get()
   let raw = r.asRawData()
   assertSome raw
-  doAssert raw.get().kind == JNull
+  doAssert raw.get().text == "null"
 
 # =============================================================================
 # D. Deep-copy mutation isolation
@@ -407,7 +406,7 @@ testCase serverCapabilityJNullDataNonDiscardArm:
 testCase serverCapabilityOwnDataMutationIsolation:
   ## Deserialise a ServerCapability for a non-core, non-discard kind from
   ## a shared JsonNode, then mutate the original JsonNode and verify the
-  ## capability's payload is unaffected (proving ownData deep-copies).
+  ## capability's payload is unaffected (the payload is text, not a ref).
   let sharedData = %*{"key": "original", "nested": {"inner": 42}}
   let cap = ServerCapability.fromJson("urn:ietf:params:jmap:quota", sharedData).get()
   # Mutate the original shared JsonNode
@@ -417,7 +416,7 @@ testCase serverCapabilityOwnDataMutationIsolation:
   # Verify the capability's rawData is unaffected by the mutation
   let rawOpt = cap.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   assertEq raw{"key"}.getStr(""), "original"
   assertEq raw{"nested"}{"inner"}.getBiggestInt(0), 42
   doAssert raw{"newField"}.isNil,
@@ -461,7 +460,7 @@ testCase equalityHelperCapEqDifferentKind:
   ## Verify capEq returns false for capabilities with different kinds.
   let coreCap = makeCoreServerCap(zeroCoreCaps())
   let mailCap = parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
     .get()
   doAssert not capEq(coreCap, mailCap), "capEq must return false for different kinds"
@@ -543,7 +542,7 @@ testCase serverCapabilityToJsonReturnsIndependentCopy:
   j["injected"] = %"corrupted"
   let rawOpt = cap.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   doAssert raw{"injected"}.isNil,
     "toJson must return an independent copy — mutation must not propagate"
   doAssert raw{"original"}.getStr("") == "value", "original data must be intact"
@@ -558,7 +557,7 @@ testCase accountCapabilityEntryToJsonReturnsIndependentCopy:
   j["injected"] = %"corrupted"
   let rawOpt = entry.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   doAssert raw{"injected"}.isNil,
     "toJson must return an independent copy — mutation must not propagate"
   doAssert raw{"original"}.getStr("") == "value", "original data must be intact"

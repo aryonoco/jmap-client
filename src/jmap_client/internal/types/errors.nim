@@ -11,7 +11,7 @@
 {.experimental: "strictCaseObjects".}
 
 import std/strutils
-from std/json import JsonNode
+import ./raw_json
 
 import results
 
@@ -85,7 +85,7 @@ type RequestError* = object
   title*: Opt[string] ## RFC 7807 "title" field
   detail*: Opt[string] ## RFC 7807 "detail" field
   limit*: Opt[string] ## which limit was exceeded (retLimit only)
-  extras*: Opt[JsonNode] ## non-standard fields, lossless preservation
+  extras*: Opt[RawJson] ## non-standard fields, lossless preservation
 
 func kind*(re: RequestError): RequestErrorKind =
   ## Returns the parsed error kind variant.
@@ -107,7 +107,7 @@ func requestError*(
     title: Opt[string] = Opt.none(string),
     detail: Opt[string] = Opt.none(string),
     limit: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): RequestError =
   ## Auto-parses rawType string to the corresponding enum variant via parseRequestErrorKind.
   return RequestError(
@@ -202,8 +202,9 @@ type MethodError* = object
   kind: MethodErrorKind ## module-private; derived from rawType
   rawType*: string ## always populated — lossless round-trip
   description*: Opt[string] ## RFC "description" field
-  extras*: Opt[JsonNode]
-    ## non-standard fields, lossless preservation. P19 exception (A22b): forward-compatibility for unknown server fields.
+  extras*: Opt[RawJson]
+    ## non-standard fields, lossless preservation: forward-compatibility for
+    ## unknown server fields.
 
 func kind*(me: MethodError): MethodErrorKind =
   ## Returns the parsed error kind variant.
@@ -212,7 +213,7 @@ func kind*(me: MethodError): MethodErrorKind =
 func methodError*(
     rawType: string,
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): MethodError =
   ## Auto-parses rawType string to the corresponding enum variant via parseMethodErrorKind.
   return MethodError(
@@ -296,8 +297,9 @@ type SetError* = object
   ## bearing rawType strings without wire data to ``setUnknown``.
   rawType*: string ## always populated — lossless round-trip
   description*: Opt[string] ## optional human-readable description
-  extras*: Opt[JsonNode]
-    ## non-standard fields, lossless preservation. P19 exception (A22b): forward-compatibility for unknown server fields.
+  extras*: Opt[RawJson]
+    ## non-standard fields, lossless preservation: forward-compatibility for
+    ## unknown server fields.
   case kind*: SetErrorKind
   of setInvalidProperties:
     properties*: seq[string] ## RFC 8620 §5.3 SHOULD: invalid property names
@@ -333,7 +335,7 @@ template seFieldsPlain(lit: untyped): SetError =
 func setError*(
     rawType: string,
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## For non-variant-specific set errors. Defensively maps the six
   ## required-payload variants (invalidProperties, alreadyExists,
@@ -394,7 +396,7 @@ func setErrorInvalidProperties*(
     rawType: string,
     properties: seq[string],
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setInvalidProperties`` — carries the invalid property names (RFC 8620 §5.3).
   return SetError(
@@ -409,7 +411,7 @@ func setErrorAlreadyExists*(
     rawType: string,
     existingId: Id,
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setAlreadyExists`` — carries the existing record's ID (RFC 8620 §5.4).
   return SetError(
@@ -424,7 +426,7 @@ func setErrorBlobNotFound*(
     rawType: string,
     notFound: seq[BlobId],
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setBlobNotFound`` — carries the unresolved blob
   ## IDs (RFC 8621 §4.6 MUST).
@@ -440,7 +442,7 @@ func setErrorInvalidEmail*(
     rawType: string,
     propertyNames: seq[string],
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setInvalidEmail`` — carries the names of invalid
   ## Email properties (RFC 8621 §7.5 SHOULD).
@@ -456,7 +458,7 @@ func setErrorTooManyRecipients*(
     rawType: string,
     cap: UnsignedInt,
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setTooManyRecipients`` — carries the server's
   ## recipient cap (RFC 8621 §7.5 MUST).
@@ -472,7 +474,7 @@ func setErrorInvalidRecipients*(
     rawType: string,
     addresses: seq[string],
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setInvalidRecipients`` — carries the recipient
   ## addresses that failed validation (RFC 8621 §7.5 MUST).
@@ -488,7 +490,7 @@ func setErrorTooLarge*(
     rawType: string,
     maxSize: Opt[UnsignedInt] = Opt.none(UnsignedInt),
     description: Opt[string] = Opt.none(string),
-    extras: Opt[JsonNode] = Opt.none(JsonNode),
+    extras: Opt[RawJson] = Opt.none(RawJson),
 ): SetError =
   ## Constructor for ``setTooLarge`` — carries the server's optional size
   ## cap (RFC 8621 §7.5 SHOULD). ``maxSize`` defaults to ``Opt.none`` so

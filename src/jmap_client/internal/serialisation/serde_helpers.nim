@@ -16,6 +16,7 @@ import std/sets
 import std/tables
 
 import ../types
+import ../types/raw_json
 import ./serde
 import ./serde_diagnostics
 
@@ -130,9 +131,13 @@ func wrapInner*[T](
     return ok(r.get())
   return err(SerdeViolation(kind: svkFieldParserFailed, path: path, inner: r.error))
 
-func collectExtras*(node: JsonNode, knownKeys: openArray[string]): Opt[JsonNode] =
-  ## Collect non-standard fields from a JSON object into ``Opt[JsonNode]``.
-  ## Returns ``Opt.none`` when no extra fields exist.
+func collectExtras*(
+    node: JsonNode, knownKeys: openArray[string], path: JsonPath
+): Result[Opt[RawJson], SerdeViolation] =
+  ## Join the non-standard members of a JSON object into one object's text.
+  ## ``Opt.none`` when there are none. The text is the rendered tree, so it is
+  ## valid UTF-8 for any parsed input; a refusal is still reported at
+  ## ``path`` rather than dropped.
   ## Precondition: caller has verified ``node.kind == JObject``.
   var extras = newJObject()
   var found = false
@@ -140,9 +145,10 @@ func collectExtras*(node: JsonNode, knownKeys: openArray[string]): Opt[JsonNode]
     if key notin knownKeys:
       extras[key] = val
       found = true
-  if found:
-    return Opt.some(extras)
-  return Opt.none(JsonNode)
+  if not found:
+    return ok(Opt.none(RawJson))
+  let raw = ?wrapInner(parseRawJson($extras), path)
+  return ok(Opt.some(raw))
 
 func parseIdArray*(node: JsonNode, path: JsonPath): Result[seq[Id], SerdeViolation] =
   ## Validate ``node`` as a JSON array and parse each element as a

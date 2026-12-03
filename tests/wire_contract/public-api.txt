@@ -934,8 +934,8 @@ proc syncEmails (client: JmapClient, accountId: AccountId, sinceState: JmapState
 ## jmap_client/internal/protocol/builder
 type BuiltRequest
 type RequestBuilder
-func addCapabilityInvocation (b: sink RequestBuilder, capability: CapabilityUri, methodName: MethodNameLiteral, args: JsonNode): Result[(RequestBuilder, ResponseHandle[JsonNode]), ValidationError]
-func addEcho (b: sink RequestBuilder, args: JsonNode): (RequestBuilder, ResponseHandle[JsonNode])
+func addCapabilityInvocation (b: sink RequestBuilder, capability: CapabilityUri, methodName: MethodNameLiteral, args: JsonNode): Result[(RequestBuilder, ResponseHandle[RawJson]), ValidationError]
+func addEcho (b: sink RequestBuilder, args: JsonNode): (RequestBuilder, ResponseHandle[RawJson])
 func capabilities (b: RequestBuilder): seq[string]
 func directIds (ids: openArray[Id]): Opt[Referencable[seq[Id]]]
 func freeze (b: sink RequestBuilder): BuiltRequest
@@ -1044,7 +1044,7 @@ iterator created [T; U](r: SetResponse[T, U]): tuple[id: CreationId, value: T]
 func destroyAfterSuccess (ifInState: Opt[JmapState] = Opt.none(JmapState)): CopyDestroyMode
 iterator destroyFailures [T; U](r: SetResponse[T, U]): tuple[id: Id, error: SetError]
 iterator destroyed [T; U](r: SetResponse[T, U]): Id
-func fromJson (T: typedesc[JsonNode], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[JsonNode, SerdeViolation]
+func fromJson (T: typedesc[RawJson], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[RawJson, SerdeViolation]
 func fromJson [T; R:type](R: typedesc[ChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[ChangesResponse[T], SerdeViolation]
 func fromJson [T; R:type](R: typedesc[CopyResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[CopyResponse[T], SerdeViolation]
 func fromJson [T; R:type](R: typedesc[GetResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[GetResponse[T], SerdeViolation]
@@ -1054,10 +1054,8 @@ func fromJson [T; U; R:type](R: typedesc[SetResponse[T, U]], node: JsonNode, pat
 func keepOriginals (): CopyDestroyMode
 func toJson [T; C; U](req: SetRequest[T, C, U]): JsonNode
 func toJson [T; CopyItem](req: CopyRequest[T, CopyItem]): JsonNode
-func toJson [T; U](resp: SetResponse[T, U]): JsonNode
 func toJson [T](req: ChangesRequest[T]): JsonNode
 func toJson [T](req: GetRequest[T]): JsonNode
-func toJson [T](resp: CopyResponse[T]): JsonNode
 iterator updateFailures [T; U](r: SetResponse[T, U]): tuple[id: Id, error: SetError]
 iterator updated [T; U](r: SetResponse[T, U]): tuple[id: Id, serverEcho: Opt[U]]
 
@@ -1090,7 +1088,7 @@ type AccountCapabilityEntry
 type MailAccountCapabilities
 type SubmissionAccountCapabilities
 func asMailAccountCapabilities (e: AccountCapabilityEntry): Opt[MailAccountCapabilities]
-func asRawData (e: AccountCapabilityEntry): Opt[JsonNode]
+func asRawData (e: AccountCapabilityEntry): Opt[RawJson]
 func asSubmissionAccountCapabilities (e: AccountCapabilityEntry): Opt[SubmissionAccountCapabilities]
 func hash (e: AccountCapabilityEntry): Hash
 
@@ -1102,7 +1100,7 @@ type CapabilityUri
 type CoreCapabilities
 type ServerCapability
 func asCoreCapabilities (c: ServerCapability): Opt[CoreCapabilities]
-func asRawData (c: ServerCapability): Opt[JsonNode]
+func asRawData (c: ServerCapability): Opt[RawJson]
 func capabilityUri (kind: CapabilityKind): Opt[string]
 enumfield ckBlob
 enumfield ckCalendars

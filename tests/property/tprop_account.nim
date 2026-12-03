@@ -48,7 +48,7 @@ testCase propAccountCapabilitiesPreservedRegardlessOfReadOnly:
       "urn:ietf:params:jmap:mail",
       Opt.some(mailCaps),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
     .get()
 

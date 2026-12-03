@@ -37,21 +37,21 @@ let testAccount = parseAccount(
         "urn:ietf:params:jmap:mail",
         Opt.some(makeMailAccountCapabilities()),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get(),
       parseAccountCapabilityEntry(
         "https://vendor1.example/ext",
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.some(%*{"v": 1}),
+        Opt.some(toRaw(%*{"v": 1})),
       )
         .get(),
       parseAccountCapabilityEntry(
         "https://vendor2.example/ext",
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.some(%*{"v": 2}),
+        Opt.some(toRaw(%*{"v": 2})),
       )
         .get(),
     ],
@@ -72,21 +72,21 @@ let goldenAccount1 = parseAccount(
         "urn:ietf:params:jmap:mail",
         Opt.some(makeMailAccountCapabilities()),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get(),
       parseAccountCapabilityEntry(
         "urn:ietf:params:jmap:contacts",
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.some(newJObject()),
+        Opt.some(toRaw(newJObject())),
       )
         .get(),
       parseAccountCapabilityEntry(
         "https://example.com/apis/foobar",
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.some(%*{"maxFoo": 42}),
+        Opt.some(toRaw(%*{"maxFoo": 42})),
       )
         .get(),
     ],
@@ -102,7 +102,7 @@ let goldenAccount2 = parseAccount(
         "urn:ietf:params:jmap:mail",
         Opt.some(makeMailAccountCapabilities()),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get()
     ],
@@ -132,25 +132,29 @@ let goldenState = parseJmapState("75128aab4b1b").get()
 
 let goldenCaps = @[
   parseServerCapability(
-    "urn:ietf:params:jmap:core", Opt.some(testCoreCaps), Opt.none(JsonNode)
+    "urn:ietf:params:jmap:core", Opt.some(testCoreCaps), Opt.none(RawJson)
   )
     .get(),
   parseServerCapability(
-    "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+    "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
   )
     .get(),
   parseServerCapability(
-    "urn:ietf:params:jmap:contacts", Opt.none(CoreCapabilities), Opt.some(newJObject())
+    "urn:ietf:params:jmap:contacts",
+    Opt.none(CoreCapabilities),
+    Opt.some(toRaw(newJObject())),
   )
     .get(),
   parseServerCapability(
     "https://example.com/apis/foobar",
     Opt.none(CoreCapabilities),
-    Opt.some(%*{"maxFoo": 42}),
+    Opt.some(toRaw(%*{"maxFoo": 42})),
   )
     .get(),
   parseServerCapability(
-    "https://vendor2.example/ext", Opt.none(CoreCapabilities), Opt.some(%*{"v": 2})
+    "https://vendor2.example/ext",
+    Opt.none(CoreCapabilities),
+    Opt.some(toRaw(%*{"v": 2})),
   )
     .get(),
 ]
@@ -241,7 +245,7 @@ testCase parseSessionMissingCkCore:
   assertErrFields parseSession(
     capabilities = @[
       parseServerCapability(
-        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
       )
         .get()
     ],
@@ -681,7 +685,7 @@ testCase accountFindCapabilityByUriFoundVendor:
   let result = findCapabilityByUri(testAccount, "https://vendor2.example/ext")
   assertSome result
   doAssert result.get().kind == ckUnknown
-  doAssert result.get().asRawData().get() == %*{"v": 2}
+  doAssert parseJson(result.get().asRawData().get().text) == %*{"v": 2}
 
 testCase accountFindCapabilityByUriNotFound2:
   ## findCapabilityByUri(account) returns none for absent URI.
@@ -691,10 +695,10 @@ testCase accountFindCapabilityByUriVendorExtension:
   ## findCapabilityByUri(account) disambiguates between multiple ckUnknown entries.
   let result1 = findCapabilityByUri(testAccount, "https://vendor1.example/ext")
   assertSome result1
-  doAssert result1.get().asRawData().get() == %*{"v": 1}
+  doAssert parseJson(result1.get().asRawData().get().text) == %*{"v": 1}
   let result2 = findCapabilityByUri(testAccount, "https://vendor2.example/ext")
   assertSome result2
-  doAssert result2.get().asRawData().get() == %*{"v": 2}
+  doAssert parseJson(result2.get().asRawData().get().text) == %*{"v": 2}
 
 testCase accountHasCapabilityCkUnknown:
   ## hasCapability returns true for ckUnknown when vendor extensions exist.

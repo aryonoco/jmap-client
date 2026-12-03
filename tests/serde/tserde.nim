@@ -77,19 +77,18 @@ testCase jsonPathEscapes:
 
 testCase collectExtrasNone:
   let node = %*{"a": 1, "b": 2}
-  let extras = collectExtras(node, ["a", "b"])
+  let extras = collectExtras(node, ["a", "b"], emptyJsonPath()).get()
   assertNone extras
 
 testCase collectExtrasSome:
   let node = %*{"a": 1, "b": 2, "c": 3}
-  let extras = collectExtras(node, ["a"])
+  let extras = collectExtras(node, ["a"], emptyJsonPath()).get()
   assertSome extras
-  doAssert extras.get(){"b"} != nil
-  doAssert extras.get(){"c"} != nil
+  doAssert parseJson(extras.get().text) == %*{"b": 2, "c": 3}
 
 testCase collectExtrasEmptyObject:
   let node = newJObject()
-  let extras = collectExtras(node, ["a", "b"])
+  let extras = collectExtras(node, ["a", "b"], emptyJsonPath()).get()
   assertNone extras
 
 # =============================================================================
@@ -416,9 +415,9 @@ testCase expectKindMcdcKindMismatchNonNil:
 testCase collectExtrasMixedKnownUnknown:
   ## Three known + two unknown keys: only the two unknown are collected.
   let obj = %*{"a": 1, "b": 2, "c": 3, "x": 4, "y": 5}
-  let extras = collectExtras(obj, ["a", "b", "c"])
+  let extras = collectExtras(obj, ["a", "b", "c"], emptyJsonPath()).get()
   assertSome extras
-  let e = extras.get()
+  let e = parseJson(extras.get().text)
   doAssert e{"x"} != nil
   doAssert e{"y"} != nil
   doAssert e{"a"}.isNil, "known key 'a' must not be in extras"

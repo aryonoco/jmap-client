@@ -15,7 +15,7 @@ import ./validation
 
 type RawJson* {.ruleOff: "objects".} = object
   ## Sealed Pattern-A object; ``rawText`` is module-private. Only the decoder
-  ## constructs it, through ``parseRawJson``.
+  ## constructs it, through ``parseRawJson`` or ``rawEmptyObject``.
   rawText: string
 
 func parseRawJson*(text: sink string): Result[RawJson, ValidationError] =
@@ -36,3 +36,8 @@ func `$`*(r: RawJson): string =
 func `==`*(a, b: RawJson): bool =
   ## Octet equality.
   a.rawText == b.rawText
+
+func rawEmptyObject*(): RawJson =
+  ## The text ``{}``: what a raw capability arm holds when the server sent
+  ## no data for it.
+  RawJson(rawText: "{}")

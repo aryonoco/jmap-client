@@ -12,8 +12,8 @@
 ## a two-parse identity check after A16: ``Response.toJson`` is
 ## deleted, so the meta-test pins that ``Response.fromJson`` is
 ## deterministic over the captured wire shape (parse twice → equal
-## values).  ``Session.toJson`` and ``RequestError.toJson`` are
-## hub-public and continue to round-trip directly.
+## values).  ``Session.toJson`` and ``RequestError.toJson`` live in test
+## support and continue to round-trip directly.
 ##
 ## Out of scope: byte-equal equality after re-emission.  Server
 ## maps ordering, whitespace, and server-keyed maps with no client-
@@ -27,6 +27,7 @@
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
+import ../../mwire_encode
 import ../../mtestblock
 
 template roundtripResponse(name: static string) =

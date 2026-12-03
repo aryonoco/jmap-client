@@ -25,6 +25,8 @@ import ./m_l2_serde
 export m_l2_serde
 import ./mwire_shims
 export mwire_shims
+import ./mwire_encode
+export mwire_encode
 
 {.push ruleOff: "hasDoc".}
 

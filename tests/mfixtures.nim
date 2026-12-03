@@ -32,6 +32,7 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/types/errors
+import jmap_client/internal/types/raw_json
 
 import jmap_client/internal/mail/types
 import jmap_client/internal/mail/email
@@ -53,6 +54,8 @@ import jmap_client/internal/protocol/call_meta
 import ./m_l2_serde
 export m_l2_serde
 import ./mwire_shims
+import ./mwire_encode
+export mwire_encode
 export mwire_shims
 
 proc zeroUint*(): UnsignedInt =
@@ -159,7 +162,7 @@ proc makeCoreCapsWithLimits*(
     .get()
 
 proc makeCoreServerCap*(caps = zeroCoreCaps()): ServerCapability =
-  parseServerCapability("urn:ietf:params:jmap:core", Opt.some(caps), Opt.none(JsonNode))
+  parseServerCapability("urn:ietf:params:jmap:core", Opt.some(caps), Opt.none(RawJson))
     .get()
 
 proc makeGoldenDownloadUrl*(): UriTemplate =
@@ -236,7 +239,7 @@ proc makeMailAccountEntry*(
     "urn:ietf:params:jmap:mail",
     Opt.some(caps),
     Opt.none(SubmissionAccountCapabilities),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
     .get()
 
@@ -247,7 +250,7 @@ proc makeSubmissionAccountEntry*(
     "urn:ietf:params:jmap:submission",
     Opt.none(MailAccountCapabilities),
     Opt.some(caps),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
     .get()
 
@@ -256,7 +259,7 @@ proc makeVacationAccountEntry*(): AccountCapabilityEntry =
     "urn:ietf:params:jmap:vacationresponse",
     Opt.none(MailAccountCapabilities),
     Opt.none(SubmissionAccountCapabilities),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
     .get()
 
@@ -267,7 +270,7 @@ proc makeRawAccountEntry*(
     uri,
     Opt.none(MailAccountCapabilities),
     Opt.none(SubmissionAccountCapabilities),
-    Opt.some(data),
+    Opt.some(data.toRaw),
   )
     .get()
 
@@ -393,31 +396,29 @@ proc makeFastmailSession*(): SessionArgs =
     capabilities: @[
       makeCoreServerCap(realisticCoreCaps()),
       parseServerCapability(
-        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
       )
         .get(),
       parseServerCapability(
-        "urn:ietf:params:jmap:submission",
-        Opt.none(CoreCapabilities),
-        Opt.none(JsonNode),
+        "urn:ietf:params:jmap:submission", Opt.none(CoreCapabilities), Opt.none(RawJson)
       )
         .get(),
       parseServerCapability(
         "urn:ietf:params:jmap:vacationresponse",
         Opt.none(CoreCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get(),
       parseServerCapability(
         "https://www.fastmail.com/dev/contacts",
         Opt.none(CoreCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get(),
       parseServerCapability(
         "https://www.fastmail.com/dev/blob",
         Opt.none(CoreCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
         .get(),
     ],
@@ -519,7 +520,7 @@ proc makeCyrusSession*(): SessionArgs =
     capabilities: @[
       makeCoreServerCap(realisticCoreCaps()),
       parseServerCapability(
-        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+        "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
       )
         .get(),
     ],

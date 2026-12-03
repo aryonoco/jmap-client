@@ -1017,7 +1017,7 @@
 ## MethodError [jmap_client/internal/types/errors]
   rawType*: string
   description*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
 
 ## MethodErrorKind [jmap_client/internal/types/errors]
   metServerUnavailable = "serverUnavailable"
@@ -1346,7 +1346,7 @@
   title*: Opt[string]
   detail*: Opt[string]
   limit*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
 
 ## RequestErrorKind [jmap_client/internal/types/errors]
   retUnknownCapability = "urn:ietf:params:jmap:error:unknownCapability"
@@ -1434,7 +1434,7 @@
 ## SetError [jmap_client/internal/types/errors]
   rawType*: string
   description*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
   case kind*: SetErrorKind
   of setInvalidProperties:
     properties*: seq[string]

@@ -520,7 +520,7 @@ testCase sessionCoreCapabilityMismatchedRawUri:
   ## is present.
   let args = makeSessionArgs()
   let weirdCap = parseServerCapability(
-      "urn:NOT:core", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:NOT:core", Opt.none(CoreCapabilities), Opt.some(toRaw(newJObject()))
     )
     .get()
   doAssert weirdCap.kind == ckUnknown
@@ -997,12 +997,13 @@ testCase setErrorAlreadyExistsWithExtrasContainingProperties:
   ## variant-specific existingId field.
   let extras = newJObject()
   extras["properties"] = %*["from", "subject"]
-  let se =
-    setErrorAlreadyExists("alreadyExists", makeId("exist1"), extras = Opt.some(extras))
+  let se = setErrorAlreadyExists(
+    "alreadyExists", makeId("exist1"), extras = Opt.some(toRaw(extras))
+  )
   doAssert se.kind == setAlreadyExists
   doAssert $se.existingId == "exist1"
   doAssert se.extras.isSome
-  doAssert se.extras.get()["properties"].len == 2
+  doAssert parseJson(se.extras.get().text)["properties"].len == 2
 
 testCase setErrorInvalidPropertiesWithExtrasContainingExistingId:
   ## Construct invalidProperties with extras containing an "existingId" key.
@@ -1011,63 +1012,54 @@ testCase setErrorInvalidPropertiesWithExtrasContainingExistingId:
   let extras = newJObject()
   extras["existingId"] = %"fake-id"
   let se = setErrorInvalidProperties(
-    "invalidProperties", @["badProp"], extras = Opt.some(extras)
+    "invalidProperties", @["badProp"], extras = Opt.some(toRaw(extras))
   )
   doAssert se.kind == setInvalidProperties
   doAssert se.properties == @["badProp"]
   doAssert se.extras.isSome
-  doAssert se.extras.get()["existingId"].getStr() == "fake-id"
+  doAssert parseJson(se.extras.get().text)["existingId"].getStr() == "fake-id"
 
 # =============================================================================
-# 5.1) JsonNode ref-sharing documentation tests
+# 5.1) Raw text is a value: no ref sharing
 # =============================================================================
-# Under ARC, JsonNode is a ref type. Storing a ref in a type and then mutating
-# the original means the mutation is visible through the type. These tests
-# document this behaviour for three ref-holding types.
+# Raw data was once a JsonNode ref, so mutating the tree a value was built
+# from showed through the value. It is now RawJson text; these tests pin that
+# a later mutation of the source tree is not visible.
 
-testCase jsonNodeAliasingInAccountCapability:
-  ## AccountCapabilityEntry's rawXxxData arms hold a JsonNode ref —
-  ## mutations after construction through the L1 smart constructor are
-  ## visible. Documented ARC behaviour. The L2 serde layer deep-copies
-  ## via ``ownData`` to insulate against this on the fromJson path.
+testCase rawTextNotAliasedInAccountCapability:
   let data = newJObject()
   data["original"] = newJString("value")
   let entry = parseAccountCapabilityEntry(
       "https://vendor.example/ext",
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.some(data),
+      Opt.some(toRaw(data)),
     )
     .get()
   data["injected"] = newJString("evil")
   let raw = entry.asRawData()
   doAssert raw.isSome
-  doAssert raw.get().hasKey("injected")
+  doAssert not parseJson(raw.get().text).hasKey("injected")
 
-testCase jsonNodeAliasingInServerCapability:
-  ## ServerCapability's rawXxxData arms hold a JsonNode ref — mutations
-  ## after construction through the L1 smart constructor are visible.
-  ## Documented ARC behaviour; L2 deep-copies via ``ownData``.
+testCase rawTextNotAliasedInServerCapability:
   let rawData = newJObject()
   rawData["original"] = newJString("value")
   let cap = parseServerCapability(
-      "urn:ietf:params:jmap:quota", Opt.none(CoreCapabilities), Opt.some(rawData)
+      "urn:ietf:params:jmap:quota", Opt.none(CoreCapabilities), Opt.some(toRaw(rawData))
     )
     .get()
   rawData["injected"] = newJString("evil")
   let raw = cap.asRawData()
   doAssert raw.isSome
-  doAssert raw.get().hasKey("injected")
+  doAssert not parseJson(raw.get().text).hasKey("injected")
 
-testCase jsonNodeAliasingInMethodErrorExtras:
-  ## MethodError.extras (when Opt.some(jsonNode)) is a JsonNode ref —
-  ## mutations after construction are visible. Documented ARC behaviour.
+testCase rawTextNotAliasedInMethodErrorExtras:
   let extras = newJObject()
   extras["original"] = newJString("value")
-  let me = methodError("serverFail", extras = Opt.some(extras))
+  let me = methodError("serverFail", extras = Opt.some(toRaw(extras)))
   extras["injected"] = newJString("evil")
   doAssert me.extras.isSome
-  doAssert me.extras.get().hasKey("injected")
+  doAssert not parseJson(me.extras.get().text).hasKey("injected")
 
 # =============================================================================
 # 5.2) Session adversarial scenarios
@@ -1099,11 +1091,11 @@ testCase sessionDuplicateCkCore:
     )
     .get()
   let cap1 = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps1), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps1), Opt.none(RawJson)
     )
     .get()
   let cap2 = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps2), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps2), Opt.none(RawJson)
     )
     .get()
   let args = makeSessionArgs()
@@ -1130,19 +1122,19 @@ testCase sessionFindCapabilityCkUnknown:
   let vendor1 = parseServerCapability(
       "https://vendor.example.com/ext1",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let vendor2 = parseServerCapability(
       "https://vendor.example.com/ext2",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let vendor3 = parseServerCapability(
       "https://vendor.example.com/ext3",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let args = makeSessionArgs()

@@ -37,7 +37,7 @@ testCase sharedHelpers:
   doAssert e.typeName == "Test"
 
   let node = %*{"a": 1, "extra": 2}
-  let extras = collectExtras(node, ["a"])
+  let extras = collectExtras(node, ["a"], emptyJsonPath()).get()
   assertSome extras
 
 # =============================================================================

@@ -15,8 +15,7 @@
 ## post-A4). Sparse ``/get`` responses are typed via the
 ## ``Partial*`` family registered as getter-only JMAP entities
 ## (Decision D3.6 post-A3.6). Serialisation direction stays
-## governed by D3.7: response types are ``fromJson``-only with the
-## ``SetResponse.toJson`` and ``CopyResponse.toJson`` exceptions.
+## governed by D3.7: response types are ``fromJson``-only.
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
@@ -27,6 +26,7 @@ import std/tables
 
 import ../types
 import ../types/envelope
+import ../types/raw_json
 import ../serialisation/serde
 import ../serialisation/serde_diagnostics
 import ../serialisation/serde_envelope
@@ -35,19 +35,21 @@ import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 
 # =============================================================================
-# JsonNode pass-through fromJson — the Core/echo escape hatch
+# RawJson fromJson — the Core/echo and vendor-invocation escape hatch
 # =============================================================================
 
 func fromJson*(
-    T: typedesc[JsonNode], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[JsonNode, SerdeViolation] =
-  ## Trivial identity resolver for ``Core/echo`` and similar
-  ## raw-argument extractors that hand back the wire object verbatim.
-  ## Lets ``initResponseHandle[JsonNode]`` resolve via the standard
-  ## mixin chain without a callback escape hatch.
+    T: typedesc[RawJson], node: JsonNode, path: JsonPath = emptyJsonPath()
+): Result[RawJson, SerdeViolation] =
+  ## Hands back the arguments of a ``Core/echo`` or vendor response as
+  ## text, so ``initResponseHandle[RawJson]`` resolves through the
+  ## standard mixin chain. Invocation arguments are always an object
+  ## (RFC 8620 §3.2), so an absent node is the nil-node violation.
   discard $T # consumed for nimalyzer params rule
-  discard path
-  return ok(node)
+  if node.isNil:
+    return
+      err(SerdeViolation(kind: svkNilNode, path: path, expectedKindForNil: JObject))
+  return wrapInner(parseRawJson($node), path)
 
 # =============================================================================
 # Lenient Option helpers (internal, not exported)
@@ -595,106 +597,6 @@ func toJson*[T, CopyItem](req: CopyRequest[T, CopyItem]): JsonNode =
     node["onSuccessDestroyOriginal"] = %true
     for s in req.destroyMode.destroyIfInState:
       node["destroyFromIfInState"] = s.toJson()
-  return node
-
-# =============================================================================
-# Response toJson — split merged Result tables back to the wire shape
-# =============================================================================
-# Round-trip helpers used primarily by tests and fixtures: ``fromJson``
-# merges parallel wire maps into typed Result tables; these helpers
-# reverse the projection. Production code consumes responses, never
-# emits them — but the round-trip is load-bearing for serde tests.
-
-func emitSplitCreateResults[T](
-    createResults: WireMap[CreationId, Result[T, SetError]], node: JsonNode
-) =
-  ## Splits a merged ``createResults`` table into the wire ``created`` and
-  ## ``notCreated`` maps; either key is omitted when its bucket is empty.
-  ## ``T.toJson`` resolves at instantiation via ``mixin``.
-  mixin toJson
-  var created = newJObject()
-  var notCreated = newJObject()
-  for cid, r in createResults:
-    if r.isOk:
-      created[$cid] = r.get().toJson()
-    else:
-      notCreated[$cid] = r.error().toJson()
-  if created.len > 0:
-    node["created"] = created
-  if notCreated.len > 0:
-    node["notCreated"] = notCreated
-
-func emitSplitUpdateResults[U](
-    updateResults: WireMap[Id, Result[Opt[U], SetError]], node: JsonNode
-) =
-  ## Splits a merged ``updateResults`` table into ``updated`` and
-  ## ``notUpdated`` wire maps. ``Opt.none(U)`` → JSON null;
-  ## ``Opt.some(u)`` → ``u.toJson()`` (RFC 8620 §5.3). ``U.toJson``
-  ## resolves at instantiation via ``mixin``.
-  mixin toJson
-  var updated = newJObject()
-  var notUpdated = newJObject()
-  for id, r in updateResults:
-    if r.isOk:
-      let inner = r.get()
-      updated[$id] =
-        if inner.isSome:
-          inner.get().toJson()
-        else:
-          newJNull()
-    else:
-      notUpdated[$id] = r.error().toJson()
-  if updated.len > 0:
-    node["updated"] = updated
-  if notUpdated.len > 0:
-    node["notUpdated"] = notUpdated
-
-func emitSplitDestroyResults(
-    destroyResults: WireMap[Id, Result[void, SetError]], node: JsonNode
-) =
-  ## Splits a merged ``destroyResults`` table into the wire ``destroyed``
-  ## array and ``notDestroyed`` map. Empty buckets omit their key.
-  var destroyed = newJArray()
-  var notDestroyed = newJObject()
-  for id, r in destroyResults:
-    if r.isOk:
-      destroyed.add(id.toJson())
-    else:
-      notDestroyed[$id] = r.error().toJson()
-  if destroyed.len > 0:
-    node["destroyed"] = destroyed
-  if notDestroyed.len > 0:
-    node["notDestroyed"] = notDestroyed
-
-func toJson*[T, U](resp: SetResponse[T, U]): JsonNode =
-  ## Serialise SetResponse[T, U] back to the RFC 8620 §5.3 wire shape:
-  ## merged Result tables split into parallel created/notCreated,
-  ## updated/notUpdated, destroyed/notDestroyed maps. ``T.toJson`` and
-  ## ``U.toJson`` resolve at instantiation via ``mixin``.
-  mixin toJson
-  var node = newJObject()
-  node["accountId"] = resp.accountId.toJson()
-  for s in resp.oldState:
-    node["oldState"] = s.toJson()
-  for s in resp.newState:
-    node["newState"] = s.toJson()
-  emitSplitCreateResults(resp.createResults, node)
-  emitSplitUpdateResults[U](resp.updateResults, node)
-  emitSplitDestroyResults(resp.destroyResults, node)
-  return node
-
-func toJson*[T](resp: CopyResponse[T]): JsonNode =
-  ## Serialise CopyResponse[T] back to the RFC 8620 §5.4 wire shape.
-  ## Only ``createResults`` to split; copy has no update/destroy branches.
-  mixin toJson
-  var node = newJObject()
-  node["fromAccountId"] = resp.fromAccountId.toJson()
-  node["accountId"] = resp.accountId.toJson()
-  for s in resp.oldState:
-    node["oldState"] = s.toJson()
-  for s in resp.newState:
-    node["newState"] = s.toJson()
-  emitSplitCreateResults(resp.createResults, node)
   return node
 
 # =============================================================================

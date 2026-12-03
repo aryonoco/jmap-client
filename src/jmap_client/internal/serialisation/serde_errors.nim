@@ -34,26 +34,6 @@ func optInt(node: JsonNode, key: string): Opt[int] =
 
 const RequestErrorKnownKeys = ["type", "status", "title", "detail", "limit"]
 
-func toJson*(re: RequestError): JsonNode =
-  ## Serialise RequestError to RFC 7807 problem details JSON.
-  ## Extras with keys colliding with standard fields are silently skipped
-  ## to prevent manual construction from corrupting the wire format.
-  var node = newJObject()
-  node["type"] = %re.rawType
-  for v in re.status:
-    node["status"] = %v
-  for v in re.title:
-    node["title"] = %v
-  for v in re.detail:
-    node["detail"] = %v
-  for v in re.limit:
-    node["limit"] = %v
-  for extras in re.extras:
-    for key, val in extras.pairs:
-      if key notin RequestErrorKnownKeys:
-        node[key] = val
-  return node
-
 func fromJson*(
     T: typedesc[RequestError], node: JsonNode, path: JsonPath = emptyJsonPath()
 ): Result[RequestError, SerdeViolation] =
@@ -67,7 +47,7 @@ func fromJson*(
   let title = optString(node, "title")
   let detail = optString(node, "detail")
   let limit = optString(node, "limit")
-  let extras = collectExtras(node, RequestErrorKnownKeys)
+  let extras = ?collectExtras(node, RequestErrorKnownKeys, path)
   return ok(
     requestError(
       rawType = rawType,
@@ -85,19 +65,6 @@ func fromJson*(
 
 const MethodErrorKnownKeys = ["type", "description"]
 
-func toJson*(me: MethodError): JsonNode =
-  ## Serialise MethodError to JSON (RFC 8620 §3.6.2).
-  ## Extras with keys colliding with standard fields are silently skipped.
-  var node = newJObject()
-  node["type"] = %me.rawType
-  for v in me.description:
-    node["description"] = %v
-  for extras in me.extras:
-    for key, val in extras.pairs:
-      if key notin MethodErrorKnownKeys:
-        node[key] = val
-  return node
-
 func fromJson*(
     T: typedesc[MethodError], node: JsonNode, path: JsonPath = emptyJsonPath()
 ): Result[MethodError, SerdeViolation] =
@@ -108,7 +75,7 @@ func fromJson*(
   let rawType = typeNode.getStr("")
   ?nonEmptyStr(rawType, "type field", path / "type")
   let description = optString(node, "description")
-  let extras = collectExtras(node, MethodErrorKnownKeys)
+  let extras = ?collectExtras(node, MethodErrorKnownKeys, path)
   return ok(methodError(rawType = rawType, description = description, extras = extras))
 
 # =============================================================================
@@ -117,10 +84,10 @@ func fromJson*(
 
 func setErrorKnownKeys(kind: SetErrorKind): seq[string] =
   ## Returns the set of known JSON keys for a given SetError variant.
-  ## Used by both toJson and fromJson to determine which keys belong in
-  ## extras. Each payload-bearing variant names its RFC wire field so
-  ## parsers on a non-matching variant preserve the field in ``extras``
-  ## rather than silently dropping it (Decision 1.7C: lossless).
+  ## Determines which keys belong in extras. Each payload-bearing variant
+  ## names its RFC wire field so parsers on a non-matching variant
+  ## preserve the field in ``extras`` rather than silently dropping it
+  ## (Decision 1.7C: lossless).
   case kind
   of setInvalidProperties:
     return @["type", "description", "properties"]
@@ -138,44 +105,6 @@ func setErrorKnownKeys(kind: SetErrorKind): seq[string] =
     return @["type", "description", "maxSize"]
   else:
     return @["type", "description"]
-
-func toJson*(se: SetError): JsonNode =
-  ## Serialise SetError to JSON (RFC 8620 §5.3 / §5.4, RFC 8621 §4.6 / §7.5).
-  ## Extras with keys colliding with standard or variant-specific fields
-  ## are silently skipped. Seven payload-bearing arms emit their RFC-named
-  ## field; ``setTooLarge`` omits ``maxSize`` when ``Opt.none`` (SHOULD,
-  ## not MUST, per §7.5).
-  var node = newJObject()
-  node["type"] = %se.rawType
-  for v in se.description:
-    node["description"] = %v
-  case se.kind
-  of setInvalidProperties:
-    node["properties"] = %se.properties
-  of setAlreadyExists:
-    node["existingId"] = %($se.existingId)
-  of setBlobNotFound:
-    var arr = newJArray()
-    for id in se.notFound:
-      arr.add(%($id))
-    node["notFound"] = arr
-  of setInvalidEmail:
-    node["properties"] = %se.invalidEmailPropertyNames
-  of setTooManyRecipients:
-    node["maxRecipients"] = %se.maxRecipientCount.toInt64
-  of setInvalidRecipients:
-    node["invalidRecipients"] = %se.invalidRecipients
-  of setTooLarge:
-    for v in se.maxSizeOctets:
-      node["maxSize"] = %v.toInt64
-  else:
-    discard
-  for extras in se.extras:
-    let knownKeys = setErrorKnownKeys(se.kind)
-    for key, val in extras.pairs:
-      if key notin knownKeys:
-        node[key] = val
-  return node
 
 func parseStringArrayField(
     node: JsonNode, fieldName: string, path: JsonPath
@@ -196,7 +125,7 @@ func parseStringArrayField(
 func fromJsonBlobNotFound(
     rawType: string,
     description: Opt[string],
-    extras: Opt[JsonNode],
+    extras: Opt[RawJson],
     node: JsonNode,
     path: JsonPath,
 ): Result[SetError, SerdeViolation] =
@@ -218,7 +147,7 @@ func fromJsonBlobNotFound(
 func fromJsonInvalidEmail(
     rawType: string,
     description: Opt[string],
-    extras: Opt[JsonNode],
+    extras: Opt[RawJson],
     node: JsonNode,
     path: JsonPath,
 ): Result[SetError, SerdeViolation] =
@@ -233,7 +162,7 @@ func fromJsonInvalidEmail(
 func fromJsonTooManyRecipients(
     rawType: string,
     description: Opt[string],
-    extras: Opt[JsonNode],
+    extras: Opt[RawJson],
     node: JsonNode,
     path: JsonPath,
 ): Result[SetError, SerdeViolation] =
@@ -251,7 +180,7 @@ func fromJsonTooManyRecipients(
 func fromJsonInvalidRecipients(
     rawType: string,
     description: Opt[string],
-    extras: Opt[JsonNode],
+    extras: Opt[RawJson],
     node: JsonNode,
     path: JsonPath,
 ): Result[SetError, SerdeViolation] =
@@ -264,7 +193,7 @@ func fromJsonInvalidRecipients(
   return ok(setErrorInvalidRecipients(rawType, addrs, description, extras))
 
 func fromJsonTooLarge(
-    rawType: string, description: Opt[string], extras: Opt[JsonNode], node: JsonNode
+    rawType: string, description: Opt[string], extras: Opt[RawJson], node: JsonNode
 ): SetError =
   ## Parses ``setTooLarge`` payload — the server's optional size cap
   ## (RFC 8621 §7.5 SHOULD). Absent ``maxSize`` yields an ``Opt.none``
@@ -281,7 +210,7 @@ func fromJsonTooLarge(
 func fromJsonInvalidProperties(
     rawType: string,
     description: Opt[string],
-    extras: Opt[JsonNode],
+    extras: Opt[RawJson],
     node: JsonNode,
     path: JsonPath,
 ): Result[SetError, SerdeViolation] =
@@ -294,7 +223,7 @@ func fromJsonInvalidProperties(
   return ok(setErrorInvalidProperties(rawType, properties, description, extras))
 
 func fromJsonAlreadyExists(
-    rawType: string, description: Opt[string], extras: Opt[JsonNode], node: JsonNode
+    rawType: string, description: Opt[string], extras: Opt[RawJson], node: JsonNode
 ): SetError =
   ## Parses ``setAlreadyExists`` payload — the existing record's ID
   ## (RFC 8620 §5.4 MUST).
@@ -320,7 +249,7 @@ func fromJson*(
   let description = optString(node, "description")
   let kind = parseSetErrorKind(rawType)
   let knownKeys = setErrorKnownKeys(kind)
-  let extras = collectExtras(node, knownKeys)
+  let extras = ?collectExtras(node, knownKeys, path)
   case kind
   of setInvalidProperties:
     return fromJsonInvalidProperties(rawType, description, extras, node, path)

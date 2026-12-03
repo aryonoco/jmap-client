@@ -10,9 +10,9 @@
 import std/hashes
 import std/parseutils
 import std/strutils
-from std/json import JsonNode, newJObject
 
 import ./validation
+import ./raw_json
 import ./wire_containers
 import ./identifiers
 import ./capabilities
@@ -222,14 +222,9 @@ type Session* {.ruleOff: "objects".} = object
   ##
   ## **Threading.** Value type: assignment copies, and no accessor
   ## mutates one — the accessors are L1-pure (``{.push raises: [],
-  ## noSideEffect.}``). Copies are not independent, though: each
-  ## aliases the raw ``JsonNode`` payload of any forward-compat
-  ## capability arm (the ``ServerCapability`` values in ``additional``,
-  ## the ``AccountCapabilityEntry`` values inside ``accounts``), and
-  ## under ``--mm:arc`` reference counts are not atomic, so even
-  ## read-side use of aliasing copies from two threads is a race. A
-  ## Session moves between threads; it is never shared. Hold one per
-  ## thread — moved in, or parsed independently.
+  ## noSideEffect.}``). The raw payload of a forward-compat capability
+  ## arm is ``RawJson`` text, a value, so a copy shares no reference
+  ## with its source.
   core*: CoreCapabilities
   additional*: seq[ServerCapability]
   accounts*: WireMap[AccountId, Account]
@@ -248,7 +243,7 @@ func capabilities*(s: Session): seq[ServerCapability] =
   ## well-formed core URI plus ``Opt.some(core)``; ``.get()`` cannot Err
   ## under this invariant.
   let coreCap =
-    parseServerCapability(CoreCapabilityUri, Opt.some(s.core), Opt.none(JsonNode)).get()
+    parseServerCapability(CoreCapabilityUri, Opt.some(s.core), Opt.none(RawJson)).get()
   result = @[coreCap]
   for cap in s.additional:
     result.add(cap)
@@ -585,7 +580,7 @@ func findCapability*(session: Session, kind: CapabilityKind): Opt[ServerCapabili
   ## ``.get()`` cannot Err under this invariant.
   if kind == ckCore:
     let coreCap = parseServerCapability(
-        CoreCapabilityUri, Opt.some(session.core), Opt.none(JsonNode)
+        CoreCapabilityUri, Opt.some(session.core), Opt.none(RawJson)
       )
       .get()
     return Opt.some(coreCap)
@@ -601,7 +596,7 @@ func findCapabilityByUri*(session: Session, uri: string): Opt[ServerCapability] 
   ## proves ``parseServerCapability(...).get()`` is total.
   if uri == CoreCapabilityUri:
     let coreCap = parseServerCapability(
-        CoreCapabilityUri, Opt.some(session.core), Opt.none(JsonNode)
+        CoreCapabilityUri, Opt.some(session.core), Opt.none(RawJson)
       )
       .get()
     return Opt.some(coreCap)

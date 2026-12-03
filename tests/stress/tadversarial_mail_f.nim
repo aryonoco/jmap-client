@@ -671,7 +671,7 @@ testCase setErrorExtrasIntegrationGroup:
     let err = res.get().createResults[cid].error
     assertEq err.kind, setInvalidProperties
     doAssert err.extras.isSome
-    let extras = err.extras.get()
+    let extras = parseJson(err.extras.get().text)
     # Unknown-key preservation: vendorExtension isn't in knownKeys.
     doAssert extras{"vendorExtension"} != nil
     assertEq extras{"vendorExtension"}.getStr(), "custom-string"
@@ -708,7 +708,7 @@ testCase setErrorExtrasIntegrationGroup:
     assertEq err.kind, setUnknown
     assertEq err.rawType, "vendorCustomError"
     doAssert err.extras.isSome
-    let extras = err.extras.get()
+    let extras = parseJson(err.extras.get().text)
     assertEq extras{"vendorKey"}.getInt(), 42
     doAssert extras{"payload"} != nil
     doAssert extras{"longKey"} != nil
@@ -735,7 +735,7 @@ testCase setErrorExtrasIntegrationGroup:
     # Duplicates preserved in the known-key seq[Id] payload.
     assertEq err.notFound.len, 3
     doAssert err.extras.isSome
-    assertEq err.extras.get(){"serverHint"}.getStr(), "retry after GC"
+    assertEq parseJson(err.extras.get().text){"serverHint"}.getStr(), "retry after GC"
 
 # =============================================================================
 # Block 3 — Conflict-algebra corner cases

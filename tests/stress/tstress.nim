@@ -140,19 +140,19 @@ testCase stressCombinatorialSession:
   let caps = @[
     makeCoreServerCap(realisticCoreCaps()),
     parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
       .get(),
     parseServerCapability(
       "https://vendor.example.com/ext1",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
       "https://vendor.example.com/ext2",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
   ]

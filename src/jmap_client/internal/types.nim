@@ -63,8 +63,9 @@ export field_echo
 export credential except authorizationHeaderValue
 export session_endpoint except asDirectUrl, asDiscoveryDomain
 export limits
-# ``parseRawJson`` is the decoder's constructor; consumers only read raw text.
-export raw_json except parseRawJson
+# ``parseRawJson`` and ``rawEmptyObject`` are the decoder's constructors;
+# consumers only read raw text.
+export raw_json except parseRawJson, rawEmptyObject
 # The octet functions and the owned constructors are the decoder's: it charges
 # its budget by the first and hands over a sequence it allocated by the second.
 export wire_containers except

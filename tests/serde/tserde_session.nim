@@ -424,61 +424,69 @@ testCase sessionToJsonPreservesAll12StandardCapabilityUris:
   let coreCaps = zeroCoreCaps()
   let capabilities = @[
     parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps), Opt.none(RawJson)
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:submission", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:submission", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
       .get(),
     parseServerCapability(
       "urn:ietf:params:jmap:vacationresponse",
       Opt.none(CoreCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get(),
     parseServerCapability(
       "urn:ietf:params:jmap:websocket",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:mdn", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:ietf:params:jmap:mdn",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
       "urn:ietf:params:jmap:smimeverify",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:blob", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:ietf:params:jmap:blob",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:quota", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:ietf:params:jmap:quota",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
       "urn:ietf:params:jmap:contacts",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
       "urn:ietf:params:jmap:calendars",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
-      "urn:ietf:params:jmap:sieve", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:ietf:params:jmap:sieve",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
   ]

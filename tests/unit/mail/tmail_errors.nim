@@ -65,7 +65,8 @@ testCase invalidRecipientAddressesValid: # scenario 62
 
 testCase invalidRecipientAddressesMalformed: # scenario 63
   # Missing payload falls back to setUnknown via defensive setError.
-  let se = setError("invalidRecipients", extras = Opt.some(%*{"invalidRecipients": 42}))
+  let se =
+    setError("invalidRecipients", extras = Opt.some(toRaw(%*{"invalidRecipients": 42})))
   assertNone se.invalidRecipientAddresses
 
 testCase notFoundBlobIdsValid: # scenario 64
@@ -77,7 +78,8 @@ testCase notFoundBlobIdsValid: # scenario 64
   assertEq $se.notFoundBlobIds.get()[0], "blob1"
 
 testCase notFoundBlobIdsMalformed: # scenario 65
-  let se = setError("blobNotFound", extras = Opt.some(%*{"notFound": "not-array"}))
+  let se =
+    setError("blobNotFound", extras = Opt.some(toRaw(%*{"notFound": "not-array"})))
   assertNone se.notFoundBlobIds
 
 testCase maxSizeValid: # scenario 66
@@ -94,7 +96,7 @@ testCase invalidEmailPropertiesValid: # scenario 68
   assertEq se.invalidEmailProperties.get(), @["from", "to"]
 
 testCase invalidEmailPropertiesMalformed: # scenario 69
-  let se = setError("invalidEmail", extras = Opt.some(%*{"properties": 42}))
+  let se = setError("invalidEmail", extras = Opt.some(toRaw(%*{"properties": 42})))
   assertNone se.invalidEmailProperties
 
 # --- Additional edge cases ---

@@ -271,8 +271,8 @@ testCase propRequestErrorExtrasPreservation:
     # If original had extras, verify they survived.
     if re.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in re.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(re.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
     # If limit was set, verify it survived.
     doAssert rt.limit == re.limit, "limit field not preserved"
@@ -286,8 +286,8 @@ testCase propMethodErrorExtrasPreservation:
     let rt = MethodError.fromJson(j).get()
     if me.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in me.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(me.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
 
 testCase propSetErrorExtrasPreservation:
@@ -299,8 +299,8 @@ testCase propSetErrorExtrasPreservation:
     let rt = SetError.fromJson(j).get()
     if se.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in se.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(se.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
 
 # =============================================================================

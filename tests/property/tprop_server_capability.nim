@@ -40,7 +40,7 @@ testCase propServerCapabilityEveryArmExercised:
     )
     .get()
   let coreCap = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps), Opt.none(RawJson)
     )
     .get()
   doAssert coreCap == ServerCapability.fromJson(coreCap.uri, coreCap.toJson()).get()
@@ -51,7 +51,7 @@ testCase propServerCapabilityEveryArmExercised:
   ]
   for uri in discardUris:
     let cap =
-      parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.none(JsonNode)).get()
+      parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.none(RawJson)).get()
     let rt = ServerCapability.fromJson(uri, cap.toJson()).get()
     doAssert rt == cap, "discard-arm round-trip mismatch for " & uri
 
@@ -64,7 +64,7 @@ testCase propServerCapabilityEveryArmExercised:
   ]
   for uri in rawUris:
     let cap = parseServerCapability(
-        uri, Opt.none(CoreCapabilities), Opt.some(%*{"key": "value"})
+        uri, Opt.none(CoreCapabilities), Opt.some(toRaw(%*{"key": "value"}))
       )
       .get()
     let rt = ServerCapability.fromJson(uri, cap.toJson()).get()

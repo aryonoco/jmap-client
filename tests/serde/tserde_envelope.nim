@@ -572,7 +572,7 @@ testCase errorInvocationServerFailWireFormat:
   ## Error invocation with serverFail type and extras.
   let extras = newJObject()
   extras["retryAfter"] = %30
-  let me = methodError("serverFail", Opt.some("Try again"), Opt.some(extras))
+  let me = methodError("serverFail", Opt.some("Try again"), Opt.some(toRaw(extras)))
   let inv = parseInvocation("error", me.toJson(), makeMcid("c5")).get()
   let j = inv.toJson()
   let elems = j.getElems(@[])

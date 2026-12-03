@@ -17,6 +17,7 @@ import ./serde_diagnostics
 import ./serde_helpers
 import ./serde_primitives
 import ../types
+import ../types/raw_json
 import ../types/capabilities
 import ../types/account_capability_schemas
 import ../types/session as types_session
@@ -96,39 +97,12 @@ func fromJson*(
 # ServerCapability
 # =============================================================================
 
-func ownData(data: JsonNode): JsonNode =
-  ## Deep-copy a JsonNode to avoid ARC double-free on shared refs.
-  ## Mirrors the pattern used by AccountCapabilityEntry.fromJson.
+func rawData(data: JsonNode, path: JsonPath): Result[RawJson, SerdeViolation] =
+  ## A raw capability arm's text: the rendered tree, or ``{}`` when the
+  ## member carried no node at all.
   if data.isNil:
-    return newJObject()
-  return data.copy()
-
-func toJson*(cap: ServerCapability): JsonNode =
-  ## Serialise capability data (not the URI key — handled by Session.toJson).
-  ## ckCore renders typed; ckMail/ckSubmission/ckVacationResponse render
-  ## as the empty object per RFC 8621 §1.3; ``rawXxxData``-bearing arms
-  ## deep-copy the JsonNode to prevent callers from mutating internal
-  ## state through the returned ref. The ``case .isOk of true: ...
-  ## .unsafeValue`` pattern is strict-safe (the inner case proves the
-  ## Opt's discriminator) and panic-free under ``--panics:on``.
-  case cap.kind
-  of ckCore:
-    let coreOpt = cap.asCoreCapabilities()
-    case coreOpt.isOk
-    of true:
-      coreOpt.unsafeValue.toJson()
-    of false:
-      newJObject()
-  of ckMail, ckSubmission, ckVacationResponse:
-    newJObject()
-  of ckWebsocket, ckMdn, ckSmimeVerify, ckBlob, ckQuota, ckContacts, ckCalendars,
-      ckSieve, ckUnknown:
-    let dataOpt = cap.asRawData()
-    case dataOpt.isOk
-    of true:
-      dataOpt.unsafeValue.copy()
-    of false:
-      newJObject()
+    return ok(rawEmptyObject())
+  return wrapInner(parseRawJson($data), path)
 
 func fromJson*(
     T: typedesc[ServerCapability],
@@ -138,7 +112,7 @@ func fromJson*(
 ): Result[ServerCapability, SerdeViolation] =
   ## Deserialise a capability from its URI and JSON data. Delegates to
   ## the L1 smart constructor via ``wrapInner``; ckCore parses the typed
-  ## payload, all other arms carry the deep-copied JsonNode (discard
+  ## payload, all other arms carry the data as ``RawJson`` text (discard
   ## arms drop it silently downstream).
   discard $T # consumed for nimalyzer params rule
   let parsedKind = parseCapabilityKind(uri)
@@ -146,9 +120,11 @@ func fromJson*(
     ?expectKind(data, JObject, path)
     let core = ?CoreCapabilities.fromJson(data, path)
     return
-      wrapInner(parseServerCapability(uri, Opt.some(core), Opt.none(JsonNode)), path)
+      wrapInner(parseServerCapability(uri, Opt.some(core), Opt.none(RawJson)), path)
   return wrapInner(
-    parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.some(ownData(data))),
+    parseServerCapability(
+      uri, Opt.none(CoreCapabilities), Opt.some(?rawData(data, path))
+    ),
     path,
   )
 
@@ -272,38 +248,6 @@ func fromJson*(
     path,
   )
 
-func toJson*(entry: AccountCapabilityEntry): JsonNode =
-  ## Serialise the capability data (URI key handled by Account.toJson).
-  ## ckMail/ckSubmission render typed; ckVacationResponse is the empty
-  ## object (RFC 8621 §1.3.3 presence-only); ``rawXxxData`` arms deep-
-  ## copy so callers can't mutate internal state. ``case .isOk of true:
-  ## .unsafeValue`` is strict-safe and panic-free.
-  case entry.kind
-  of ckMail:
-    let mailOpt = entry.asMailAccountCapabilities()
-    case mailOpt.isOk
-    of true:
-      mailOpt.unsafeValue.toJson()
-    of false:
-      newJObject()
-  of ckSubmission:
-    let subOpt = entry.asSubmissionAccountCapabilities()
-    case subOpt.isOk
-    of true:
-      subOpt.unsafeValue.toJson()
-    of false:
-      newJObject()
-  of ckVacationResponse:
-    newJObject()
-  of ckCore, ckWebsocket, ckMdn, ckSmimeVerify, ckBlob, ckQuota, ckContacts,
-      ckCalendars, ckSieve, ckUnknown:
-    let dataOpt = entry.asRawData()
-    case dataOpt.isOk
-    of true:
-      dataOpt.unsafeValue.copy()
-    of false:
-      newJObject()
-
 func fromJson*(
     T: typedesc[AccountCapabilityEntry],
     uri: string,
@@ -312,8 +256,8 @@ func fromJson*(
 ): Result[AccountCapabilityEntry, SerdeViolation] =
   ## Deserialise an account capability entry from URI and JSON data.
   ## ckMail/ckSubmission delegate to typed sub-parsers; ckVacationResponse
-  ## drops any payload (presence-only); all other arms deep-copy the
-  ## JsonNode through the L1 smart constructor.
+  ## drops any payload (presence-only); all other arms hand the data as
+  ## ``RawJson`` text to the L1 smart constructor.
   discard $T # consumed for nimalyzer params rule
   if uri.len == 0:
     return err(
@@ -327,7 +271,7 @@ func fromJson*(
     let m = ?MailAccountCapabilities.fromJson(data, path)
     return wrapInner(
       parseAccountCapabilityEntry(
-        uri, Opt.some(m), Opt.none(SubmissionAccountCapabilities), Opt.none(JsonNode)
+        uri, Opt.some(m), Opt.none(SubmissionAccountCapabilities), Opt.none(RawJson)
       ),
       path,
     )
@@ -335,7 +279,7 @@ func fromJson*(
     let s = ?SubmissionAccountCapabilities.fromJson(data, path)
     return wrapInner(
       parseAccountCapabilityEntry(
-        uri, Opt.none(MailAccountCapabilities), Opt.some(s), Opt.none(JsonNode)
+        uri, Opt.none(MailAccountCapabilities), Opt.some(s), Opt.none(RawJson)
       ),
       path,
     )
@@ -345,7 +289,7 @@ func fromJson*(
         uri,
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       ),
       path,
     )
@@ -356,7 +300,7 @@ func fromJson*(
         uri,
         Opt.none(MailAccountCapabilities),
         Opt.none(SubmissionAccountCapabilities),
-        Opt.some(ownData(data)),
+        Opt.some(?rawData(data, path)),
       ),
       path,
     )
@@ -364,18 +308,6 @@ func fromJson*(
 # =============================================================================
 # Account
 # =============================================================================
-
-func toJson*(acct: Account): JsonNode =
-  ## Serialise Account to JSON (RFC 8620 §2). ``isPersonal``/``isReadOnly``
-  ## are derived from ``policy``; the wire shape is unchanged.
-  var node = %*{
-    "name": $acct.name, "isPersonal": acct.isPersonal(), "isReadOnly": acct.isReadOnly()
-  }
-  var acctCaps = newJObject()
-  for entry in acct.accountCapabilities:
-    acctCaps[entry.uri] = entry.toJson()
-  node["accountCapabilities"] = acctCaps
-  return node
 
 func fromJson*(
     T: typedesc[Account], node: JsonNode, path: JsonPath = emptyJsonPath()
@@ -403,33 +335,6 @@ func fromJson*(
 # =============================================================================
 # Session
 # =============================================================================
-
-func toJson*(s: Session): JsonNode =
-  ## Serialise Session to JSON (RFC 8620 §2).
-  var node = %*{
-    "username": s.username,
-    "apiUrl": $s.apiUrl,
-    "downloadUrl": $s.downloadUrl,
-    "uploadUrl": $s.uploadUrl,
-    "eventSourceUrl": $s.eventSourceUrl,
-    "state": $s.state,
-  }
-  # capabilities: URI -> capability data
-  var caps = newJObject()
-  for cap in s.capabilities():
-    caps[cap.uri] = cap.toJson()
-  node["capabilities"] = caps
-  # accounts: AccountId -> Account
-  var accts = newJObject()
-  for id, acct in s.accounts:
-    accts[$id] = acct.toJson()
-  node["accounts"] = accts
-  # primaryAccounts: capability URI -> AccountId
-  var primary = newJObject()
-  for uri, id in s.primaryAccounts:
-    primary[uri] = %($id)
-  node["primaryAccounts"] = primary
-  return node
 
 func fromJson*(
     T: typedesc[Session], node: JsonNode, path: JsonPath = emptyJsonPath()

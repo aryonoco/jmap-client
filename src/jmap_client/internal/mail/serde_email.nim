@@ -1073,39 +1073,9 @@ func mergeCreatedResults(
       tbl.add((cid, Result[EmailCreatedItem, SetError].err(se)))
   return ok(toWireMap(tbl))
 
-func emitCreateResults(
-    createResults: WireMap[CreationId, Result[EmailCreatedItem, SetError]],
-    node: JsonNode,
-) =
-  ## Splits a merged createResults map back into the wire
-  ## ``created`` and ``notCreated`` maps; omits either key when empty.
-  var created = newJObject()
-  var notCreated = newJObject()
-  for cid, r in createResults:
-    if r.isOk:
-      created[$cid] = r.get().toJson()
-    else:
-      notCreated[$cid] = r.error.toJson()
-  if created.len > 0:
-    node["created"] = created
-  if notCreated.len > 0:
-    node["notCreated"] = notCreated
-
 # =============================================================================
 # EmailImportResponse
 # =============================================================================
-
-func toJson*(resp: EmailImportResponse): JsonNode =
-  ## Serialise EmailImportResponse (RFC 8621 §4.8). Minimal envelope —
-  ## imports have no update/destroy branches.
-  var node = newJObject()
-  node["accountId"] = resp.accountId.toJson()
-  for s in resp.oldState:
-    node["oldState"] = s.toJson()
-  for s in resp.newState:
-    node["newState"] = s.toJson()
-  emitCreateResults(resp.createResults, node)
-  return node
 
 func fromJson*(
     T: typedesc[EmailImportResponse], node: JsonNode, path: JsonPath = emptyJsonPath()

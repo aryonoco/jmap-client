@@ -247,18 +247,17 @@ testCase getHandleMismatchCrossClient:
 # ===========================================================================
 
 testCase getEchoHappyPath:
-  ## Response with Core/echo invocation. ``JsonNode.fromJson`` is the
-  ## pass-through identity shim in ``methods.nim`` so the handle parses
-  ## back the raw arguments unchanged.
+  ## Response with Core/echo invocation. The handle hands the arguments
+  ## back as ``RawJson`` text.
   let echoArgs = %*{"tag": "hello"}
   let resp = makeTypedResponse("Core/echo", echoArgs, makeMcid("c0"))
   let dr = makeDispatchedResponse(resp)
-  let handle = makeResponseHandle[JsonNode](makeMcid("c0"))
+  let handle = makeResponseHandle[RawJson](makeMcid("c0"))
   let result = dr.get(handle)
   assertOk result
   let outcome = result.get()
   doAssert outcome.kind == mokValue
-  doAssert outcome.value{"tag"}.getStr("") == "hello"
+  doAssert parseJson(outcome.value.text){"tag"}.getStr("") == "hello"
 
 # ===========================================================================
 # G. Generic reference (escape hatch)

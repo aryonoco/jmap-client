@@ -602,8 +602,8 @@ testCase bomInJsonObjectKey:
   j[bomKey] = %"data"
   let r = MethodError.fromJson(j).get()
   doAssert r.extras.isSome
-  doAssert r.extras.get(){bomKey} != nil
-  assertEq r.extras.get(){bomKey}.getStr(""), "data"
+  doAssert parseJson(r.extras.get().text){bomKey} != nil
+  assertEq parseJson(r.extras.get().text){bomKey}.getStr(""), "data"
 
 # =============================================================================
 # P. Unicode normalisation documentation (Phase 4D)

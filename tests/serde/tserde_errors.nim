@@ -36,7 +36,7 @@ testCase roundTripRequestErrorFull:
     title = Opt.some("Rate limit exceeded"),
     detail = Opt.some("Too many requests in the last minute"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   assertOkEq RequestError.fromJson(original.toJson()), original
 
@@ -57,7 +57,7 @@ testCase roundTripMethodErrorFull:
   let original = methodError(
     rawType = "serverFail",
     description = Opt.some("Internal server error"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   assertOkEq MethodError.fromJson(original.toJson()), original
 
@@ -112,7 +112,7 @@ testCase requestErrorToJsonExtrasFlattened:
   let extras = newJObject()
   extras["vendorExt"] = %"data"
   let re = requestError(
-    rawType = "urn:ietf:params:jmap:error:notJSON", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:notJSON", extras = Opt.some(toRaw(extras))
   )
   let j = re.toJson()
   doAssert j{"vendorExt"} != nil
@@ -432,7 +432,7 @@ testCase setErrorInvalidPropertiesWithExistingIdExtras:
   }
   let r = SetError.fromJson(j).get()
   assertSome r.extras
-  doAssert r.extras.get(){"existingId"} != nil,
+  doAssert parseJson(r.extras.get().text){"existingId"} != nil,
     "existingId must be in extras for invalidProperties variant"
 
 # =============================================================================
@@ -445,11 +445,11 @@ testCase requestErrorExtrasRoundTrip:
   extras["vendorField"] = %"vendorValue"
   extras["customCode"] = %12345
   let original = requestError(
-    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(toRaw(extras))
   )
   let rt = RequestError.fromJson(original.toJson()).get()
   assertSome rt.extras
-  let rtExtras = rt.extras.get()
+  let rtExtras = parseJson(rt.extras.get().text)
   doAssert rtExtras{"vendorField"} != nil
   assertEq rtExtras{"vendorField"}.getStr(""), "vendorValue"
   doAssert rtExtras{"customCode"} != nil
@@ -462,12 +462,12 @@ testCase methodErrorAllOptionalFieldsRoundTrip:
   let original = methodError(
     rawType = "serverFail",
     description = Opt.some("Something went wrong"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let rt = MethodError.fromJson(original.toJson()).get()
   assertSomeEq rt.description, "Something went wrong"
   assertSome rt.extras
-  assertEq rt.extras.get(){"serverInfo"}.getStr(""), "debug-data"
+  assertEq parseJson(rt.extras.get().text){"serverInfo"}.getStr(""), "debug-data"
 
 # =============================================================================
 # H. SetError adversarial edge cases (Phase 4F)
@@ -504,7 +504,7 @@ testCase collectExtrasLarge100Keys:
   let r = MethodError.fromJson(j).get()
   assertSome r.extras
   # Verify all 100 extra keys are preserved
-  let extras = r.extras.get()
+  let extras = parseJson(r.extras.get().text)
   var count = 0
   for key, val in extras.pairs:
     inc count
@@ -738,7 +738,7 @@ testCase requestErrorExtrasCollisionTypeField:
   extras["type"] = %"evil"
   extras["vendor"] = %"safe"
   let re = requestError(
-    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(toRaw(extras))
   )
   let j = re.toJson()
   assertJsonFieldEq j, "type", %"urn:ietf:params:jmap:error:limit"
@@ -759,7 +759,7 @@ testCase requestErrorExtrasCollisionAllStandardFields:
     title = Opt.some("Rate Limit"),
     detail = Opt.some("Too many requests"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = re.toJson()
   assertJsonFieldEq j, "type", %"urn:ietf:params:jmap:error:limit"
@@ -777,7 +777,7 @@ testCase methodErrorExtrasCollisionTypeField:
   let me = methodError(
     rawType = "invalidArguments",
     description = Opt.some("real description"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = me.toJson()
   assertJsonFieldEq j, "type", %"invalidArguments"
@@ -791,7 +791,7 @@ testCase setErrorExtrasCollisionTypeField:
   let se = setError(
     rawType = "forbidden",
     description = Opt.some("real desc"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = se.toJson()
   assertJsonFieldEq j, "type", %"forbidden"
@@ -804,7 +804,7 @@ testCase setErrorInvalidPropertiesExtrasCollisionProperties:
   let se = setErrorInvalidProperties(
     rawType = "invalidProperties",
     properties = @["subject", "body"],
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = se.toJson()
   assertJsonFieldEq j, "type", %"invalidProperties"

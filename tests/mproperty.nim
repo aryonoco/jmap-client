@@ -21,6 +21,7 @@ import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/errors
+import jmap_client/internal/types/raw_json
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/methods_enum
@@ -46,6 +47,8 @@ import jmap_client/internal/mail/email_submission
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/jmap_error
 
+import ./mwire_encode
+export mwire_encode
 import ./mwire_shims
 export mwire_shims
 
@@ -563,7 +566,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:mail",
       Opt.some(genMailAccountCapabilities(rng)),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   of 1:
@@ -571,7 +574,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:submission",
       Opt.none(MailAccountCapabilities),
       Opt.some(genSubmissionAccountCapabilities(rng)),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   of 2:
@@ -579,7 +582,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:vacationresponse",
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   else:
@@ -595,7 +598,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       uri,
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get()
 
@@ -705,9 +708,9 @@ proc genRequestError*(rng: var Rand): RequestError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["vendor"] = newJString("ext-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   requestError(raw, status, title, detail, limit, extras)
 
 proc genMethodError*(rng: var Rand): MethodError =
@@ -729,9 +732,9 @@ proc genMethodError*(rng: var Rand): MethodError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["extra"] = newJString("value-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   methodError(raw, desc, extras)
 
 proc genSetError*(rng: var Rand): SetError =
@@ -750,9 +753,9 @@ proc genSetError*(rng: var Rand): SetError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["vendorField"] = newJString("value-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   case branch
   of 0:
     # invalidProperties variant
@@ -852,7 +855,7 @@ proc genServerCapability*(rng: var Rand): ServerCapability =
     parseServerCapability(
       "urn:ietf:params:jmap:core",
       Opt.some(rng.genCoreCapabilities()),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   else:
@@ -866,7 +869,7 @@ proc genServerCapability*(rng: var Rand): ServerCapability =
     ]
     let uri = rng.oneOf(uris)
     let data = rng.genVendorCapabilityJson()
-    parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.some(data)).get()
+    parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.some(toRaw(data))).get()
 
 proc genComparator*(rng: var Rand): Comparator =
   ## Generates a random Comparator with a random printable PropertyName,
@@ -1164,7 +1167,7 @@ proc genSession*(rng: var Rand): Session =
   let core = rng.genCoreCapabilities()
   var caps: seq[ServerCapability] = @[
     parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(core), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(core), Opt.none(RawJson)
     )
       .get()
   ]
@@ -1176,7 +1179,7 @@ proc genSession*(rng: var Rand): Session =
   for i in 0 ..< extraCaps:
     let uri = extraUris[min(i, extraUris.high)]
     caps.add parseServerCapability(
-      uri, Opt.none(CoreCapabilities), Opt.some(newJObject())
+      uri, Opt.none(CoreCapabilities), Opt.some(toRaw(newJObject()))
     )
       .get()
   let acctCount = rng.rand(0 .. 3)

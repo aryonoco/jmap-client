@@ -398,28 +398,33 @@ testCase scenarioServerCapabilityRawDataPreservation:
   ## Non-core ServerCapability preserves raw JSON data.
   let data = %*{"maxContacts": 10000, "vendor-flag": true}
   let sc = parseServerCapability(
-      "https://vendor.example/contacts", Opt.none(CoreCapabilities), Opt.some(data)
+      "https://vendor.example/contacts",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(data)),
     )
     .get()
   let raw = sc.asRawData()
   assertSome raw
-  doAssert raw.get()["maxContacts"].getInt() == 10000
-  doAssert raw.get()["vendor-flag"].getBool() == true
+  let tree = parseJson(raw.get().text)
+  doAssert tree["maxContacts"].getInt() == 10000
+  doAssert tree["vendor-flag"].getBool() == true
 
 testCase scenarioRequestErrorExtrasPreservation:
   ## Non-standard fields in RequestError are preserved in extras.
   let extras = %*{"requestId": "req-123", "retryAfter": 30}
-  let re = requestError("urn:ietf:params:jmap:error:limit", extras = Opt.some(extras))
+  let re =
+    requestError("urn:ietf:params:jmap:error:limit", extras = Opt.some(toRaw(extras)))
   doAssert re.extras.isSome
-  doAssert re.extras.get()["requestId"].getStr() == "req-123"
-  doAssert re.extras.get()["retryAfter"].getInt() == 30
+  doAssert parseJson(re.extras.get().text)["requestId"].getStr() == "req-123"
+  doAssert parseJson(re.extras.get().text)["retryAfter"].getInt() == 30
 
 testCase scenarioMethodErrorExtrasPreservation:
   ## Non-standard fields in MethodError are preserved in extras.
   let extras = %*{"serverMessage": "database overloaded"}
-  let me = methodError("serverFail", extras = Opt.some(extras))
+  let me = methodError("serverFail", extras = Opt.some(toRaw(extras)))
   doAssert me.extras.isSome
-  doAssert me.extras.get()["serverMessage"].getStr() == "database overloaded"
+  doAssert parseJson(me.extras.get().text)["serverMessage"].getStr() ==
+    "database overloaded"
 
 # =============================================================================
 # Cross-module interaction tests

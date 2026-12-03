@@ -40,7 +40,7 @@ testCase accountCapabilityEntryNilDataForRawArm:
   doAssert r.kind == ckQuota
   let raw = r.asRawData()
   assertSome raw
-  doAssert raw.get().kind == JObject
+  doAssert raw.get().text == "{}"
 
 testCase accountCapabilityEntryDeserEmptyUri:
   ## Empty URI string must be rejected by AccountCapabilityEntry.fromJson.
