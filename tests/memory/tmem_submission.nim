@@ -76,6 +76,16 @@ func aWideParam(i: int): string =
   ## An extension parameter whose value is most of it.
   "\"X-WIDE-" & $i & "\":\"" & 'v'.repeat(10_000) & "\""
 
+func aRepeat(i: int): string =
+  ## One of 50 names, sent again and again with a wide value: most of what
+  ## is read is replaced by a later value of the same name.
+  let name =
+    if i mod 2 == 0:
+      "ENVID"
+    else:
+      "X-R-" & $(i mod 49)
+  "\"" & name & "\":\"" & 'r'.repeat(2_000) & "\""
+
 func aBlobId(i: int): string =
   ## A blob id.
   "\"blob-" & $i & "\""
@@ -132,6 +142,7 @@ testCase constructorHeavySubmissions:
   assertBounded(NonEmptyRcptList, joined(5_000, '[', ']', anAddress), defaultLimits())
   assertBounded(DeliveryStatusMap, joined(5_000, '{', '}', aStatus), defaultLimits())
   assertBounded(SubmissionParams, joined(5_000, '{', '}', anExtension), defaultLimits())
+  assertBounded(SubmissionParams, joined(1_000, '{', '}', aRepeat), defaultLimits())
 
 testCase oneLargeSubmissionHeldWhole:
   # A submission is built as the arm its status names, and a reverse path

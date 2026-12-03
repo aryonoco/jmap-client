@@ -187,15 +187,32 @@ testCase repeatedParameterNames:
   doAssert order == @[spkSize, spkRet]
   let ext = paramsOf("""{"X-A":"1","X-A":null}""").toWireMap
   doAssert ext.len == 1
-  # Every value is read as it comes, before a later one replaces it: an
-  # earlier value that does not read refuses the parameters, registered or
-  # extension alike.
-  let badSize = refusalOf("""{"SIZE":"x","SIZE":"1"}""")
-  doAssert badSize.kind == svkFieldParserFailed
-  doAssert $badSize.path == "/SIZE"
-  let badExt = refusalOf("""{"X-A":1,"X-A":"v"}""")
-  doAssert badExt.kind == svkWrongKind
-  doAssert $badExt.path == "/X-A"
+  # The last value is the one decoded, and the only one parsed: an earlier
+  # value of a repeated name is dropped unread, registered or extension
+  # alike. A last value that does not read is refused at its member.
+  for text in ["""{"SIZE":"x","SIZE":"1"}""", """{"SIZE":[],"SIZE":"1"}"""]:
+    let replaced = paramsOf(text).toWireMap
+    doAssert replaced.len == 1, text
+    for _, p in replaced.pairs:
+      for size in p.asSize:
+        doAssert size.toInt64 == 1, text
+      doAssert p.asSize.isSome, text
+  let extReplaced = paramsOf("""{"X-A":1,"X-A":"v"}""").toWireMap
+  doAssert extReplaced.len == 1
+  for _, p in extReplaced.pairs:
+    for ext in p.asExtension:
+      doAssert ext[1] == Opt.some("v")
+  let utf8Replaced = paramsOf("""{"SMTPUTF8":"x","SMTPUTF8":null}""").toWireMap
+  doAssert utf8Replaced.len == 1
+  let badLast = refusalOf("""{"SIZE":"1","SIZE":"x"}""")
+  doAssert badLast.kind == svkFieldParserFailed
+  doAssert $badLast.path == "/SIZE"
+  let badLastExt = refusalOf("""{"X-A":"v","X-A":1}""")
+  doAssert badLastExt.kind == svkWrongKind
+  doAssert $badLastExt.path == "/X-A"
+  let badLastUtf8 = refusalOf("""{"SMTPUTF8":null,"SMTPUTF8":"x"}""")
+  doAssert badLastUtf8.kind == svkWrongKind
+  doAssert $badLastUtf8.path == "/SMTPUTF8"
   # Two spellings of one name are the repeat the constructor refuses, at the
   # object.
   for text in ["""{"SIZE":"1","size":"2"}""", """{"X-A":"1","x-a":"2"}"""]:

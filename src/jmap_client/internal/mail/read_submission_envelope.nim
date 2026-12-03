@@ -114,84 +114,43 @@ func scalarKept(kind: SubmissionParamKind, raw: string): int =
       spkExtension:
     0
 
-proc readScalar(
-    r: var JmapReader, kind: SubmissionParamKind, v: var SubmissionParam
-) {.rd.} =
-  ## A registered parameter whose value is a string. The string read is
-  ## dropped once the parameter is built.
-  let before = r.heldOctets
-  var raw = ""
-  readValue(r, raw)
-  let rawOctets = r.heldOctets - before
-  r.build(v, scalarWork(raw), scalarKept(kind, raw)):
-    parseParamValue(kind, raw)
-  raw = ""
-  r.refund(rawOctets)
-
-proc readExtension(r: var JmapReader, name: string, v: var SubmissionParam) {.rd.} =
-  ## An extension (RFC 8621 §7 ¶5): its name is an esmtp-keyword, its value
-  ## a string or ``null``. The parameter keeps a copy of both.
-  r.charge(stringOctets(name.len))
-  var keyword = default(RFC5321Keyword)
-  var named = parseRFC5321Keyword(name)
-  r.settle(keyword, named)
-  var value = Opt.none(string)
-  var readOctets = 0
-  var copyOctets = 0
-  case r.kind()
-  of jkNull:
-    r.readNull()
-  of jkString:
-    let before = r.heldOctets
-    var raw = ""
-    readValue(r, raw)
-    readOctets = r.heldOctets - before
-    copyOctets = stringOctets(raw.len)
-    value = Opt.some(move(raw))
-  of jkBool, jkInteger, jkNumber, jkArray, jkObject:
-    r.failWrongKind(jkString)
-  # The parameter copies the name and the value; the ones read are dropped.
-  r.charge(sumOctets([stringOctets(name.len), copyOctets]))
-  v = extensionParam(keyword, value)
-  value = Opt.none(string)
-  keyword = default(RFC5321Keyword)
-  r.refund(sumOctets([stringOctets(name.len), readOctets]))
-
-proc readParam(r: var JmapReader, name: string, v: var SubmissionParam) {.rd.} =
-  ## The value of the parameter called ``name``.
-  let kind = paramKindOf(name)
-  case kind
-  of spkSmtpUtf8:
-    # SMTPUTF8 has no value (RFC 6531 §3.4): only ``null`` stands for it.
-    r.expectKind(jkNull)
-    r.readNull()
-    v = smtpUtf8Param()
-  of spkExtension:
-    r.readExtension(name, v)
-  of spkBody, spkSize, spkEnvid, spkRet, spkNotify, spkOrcpt, spkHoldFor, spkHoldUntil,
-      spkBy, spkMtPriority:
-    r.readScalar(kind, v)
-
 # =============================================================================
 # SubmissionParams
 # =============================================================================
 
 type
+  PieceKind = enum
+    ## What a parameter's value was sent as.
+    pkNull
+    pkString
+    pkOther
+
+  Piece = object
+    ## A parameter's value as sent, not yet parsed: a repeated name keeps
+    ## only its last, so an earlier one is never parsed at all.
+    case kind*: PieceKind
+    of pkNull:
+      discard
+    of pkString:
+      text*: string
+    of pkOther:
+      actual*: JsonKind
+
+  Member = object
+    ## One member of the parameters: its name, its value as sent, and what
+    ## the value holds charged.
+    name*: string
+    piece*: Piece
+    held*: int
+
   WireName = distinct string ## A member name as sent, compared octet for octet.
 
-  Seen = object
-    ## Where the last member of one name stands among those read, and what
-    ## its value and its key in the built map hold charged.
-    at*: int
-    held*: int
-    keyed*: int
-
   ParamsRead = object
-    ## The parameters in wire order and each one's name, counted first;
-    ## ``extra`` is what the names themselves hold, ``held`` what the values
-    ## do.
-    params*: seq[SubmissionParam]
-    names*: seq[(WireName, Seen)]
+    ## The members in wire order, counted first, and where the last of each
+    ## name stands among them; ``extra`` is what the names hold, ``held``
+    ## what the values do.
+    members*: seq[Member]
+    names*: seq[(WireName, int)]
     count*: int
     extra*: int
     held*: int
@@ -201,68 +160,179 @@ func `==`(a, b: WireName): bool {.borrow, used.}
 
 func hash(a: WireName): Hash {.borrow, used.} ## Agrees with ``==``.
 
+proc readPiece(r: var JmapReader, v: var Piece) {.rd.} =
+  ## A value as sent: ``null``, a string, or the kind of anything else,
+  ## which is skipped.
+  let k = r.kind()
+  case k
+  of jkNull:
+    r.readNull()
+    v = Piece(kind: pkNull)
+  of jkString:
+    var raw = ""
+    readValue(r, raw)
+    v = Piece(kind: pkString, text: move(raw))
+  of jkBool, jkInteger, jkNumber, jkArray, jkObject:
+    r.skipValue()
+    v = Piece(kind: pkOther, actual: k)
+
+func actualKind(piece: Piece): JsonKind =
+  ## The kind the value was sent as.
+  case piece.kind
+  of pkNull: jkNull
+  of pkString: jkString
+  of pkOther: piece.actual
+
+proc failPiece(
+    r: var JmapReader, expected: JsonKind, piece: Piece
+) {.noreturn, raises: [JmapReadError].} =
+  ## The value kept for a name is not of the ``expected`` kind.
+  r.failWith(
+    SerdeViolation(
+      kind: svkWrongKind, expectedKind: expected, actualKind: actualKind(piece)
+    )
+  )
+
 proc readMembers(r: var JmapReader, v: var ParamsRead) {.rd.} =
-  ## Every member, its name copied before its value is read.
+  ## Every member as sent. Its name is copied twice, once to parse it by and
+  ## once to find its repeats by, before its value is read.
   r.expectKind(jkObject)
   v.count = r.countAhead()
   r.charge(
     sumOctets(
-      [
-        seqOctets(v.count, sizeof(SubmissionParam)),
-        wireMapOctets(WireName, Seen, v.count),
-      ]
+      [seqOctets(v.count, sizeof(Member)), wireMapOctets(WireName, int, v.count)]
     )
   )
-  v.params = newSeqOfCap[SubmissionParam](v.count)
-  v.names = newSeqOfCap[(WireName, Seen)](v.count)
+  v.members = newSeqOfCap[Member](v.count)
+  v.names = newSeqOfCap[(WireName, int)](v.count)
   r.forMembers(wireKey):
-    if v.params.len >= v.count:
+    if v.members.len >= v.count:
       r.failExtra()
-    r.charge(stringOctets(wireKey.len))
-    v.extra = sumOctets([v.extra, stringOctets(wireKey.len)])
-    let name = WireName(wireKey)
-    let keyed =
-      if paramKindOf(string(name)) == spkExtension:
-        stringOctets(string(name).len)
-      else:
-        0
+    let nameOctets = stringOctets(wireKey.len)
+    r.charge(timesOctets(2, nameOctets))
+    v.extra = sumOctets([v.extra, nameOctets])
+    var member = Member(name: wireKey, piece: Piece(kind: pkNull), held: 0)
+    v.names.add (WireName(wireKey), v.members.len)
     let before = r.heldOctets
-    var param = default(SubmissionParam)
-    r.withMember(string(name)):
-      r.readParam(string(name), param)
-    let seen = Seen(at: v.params.len, held: r.heldOctets - before, keyed: keyed)
-    v.held = sumOctets([v.held, seen.held])
-    v.params.add move(param)
-    v.names.add (name, seen)
+    r.withMember(member.name):
+      r.readPiece(member.piece)
+    member.held = r.heldOctets - before
+    v.held = sumOctets([v.held, member.held])
+    v.members.add move(member)
 
 proc lastOfEach(
-    r: var JmapReader, read: var ParamsRead, v: var seq[SubmissionParam], keyed: var int
+    r: var JmapReader, read: var ParamsRead, v: var seq[Member]
 ) {.raises: [JmapReadError].} =
-  ## The parameters as the wire leaves them: one per name, at its first
-  ## position, with its last value. What a replaced value, the names and
-  ## the index held is given back once they are dropped.
+  ## The members as the wire leaves them: one per name, at its first
+  ## position, with its last value. What a replaced value and its name, the
+  ## index and its names held is given back once they are dropped.
   var lastOf = wireMapFromOwned(move(read.names))
-  r.charge(seqOctets(lastOf.len, sizeof(SubmissionParam)))
-  var kept = newSeqOfCap[SubmissionParam](lastOf.len)
-  var keptHeld = 0
-  keyed = 0
-  for seen in lastOf.values:
-    kept.add move(read.params[seen.at])
-    keptHeld = sumOctets([keptHeld, seen.held])
-    keyed = sumOctets([keyed, seen.keyed])
-  lastOf = default(WireMap[WireName, Seen])
-  read.params = @[]
+  r.charge(seqOctets(lastOf.len, sizeof(Member)))
+  var kept = newSeqOfCap[Member](lastOf.len)
+  var keptOctets = 0
+  for at in lastOf.values:
+    keptOctets = sumOctets(
+      [keptOctets, read.members[at].held, stringOctets(read.members[at].name.len)]
+    )
+    kept.add move(read.members[at])
+  lastOf = default(WireMap[WireName, int])
+  read.members = @[]
   r.refund(
     sumOctets(
       [
-        wireMapOctets(WireName, Seen, read.count),
-        read.extra,
-        seqOctets(read.count, sizeof(SubmissionParam)),
-        read.held - keptHeld,
+        wireMapOctets(WireName, int, read.count),
+        seqOctets(read.count, sizeof(Member)),
+        timesOctets(2, read.extra),
+        read.held,
       ]
-    )
+    ) - keptOctets
   )
   v = move(kept)
+
+proc scalarOf(
+    r: var JmapReader, kind: SubmissionParamKind, piece: Piece, v: var SubmissionParam
+) {.raises: [JmapReadError].} =
+  ## A registered parameter whose value is a string, parsed by its grammar.
+  case piece.kind
+  of pkString:
+    r.build(v, scalarWork(piece.text), scalarKept(kind, piece.text)):
+      parseParamValue(kind, piece.text)
+  of pkNull, pkOther:
+    r.failPiece(jkString, piece)
+
+proc extensionOf(
+    r: var JmapReader, name: string, piece: Piece, v: var SubmissionParam
+) {.raises: [JmapReadError].} =
+  ## An extension (RFC 8621 §7 ¶5): its name is an esmtp-keyword, its value
+  ## a string or ``null``. The parameter keeps a copy of both.
+  r.charge(stringOctets(name.len))
+  var keyword = default(RFC5321Keyword)
+  var named = parseRFC5321Keyword(name)
+  r.settle(keyword, named)
+  var copyOctets = 0
+  var value = Opt.none(string)
+  case piece.kind
+  of pkNull:
+    discard
+  of pkString:
+    # The value is copied out of the piece, and the parameter copies it
+    # again.
+    copyOctets = stringOctets(piece.text.len)
+    r.charge(copyOctets)
+    value = Opt.some(piece.text)
+  of pkOther:
+    r.failPiece(jkString, piece)
+  # The parameter copies the name and the value; the keyword and the value
+  # copied out are dropped.
+  r.charge(sumOctets([stringOctets(name.len), copyOctets]))
+  v = extensionParam(keyword, value)
+  value = Opt.none(string)
+  keyword = default(RFC5321Keyword)
+  r.refund(sumOctets([stringOctets(name.len), copyOctets]))
+
+proc paramOf(
+    r: var JmapReader, m: var Member, v: var SubmissionParam
+) {.raises: [JmapReadError].} =
+  ## The parameter a kept member names, parsed at its path. The value and
+  ## the name read are then dropped.
+  r.withMember(m.name):
+    let kind = paramKindOf(m.name)
+    case kind
+    of spkSmtpUtf8:
+      # SMTPUTF8 has no value (RFC 6531 §3.4): only ``null`` stands for it.
+      case m.piece.kind
+      of pkNull:
+        v = smtpUtf8Param()
+      of pkString, pkOther:
+        r.failPiece(jkNull, m.piece)
+    of spkExtension:
+      r.extensionOf(m.name, m.piece, v)
+    of spkBody, spkSize, spkEnvid, spkRet, spkNotify, spkOrcpt, spkHoldFor,
+        spkHoldUntil, spkBy, spkMtPriority:
+      r.scalarOf(kind, m.piece, v)
+  m.piece = Piece(kind: pkNull)
+  r.refund(sumOctets([m.held, stringOctets(m.name.len)]))
+  m.name = ""
+
+proc paramsOf(
+    r: var JmapReader,
+    members: var seq[Member],
+    v: var seq[SubmissionParam],
+    keyed: var int,
+) {.raises: [JmapReadError].} =
+  ## The kept members parsed, in order; ``keyed`` is what the extensions'
+  ## names will hold as keys of the map.
+  r.charge(seqOctets(members.len, sizeof(SubmissionParam)))
+  v = newSeqOfCap[SubmissionParam](members.len)
+  keyed = 0
+  for m in members.mitems:
+    if paramKindOf(m.name) == spkExtension:
+      keyed = sumOctets([keyed, stringOctets(m.name.len)])
+    var param = default(SubmissionParam)
+    r.paramOf(m, param)
+    v.add move(param)
+  r.refund(seqOctets(members.len, sizeof(Member)))
+  members = @[]
 
 func duplicateCheckOctets(count, keyed: int): int =
   ## What ``submissionParamsFromOwned``'s refusal of repeated keys may
@@ -283,11 +353,13 @@ proc readValue*(r: var JmapReader, v: var SubmissionParams) {.rd.} =
   ## The ``parameters`` object of an address (RFC 8621 §7.3.2). The
   ## parameters read are moved into the map; the constructor allocates the
   ## map's keys and index, and the hash sets of its check for repeats.
-  var read = ParamsRead(params: @[], names: @[], count: 0, extra: 0, held: 0)
+  var read = ParamsRead(members: @[], names: @[], count: 0, extra: 0, held: 0)
   r.readMembers(read)
+  var members: seq[Member] = @[]
+  r.lastOfEach(read, members)
   var items: seq[SubmissionParam] = @[]
   var keyed = 0
-  r.lastOfEach(read, items, keyed)
+  r.paramsOf(members, items, keyed)
   let count = items.len
   let stored =
     sumOctets([wireMapOctets(SubmissionParamKey, SubmissionParam, count), keyed])
