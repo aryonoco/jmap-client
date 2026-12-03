@@ -31,12 +31,18 @@ import ./protocol/dispatch
 import ./protocol/builder
 import ./protocol/jmap_error
 import ./protocol/preflight
+import ./serialisation/serde
+import ./serialisation/serde_diagnostics
 
 export jmap_error except
   jmapMisuse, jmapProtocol, jmapMethod, jmapSet, jmapLimit, responseTooLarge, misuse,
   methodFault, setFault, protocolMissingCall, protocolMalformedError, protocolDecode,
   methodValue, methodFailure
 export preflight
+# A result's failure lists are public fields, so their element type and its
+# one renderer are too. The path, the violation and the rest of the decode
+# vocabulary stay private: printing a failure needs no more than this.
+export serde.ItemFailure, serde.ItemPositionKind, serde_diagnostics.message
 export entity
 export methods except
   SerializedSort, SerializedFilter, toJsonNode, serializeOptSort, serializeOptFilter,

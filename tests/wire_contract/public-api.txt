@@ -1064,6 +1064,15 @@ func requireVacation (session: Session): Result[AccountId, JmapError]
 ## jmap_client/internal/push
 type PushChannel
 
+## jmap_client/internal/serialisation/serde
+type ItemFailure
+type ItemPositionKind
+enumfield ipIndex
+enumfield ipKey
+
+## jmap_client/internal/serialisation/serde_diagnostics
+func message (f: ItemFailure): string
+
 ## jmap_client/internal/transport
 proc =destroy (t: TransportObj)
 type CloseProc

@@ -57,12 +57,9 @@ static:
     {.error: "JsonKind reachable through hub".}
   when declared(jkInteger):
     {.error: "jkInteger reachable through hub".}
-  when declared(ItemFailure):
-    {.error: "ItemFailure reachable through hub".}
-  when declared(ItemPositionKind):
-    {.error: "ItemPositionKind reachable through hub".}
-  when declared(ipIndex):
-    {.error: "ipIndex reachable through hub".}
+  # ``ItemFailure``, ``ItemPositionKind`` and its ``message`` are public:
+  # a result's failure lists are public fields. The protocol hub audit
+  # asserts their presence.
   when declared(DecodeError):
     {.error: "DecodeError reachable through hub".}
   when declared(jpeKey):

@@ -38,6 +38,12 @@ static:
   doAssert declared(CopyResponse)
   doAssert declared(QueryResponse)
   doAssert declared(QueryChangesResponse)
+  # serde.nim / serde_diagnostics.nim — the element of every result's
+  # ``failures`` list and its renderer, nothing more of the decode layer
+  doAssert declared(ItemFailure)
+  doAssert declared(ItemPositionKind)
+  doAssert declared(ipIndex)
+  doAssert declared(ipKey)
   # methods.nim — copy disposition
   doAssert declared(CopyDestroyModeKind)
   doAssert declared(CopyDestroyMode)

@@ -821,6 +821,19 @@
 
 ## Idx [jmap_client/internal/types/validation]
 
+## ItemFailure [jmap_client/internal/serialisation/serde]
+  id*: Opt[Id]
+  violation*: SerdeViolation
+  case positionKind*: ItemPositionKind
+  of ipIndex:
+    index*: int
+  of ipKey:
+    key*: string
+
+## ItemPositionKind [jmap_client/internal/serialisation/serde]
+  ipIndex
+  ipKey
+
 ## JmapClient [jmap_client/internal/client]
 
 ## JmapError [jmap_client/internal/protocol/jmap_error]

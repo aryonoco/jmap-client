@@ -93,6 +93,15 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  * example a body longer than the response-size cap, whichever transport
  * fetched it. Nothing of that response is returned. jmap_errmsg() names
  * the limit and its configured value.
+ *
+ * JMAP_E_PROTOCOL also means the server's answer held a record the
+ * library could not decode while the records beside it decoded. This
+ * header has no way to hand such a record back, so a call that would
+ * otherwise return the records that did decode fails as a whole
+ * instead, and its out parameter is not written. The fetch, sync, query
+ * and write calls answer this way. jmap_errmsg() then reads
+ * "<n> item(s) could not be decoded; first at <path>: <message>", where
+ * <path> is a JSON Pointer (RFC 6901) into the method's result.
  */
 
 /*

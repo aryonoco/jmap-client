@@ -24,6 +24,9 @@ proc resolveInbox(ctx: CliContext): JmapResult[Opt[Id]] =
   for mb in resp.list:
     if mb.isInbox: # role predicate — replaces the role.kind == mrInbox idiom
       return ok(Opt.some(mb.id))
+  # The Inbox may be the record that would not decode; say so before the
+  # caller reports it unresolvable.
+  discard reportFailures(resp.failures)
   ok(Opt.none(Id))
 
 proc viaOneShot(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
@@ -42,7 +45,7 @@ proc viaOneShot(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
   echo "query matched ", $res.query.ids.len, ", got ", $res.get.list.len, " emails"
   for e in res.get.list: # full Email — subject is Opt[string]
     echo e.subject.valueOr("(no subject)")
-  ok(0)
+  ok(reportFailures(res.get.failures))
 
 proc queryInbox(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
   let inbox = ?resolveInbox(ctx)
@@ -110,7 +113,7 @@ proc queryInbox(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
             "(no sender)"
         let preview = pe.preview.valueOr("") # Opt[string]
         echo idStr, "  thread=", tid, "  ", sender, "  ", subject, "  ", preview
-      ok(0)
+      ok(reportFailures(gOutcome.value.failures))
 
 proc queryImpl(args: seq[string]): JmapResult[int] =
   let unreadOnly = "--unread" in args

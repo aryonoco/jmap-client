@@ -69,7 +69,7 @@ proc syncSince(ctx: CliContext, sinceArg: string): JmapResult[int] =
   # Nothing is left to fetch for a destroyed record, so the ids are the delta.
   for id in ch.destroyed:
     echo "  destroyed ", $id
-  ok(0)
+  ok(reportFailures(sync.created.failures & sync.updated.failures))
 
 proc syncImpl(args: seq[string]): JmapResult[int] =
   let ctx = ?connect()

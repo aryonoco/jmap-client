@@ -32,7 +32,7 @@ proc flagEmail(emailIdArg: string): JmapResult[int] =
     echo "flagged ", $id, " $seen"
   for id, error in resp.updateFailures:
     stderr.writeLine "flag failed for " & $id & ": " & error.message
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   if args.len < 1:

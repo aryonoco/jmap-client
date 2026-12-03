@@ -78,3 +78,16 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
     return validationError(
       rootType, $v.limit & " (" & $v.configured & ") exceeded" & suffix, ""
     )
+
+func message*(f: ItemFailure): string =
+  ## The failed entity's JSON Pointer, then the violation in its own words.
+  ## The path leads once, so the translator's trailing " at <path>" is left
+  ## off by rendering a copy whose path is empty.
+  var bare = f.violation # a local copy; only its path differs
+  bare.path = emptyJsonPath()
+  let reason = toValidationError(bare, "record").message
+  let pointer = $f.violation.path
+  if pointer.len == 0:
+    reason
+  else:
+    pointer & ": " & reason
