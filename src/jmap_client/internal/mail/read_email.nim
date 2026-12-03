@@ -110,7 +110,7 @@ proc readAllInstances(
 ) {.rd.} =
   ## Every instance of a header, in ``form``. RFC 8621 §4.1.3 sends an
   ## empty list for a header the message lacks. ``null`` reads as that
-  ## empty list, as the tree decoder read it; another kind is refused, as
+  ## empty list, as the std/json decoder read it; another kind is refused, as
   ## only the map of headers is optional, not the list a requested header
   ## maps to.
   if r.kind() == jkNull:

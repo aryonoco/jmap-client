@@ -21,7 +21,7 @@ testCase tcapturedMailboxGet:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Mailbox/get"
 
-    let getResp = GetResponse[Mailbox].fromJson(resp.argumentsNode(0)).expect(
+    let getResp = GetResponse[Mailbox].fromWire(resp.argumentsNode(0)).expect(
         "GetResponse[Mailbox].fromJson"
       )
     doAssert getResp.list.len >= 1, "Stalwart's seeded account has at least one mailbox"

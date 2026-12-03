@@ -39,7 +39,7 @@ testCase tcapturedVacationSetAllArms:
       doAssert inv.rawName == "VacationResponse/set"
 
       let setResp = SetResponse[NoCreate, PartialVacationResponse]
-        .fromJson(resp.argumentsNode(0))
+        .fromWire(resp.argumentsNode(0))
         .expect("SetResponse[NoCreate, PartialVacationResponse].fromJson")
       doAssert setResp.newState.isSome, "newState must be present in this fixture"
       let singletonId =

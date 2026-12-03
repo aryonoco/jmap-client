@@ -720,8 +720,8 @@ type EmailCreatedItem* {.ruleOff: "objects".} = object
 # EmailCreatedItem, PartialEmail]`` carries typed ``createResults`` and
 # typed ``updateResults`` (A4 D1/D2). The RFC 8620 §5.3 ``Foo|null``
 # inner split on ``updated`` projects to ``Opt[PartialEmail]``
-# (``Opt.none`` = wire null; ``Opt.some(p)`` = wire object parsed via
-# ``PartialEmail.fromJson``). ``EmailImportResponse`` stays bespoke —
+# (``Opt.none`` = wire null; ``Opt.some(p)`` = wire object read by
+# ``PartialEmail``'s reader). ``EmailImportResponse`` stays bespoke —
 # import has no /set counterpart in the generic family.
 
 type EmailImportResponse* {.ruleOff: "objects".} = object

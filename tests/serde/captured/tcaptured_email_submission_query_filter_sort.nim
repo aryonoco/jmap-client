@@ -22,7 +22,7 @@ testCase tcapturedEmailSubmissionQueryFilterSort:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/query"
 
-  let qr = QueryResponse[AnyEmailSubmission].fromJson(resp.argumentsNode(0)).expect(
+  let qr = QueryResponse[AnyEmailSubmission].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[AnyEmailSubmission].fromJson"
     )
   doAssert ($qr.queryState).len > 0, "queryState must be non-empty"

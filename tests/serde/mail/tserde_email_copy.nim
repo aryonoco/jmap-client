@@ -72,7 +72,7 @@ testCase emailCopyResponseCreatedOnly:
     "newState": "s1",
     "created": {"k0": {"id": "e1", "blobId": "b1", "threadId": "t1", "size": 100}},
   }
-  let res = CopyResponse[EmailCreatedItem].fromJson(node)
+  let res = CopyResponse[EmailCreatedItem].fromWire(node)
   assertOk res
   let r = res.get()
   assertLen r.createResults, 1
@@ -86,7 +86,7 @@ testCase emailCopyResponseNotCreatedOnly:
     "newState": "s1",
     "notCreated": {"k1": {"type": "invalidProperties"}},
   }
-  let r = CopyResponse[EmailCreatedItem].fromJson(node).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(node).get()
   assertLen r.createResults, 1
   doAssert makeCreationId("k1") in r.createResults
   doAssert r.createResults[makeCreationId("k1")].isErr
@@ -99,7 +99,7 @@ testCase emailCopyResponseCombined:
     "created": {"k0": {"id": "e1", "blobId": "b1", "threadId": "t1", "size": 100}},
     "notCreated": {"k1": {"type": "invalidProperties"}},
   }
-  let r = CopyResponse[EmailCreatedItem].fromJson(node).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(node).get()
   assertLen r.createResults, 2
   doAssert r.createResults[makeCreationId("k0")].isOk
   doAssert r.createResults[makeCreationId("k1")].isErr
@@ -110,7 +110,7 @@ testCase emailCopyResponseRequiresFromAccountId:
   ## RFC 8621 §4.7: ``fromAccountId`` is mandatory (it names the source
   ## account the copy originated from). Parser must reject its absence.
   let node = %*{"accountId": "dst", "newState": "s1"}
-  assertErr CopyResponse[EmailCreatedItem].fromJson(node)
+  assertErr CopyResponse[EmailCreatedItem].fromWire(node)
 
 # ============= D. Type-level exclusion (compile-time pin) =============
 

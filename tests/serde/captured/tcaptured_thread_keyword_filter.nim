@@ -26,7 +26,7 @@ testCase tcapturedThreadKeywordFilter:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/query",
     "fixture is the noneInThreadHaveKeyword Email/query leg; got " & inv.rawName
-  let qResp = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qResp = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[Email].fromJson"
     )
   doAssert ($qResp.queryState).len > 0, "queryState must be populated"

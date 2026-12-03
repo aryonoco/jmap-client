@@ -10,7 +10,6 @@
 import std/json
 
 import jmap_client
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/capabilities
 
 import ../mtestblock
@@ -25,7 +24,7 @@ testCase fieldTypes:
 
 testCase extrasKeepUnknownMembers:
   let e = MethodError
-    .fromJson(%*{"type": "serverFail", "x-vendor": {"a": [1, 2]}, "n": 7})
+    .fromWire(%*{"type": "serverFail", "x-vendor": {"a": [1, 2]}, "n": 7})
     .get()
   doAssert parseJson(e.extras.get().text) == %*{"x-vendor": {"a": [1, 2]}, "n": 7}
 

@@ -121,7 +121,7 @@ testCase tsetErrorTypedProjectionLive:
         "expected Email/set or error, got " & inv.rawName
       if inv.rawName == "Email/set":
         let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-          .fromJson(resp.argumentsNode(0))
+          .fromWire(resp.argumentsNode(0))
           .expect("SetResponse.fromJson")
         var rejected = false
         setResp.updateResults.withValue(seedId, outcome):
@@ -183,7 +183,7 @@ testCase tsetErrorTypedProjectionLive:
       # — the library projection contract is what's under test.
       if inv.rawName == "Email/set":
         let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-          .fromJson(resp.argumentsNode(0))
+          .fromWire(resp.argumentsNode(0))
           .expect("SetResponse.fromJson")
         let cidLabel =
           parseCreationId("phaseJ63").expect("parseCreationId[" & $target.kind & "]")
@@ -252,7 +252,7 @@ testCase tsetErrorTypedProjectionLive:
         inv.rawName == "Email/import" or inv.rawName == "error",
         "expected Email/import or error, got " & inv.rawName
       if inv.rawName == "Email/import":
-        let setResp = EmailImportResponse.fromJson(resp.argumentsNode(0)).expect(
+        let setResp = EmailImportResponse.fromWire(resp.argumentsNode(0)).expect(
             "EmailImportResponse.fromJson"
           )
         let cidLabel = parseCreationId("phaseJ63blob").expect(

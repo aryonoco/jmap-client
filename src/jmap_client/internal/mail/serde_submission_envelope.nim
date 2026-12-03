@@ -17,11 +17,7 @@
 
 import std/json
 import std/strutils
-import std/tables
 
-import ../serialisation/serde
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../types
 import ../types/validation
@@ -31,18 +27,6 @@ import ./submission_param
 # =============================================================================
 # Local helpers — error-rail bridging, NOTIFY join
 # =============================================================================
-
-func wrapFirstInner[T](
-    r: Result[T, NonEmptySeq[ValidationError]], path: JsonPath
-): Result[T, SerdeViolation] =
-  ## Bridge ``parseSubmissionParams``' accumulating error rail into the
-  ## serde railway. The first violation is preserved verbatim; the
-  ## ``NonEmptySeq`` invariant guarantees ``head`` exists whenever the rail
-  ## carries an error.
-  if r.isOk:
-    return ok(r.get())
-  let errs = r.error
-  return err(SerdeViolation(kind: svkFieldParserFailed, path: path, inner: errs.head))
 
 func notifyFlagsToWire(flags: set[DsnNotifyFlag]): string =
   ## Joins the NOTIFY flag set to the RFC 3461 §4.1 wire form.
@@ -61,10 +45,8 @@ func notifyFlagsToWire(flags: set[DsnNotifyFlag]): string =
 # =============================================================================
 
 defineDistinctStringToJson(RFC5321Mailbox)
-defineDistinctStringFromJson(RFC5321Mailbox, parseRFC5321MailboxFromServer)
 
 defineDistinctStringToJson(RFC5321Keyword)
-defineDistinctStringFromJson(RFC5321Keyword, parseRFC5321Keyword)
 
 # =============================================================================
 # SubmissionParam value codecs — twelve variants, each ``String|null``
@@ -137,81 +119,6 @@ func paramValueToJson(p: SubmissionParam): JsonNode =
 
 # --- Per-variant deserialisers ---------------------------------------------
 
-func expectStringValue(
-    valNode: JsonNode, path: JsonPath
-): Result[string, SerdeViolation] =
-  ## Asserts the wire value is a ``JString`` and unwraps it. Used by every
-  ## non-null parameter variant.
-  if valNode.kind != JString:
-    return err(
-      SerdeViolation(
-        kind: svkWrongKind,
-        path: path,
-        expectedKind: jkString,
-        actualKind: toJsonKind(valNode.kind),
-      )
-    )
-  return ok(valNode.getStr(""))
-
-func expectNullValue(valNode: JsonNode, path: JsonPath): Result[void, SerdeViolation] =
-  ## Asserts the wire value is ``JNull``. ``SMTPUTF8`` carries no payload.
-  if valNode.kind != JNull:
-    return err(
-      SerdeViolation(
-        kind: svkWrongKind,
-        path: path,
-        expectedKind: jkNull,
-        actualKind: toJsonKind(valNode.kind),
-      )
-    )
-  return ok()
-
-func parseParamSmtpUtf8(
-    valNode: JsonNode, path: JsonPath
-): Result[SubmissionParam, SerdeViolation] =
-  ## Decode the valueless ``SMTPUTF8`` parameter (RFC 6531 §3.4).
-  ?expectNullValue(valNode, path)
-  return ok(smtpUtf8Param())
-
-func parseParamExtension(
-    rawKey: string, valNode: JsonNode, path: JsonPath
-): Result[SubmissionParam, SerdeViolation] =
-  ## Decode an unregistered / vendor parameter (RFC 8621 §7 ¶5). The
-  ## wire key is parsed as ``RFC5321Keyword``; the value is ``Opt.none``
-  ## for ``null``, ``Opt.some`` for any JSON string.
-  let name = ?wrapInner(parseRFC5321Keyword(rawKey), path)
-  case valNode.kind
-  of JNull:
-    return ok(extensionParam(name, Opt.none(string)))
-  of JString:
-    return ok(extensionParam(name, Opt.some(valNode.getStr(""))))
-  else:
-    return err(
-      SerdeViolation(
-        kind: svkWrongKind,
-        path: path,
-        expectedKind: jkString,
-        actualKind: toJsonKind(valNode.kind),
-      )
-    )
-
-func parseOneParam(
-    rawKey: string, valNode: JsonNode, path: JsonPath
-): Result[SubmissionParam, SerdeViolation] =
-  ## Dispatches one wire ``(key, value)`` pair by the parameter its name
-  ## spells without regard to case; any other name is an extension. A
-  ## registered parameter's value grammar is ``parseParamValue``'s.
-  let kind = paramKindOf(rawKey)
-  case kind
-  of spkSmtpUtf8:
-    parseParamSmtpUtf8(valNode, path)
-  of spkExtension:
-    parseParamExtension(rawKey, valNode, path)
-  of spkBody, spkSize, spkEnvid, spkRet, spkNotify, spkOrcpt, spkHoldFor, spkHoldUntil,
-      spkBy, spkMtPriority:
-    let raw = ?expectStringValue(valNode, path)
-    wrapInner(parseParamValue(kind, raw), path)
-
 # =============================================================================
 # SubmissionParams ser/de
 # =============================================================================
@@ -232,36 +139,6 @@ func toJson*(params: SubmissionParams): JsonNode =
     obj[wireKey] = paramValueToJson(param)
   return obj
 
-func fromJson*(
-    T: typedesc[SubmissionParams], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[SubmissionParams, SerdeViolation] =
-  ## Deserialise a JSON object into a validated ``SubmissionParams``. Each
-  ## ``(key, value)`` pair is dispatched to its variant parser; the
-  ## resulting list is funnelled through ``parseSubmissionParams`` so the
-  ## L1 invariants (no duplicate keys) hold for the returned value.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  var built: seq[SubmissionParam] = @[]
-  for rawKey, valNode in node.pairs:
-    let param = ?parseOneParam(rawKey, valNode, path / rawKey)
-    built.add(param)
-  return wrapFirstInner(parseSubmissionParams(built), path)
-
-# =============================================================================
-# parameters-field helper for SubmissionAddress / ReversePath null path
-# =============================================================================
-
-func parseOptParameters(
-    node: JsonNode, path: JsonPath
-): Result[Opt[SubmissionParams], SerdeViolation] =
-  ## Reads a nullable ``parameters`` object: absent or ``null`` collapses
-  ## to ``Opt.none``; an empty object yields ``Opt.some({})``.
-  let field = node{"parameters"}
-  if field.isNil or field.kind == JNull:
-    return ok(Opt.none(SubmissionParams))
-  let params = ?SubmissionParams.fromJson(field, path / "parameters")
-  return ok(Opt.some(params))
-
 # =============================================================================
 # SubmissionAddress ser/de
 # =============================================================================
@@ -278,19 +155,6 @@ func toJson*(a: SubmissionAddress): JsonNode =
   of false:
     obj["parameters"] = newJNull()
   return obj
-
-func fromJson*(
-    T: typedesc[SubmissionAddress], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[SubmissionAddress, SerdeViolation] =
-  ## Deserialise an Address object: lenient ``parseRFC5321MailboxFromServer``
-  ## on ``email``, ``parseOptParameters`` on ``parameters``.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let emailNode = ?fieldJString(node, "email", path)
-  let mailbox =
-    ?wrapInner(parseRFC5321MailboxFromServer(emailNode.getStr("")), path / "email")
-  let parameters = ?parseOptParameters(node, path)
-  return ok(SubmissionAddress(mailbox: mailbox, parameters: parameters))
 
 # =============================================================================
 # ReversePath ser/de
@@ -314,22 +178,6 @@ func toJson*(p: ReversePath): JsonNode =
   of rpkMailbox:
     return toJson(p.sender)
 
-func fromJson*(
-    T: typedesc[ReversePath], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[ReversePath, SerdeViolation] =
-  ## Discriminate on the ``email`` field: empty string → null path
-  ## (RFC 5321 §4.1.1.2 permits Mail-parameters here); non-empty →
-  ## delegate to ``SubmissionAddress.fromJson`` and lift via
-  ## ``reversePath``.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let emailNode = ?fieldJString(node, "email", path)
-  if emailNode.getStr("") == "":
-    let parameters = ?parseOptParameters(node, path)
-    return ok(nullReversePath(parameters))
-  let sa = ?SubmissionAddress.fromJson(node, path)
-  return ok(reversePath(sa))
-
 # =============================================================================
 # NonEmptyRcptList ser/de
 # =============================================================================
@@ -341,20 +189,6 @@ func toJson*(nr: NonEmptyRcptList): JsonNode =
     arr.add(toJson(a))
   return arr
 
-func fromJson*(
-    T: typedesc[NonEmptyRcptList], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[NonEmptyRcptList, SerdeViolation] =
-  ## Deserialise a JSON array of Address objects through the lenient
-  ## server-side constructor (rejects empty list only — per-element
-  ## structure already validated upstream).
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JArray, path)
-  var addrs: seq[SubmissionAddress] = @[]
-  for i, elem in node.getElems(@[]):
-    let a = ?SubmissionAddress.fromJson(elem, path / i)
-    addrs.add(a)
-  return wrapInner(parseNonEmptyRcptListFromServer(addrs), path)
-
 # =============================================================================
 # Envelope ser/de
 # =============================================================================
@@ -365,16 +199,3 @@ func toJson*(e: Envelope): JsonNode =
   obj["mailFrom"] = toJson(e.mailFrom)
   obj["rcptTo"] = toJson(e.rcptTo)
   return obj
-
-func fromJson*(
-    T: typedesc[Envelope], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[Envelope, SerdeViolation] =
-  ## Deserialise an Envelope object. Both ``mailFrom`` and ``rcptTo`` are
-  ## required; missing fields produce ``svkMissingField``.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let mfNode = ?fieldJObject(node, "mailFrom", path)
-  let mailFrom = ?ReversePath.fromJson(mfNode, path / "mailFrom")
-  let rcNode = ?fieldJArray(node, "rcptTo", path)
-  let rcptTo = ?NonEmptyRcptList.fromJson(rcNode, path / "rcptTo")
-  return ok(Envelope(mailFrom: mailFrom, rcptTo: rcptTo))

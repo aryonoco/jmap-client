@@ -33,12 +33,12 @@ testCase tcapturedCombinedChangesMailboxThreadEmail:
   doAssert resp.methodResponses[1].rawName == "Thread/changes"
   doAssert resp.methodResponses[2].rawName == "Email/changes"
 
-  discard MailboxChangesResponse.fromJson(resp.argumentsNode(0)).expect(
+  discard MailboxChangesResponse.fromWire(resp.argumentsNode(0)).expect(
       "MailboxChangesResponse.fromJson"
     )
-  discard ChangesResponse[jmap_client.Thread].fromJson(resp.argumentsNode(1)).expect(
+  discard ChangesResponse[jmap_client.Thread].fromWire(resp.argumentsNode(1)).expect(
       "ChangesResponse[Thread].fromJson"
     )
-  discard ChangesResponse[Email].fromJson(resp.argumentsNode(2)).expect(
+  discard ChangesResponse[Email].fromWire(resp.argumentsNode(2)).expect(
       "ChangesResponse[Email].fromJson"
     )

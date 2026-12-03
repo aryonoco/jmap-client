@@ -23,7 +23,7 @@ testCase tcapturedEmailChangesMaxChanges:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/changes"
 
-    let cr = ChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+    let cr = ChangesResponse[Email].fromWire(resp.argumentsNode(0)).expect(
         "ChangesResponse[Email].fromJson"
       )
     doAssert ($cr.oldState).len > 0, "oldState must be non-empty"

@@ -31,7 +31,7 @@ testCase tcapturedSetErrorBlobNotFound:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/import",
     "Email/import with notCreated must surface as Email/import, got " & inv.rawName
-  let setResp = EmailImportResponse.fromJson(resp.argumentsNode(0)).expect(
+  let setResp = EmailImportResponse.fromWire(resp.argumentsNode(0)).expect(
       "EmailImportResponse.fromJson"
     )
   let cidLabel = parseCreationId("phaseJ63blob").expect("parseCreationId")

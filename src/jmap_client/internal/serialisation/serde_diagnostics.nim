@@ -43,10 +43,6 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
     return validationError(
       rootType, "expected " & $v.expectedKind & ", got " & $v.actualKind & suffix, ""
     )
-  of svkNilNode:
-    return validationError(
-      rootType, "expected " & $v.expectedKindForNil & ", got nil" & suffix, ""
-    )
   of svkMissingField:
     return
       validationError(rootType, "missing field: " & v.missingFieldName & suffix, "")
@@ -71,10 +67,6 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
   of svkEnumNotRecognised:
     return validationError(
       rootType, "unknown " & v.enumTypeLabel & ": " & v.rawValue & suffix, v.rawValue
-    )
-  of svkDepthExceeded:
-    return validationError(
-      rootType, "maximum nesting depth (" & $v.maxDepth & ") exceeded" & suffix, ""
     )
   of svkInvalidUtf8:
     return validationError(rootType, "invalid UTF-8" & suffix, "")

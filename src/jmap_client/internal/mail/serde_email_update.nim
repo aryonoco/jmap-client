@@ -5,7 +5,7 @@
 ## semantics). Flattens the typed update algebra to an RFC 8620 §5.3 wire
 ## patch ``JsonNode`` (JSON-Pointer-keyed object), with RFC 6901 JSON
 ## Pointer escaping on keyword reference tokens. Sender-side only —
-## creation types admit no ``fromJson`` per the Postel-strict construction
+## creation types have no decoder, per the Postel-strict construction
 ## rule.
 
 {.push raises: [], noSideEffect.}

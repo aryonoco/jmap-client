@@ -204,7 +204,7 @@ testCase tpatchObjectDeepPathsLive:
         "expected Identity/set or error, got " & inv.rawName
       if inv.rawName == "Identity/set":
         let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-          .fromJson(resp.argumentsNode(0))
+          .fromWire(resp.argumentsNode(0))
           .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
         setResp.updateResults.withValue(identityId, outcome):
           assertOn target,

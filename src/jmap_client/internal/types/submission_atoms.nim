@@ -173,7 +173,7 @@ type SubmissionExtensionMap* {.ruleOff: "objects".} = object
   ## case-insensitive equality and hash defined by ``RFC5321Keyword`` —
   ## the underlying ``WireMap`` therefore gives structural uniqueness
   ## and wire-order fidelity automatically. Construction is gated by
-  ## ``SubmissionAccountCapabilities.fromJson`` serde; direct callers wrap
+  ## the ``SubmissionAccountCapabilities`` reader; direct callers wrap
   ## a validated ``OrderedTable[RFC5321Keyword, seq[string]]`` via
   ## ``initSubmissionExtensionMap``.
   ## Threading: value type, immutable after construction, freely

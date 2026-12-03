@@ -65,7 +65,7 @@ testCase fieldTypes:
 testCase createdKeepsWireOrder:
   var j = makeSetResponseJson()
   j["created"] = %*{"k3": {"id": "m3"}, "k1": {"id": "m1"}, "k2": {"id": "m2"}}
-  let sr = SetResponse[MailboxCreatedItem, PartialMailbox].fromJson(j).get()
+  let sr = SetResponse[MailboxCreatedItem, PartialMailbox].fromWire(j).get()
   var order: seq[string] = @[]
   for cid, _ in sr.createResults.pairs:
     order.add $cid

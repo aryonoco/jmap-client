@@ -21,7 +21,7 @@ testCase tcapturedEmailQueryChangesWithTotal:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/queryChanges"
 
-  let qcr = QueryChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qcr = QueryChangesResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Email].fromJson"
     )
   doAssert ($qcr.oldQueryState).len > 0, "oldQueryState must be non-empty"

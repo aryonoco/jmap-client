@@ -27,7 +27,7 @@ testCase tcapturedEmailSubmissionQueryChangesStalwart:
     "expected EmailSubmission/queryChanges, got " & inv.rawName
 
   let qcr = QueryChangesResponse[AnyEmailSubmission]
-    .fromJson(resp.argumentsNode(0))
+    .fromWire(resp.argumentsNode(0))
     .expect("QueryChangesResponse[AnyEmailSubmission].fromJson")
   doAssert ($qcr.oldQueryState).len > 0, "oldQueryState must be non-empty"
   doAssert ($qcr.newQueryState).len > 0, "newQueryState must be non-empty"

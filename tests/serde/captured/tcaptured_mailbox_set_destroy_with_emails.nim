@@ -21,7 +21,7 @@ testCase tcapturedMailboxSetDestroyWithEmails:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Mailbox/set", "expected Mailbox/set, got " & inv.rawName
     let setResp = SetResponse[MailboxCreatedItem, PartialMailbox]
-      .fromJson(resp.argumentsNode(0))
+      .fromWire(resp.argumentsNode(0))
       .expect("SetResponse[MailboxCreatedItem, PartialMailbox].fromJson")
     doAssert setResp.destroyResults.len == 1,
       "exactly one destroy outcome expected (got " & $setResp.destroyResults.len & ")"

@@ -21,7 +21,7 @@ testCase tcapturedEmailImportFromBlob:
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/import", "expected Email/import, got " & inv.rawName
-  let importResp = EmailImportResponse.fromJson(resp.argumentsNode(0)).expect(
+  let importResp = EmailImportResponse.fromWire(resp.argumentsNode(0)).expect(
       "EmailImportResponse.fromJson"
     )
   let cid = parseCreationId("import27").expect("parseCreationId import27")

@@ -56,6 +56,14 @@ testCase bodyPartCapStaysAt128:
   doAssert refused.violation.inner.typeName == "EmailBodyPart"
   doAssert $refused.violation.path == repeat("/subParts/0", 128)
 
+testCase bodyPartCapRefusalNamesTheCap:
+  # The cap is a constructor refusal, not a violation kind of its own, so
+  # the refusal's value is what tells a reader which bound was passed.
+  let refused = EmailBodyPart.fromWireText(nestedParts(129)).error()
+  doAssert refused.violation.kind == svkFieldParserFailed
+  doAssert refused.violation.inner.value.len > 0
+  doAssert refused.violation.inner.value == $MaxBodyPartDepth
+
 testCase partKindDecidedByTypeWherever:
   # The scanner finds the part's ``type`` before the part is walked, so the
   # members of its kind read wherever ``type`` stands among them.

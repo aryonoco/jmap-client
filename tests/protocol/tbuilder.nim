@@ -13,7 +13,6 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/serialisation/serde_field_echo
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/serialisation/serde_helpers

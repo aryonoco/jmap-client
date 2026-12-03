@@ -28,7 +28,7 @@ testCase tcapturedSetErrorNotFound:
     "successful Email/set with notDestroyed must surface as Email/set, got " &
       inv.rawName
   let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(resp.argumentsNode(0))
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse.fromJson")
   let syntheticId = parseIdFromServer("zzzzz").get()
   var found = false

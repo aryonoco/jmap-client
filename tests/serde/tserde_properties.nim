@@ -29,6 +29,7 @@ import ../mfixtures
 import ../mproperty
 import ../mserde_fixtures
 import ../mtestblock
+import ../mwire_sent
 
 # =============================================================================
 # A. Round-trip properties: fromJson(toJson(x)) == x

@@ -27,7 +27,7 @@ testCase tcapturedSetErrorInvalidProperties:
   doAssert inv.rawName == "Email/set",
     "Email/set with notCreated must surface as Email/set, got " & inv.rawName
   let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(resp.argumentsNode(0))
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse.fromJson")
   let cidLabel = parseCreationId("phaseJ63").expect("parseCreationId")
   var found = false

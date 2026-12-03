@@ -26,7 +26,7 @@ testCase tcapturedSetErrorInvalidPatch:
   doAssert inv.rawName == "Email/set",
     "Email/set with notUpdated must surface as Email/set, got " & inv.rawName
   let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(resp.argumentsNode(0))
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse.fromJson")
   doAssert setResp.updateResults.len == 1
   for id, outcome in setResp.updateResults.pairs:

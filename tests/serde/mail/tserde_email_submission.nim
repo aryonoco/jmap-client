@@ -343,7 +343,7 @@ testCase emailSubmissionSetResponseEntityRoundTrip:
     "notDestroyed": {"sub5": {"type": "serverFail"}},
   }
   let res =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node)
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node)
   assertOk res
   let r = res.get()
   assertEq r.accountId, makeAccountId("acct1")

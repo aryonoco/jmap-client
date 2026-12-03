@@ -8,10 +8,6 @@
 
 import std/json
 
-import ../serialisation/serde
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_field_echo
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../types
 import ./thread
@@ -30,37 +26,10 @@ func toJson*(t: thread.Thread): JsonNode =
   node["emailIds"] = arr
   return node
 
-func fromJson*(
-    T: typedesc[thread.Thread], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[thread.Thread, SerdeViolation] =
-  ## Deserialise JSON object to Thread. Rejects absent, null, or wrong-type
-  ## fields. Delegates to parseThread which enforces non-empty emailIds.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let idNode = ?fieldJString(node, "id", path)
-  let id = ?Id.fromJson(idNode, path / "id")
-  let emailIdsNode = ?fieldJArray(node, "emailIds", path)
-  var emailIds: seq[Id] = @[]
-  for i, elem in emailIdsNode.getElems(@[]):
-    let eid = ?Id.fromJson(elem, path / "emailIds" / i)
-    emailIds.add(eid)
-  return wrapInner(parseThread(id, emailIds), path)
-
 # =============================================================================
 # PartialThread (A3.6) — Thread has no /set per RFC 8621 §3, partial is
 # sparse /get only.
 # =============================================================================
-
-func fromJson*(
-    T: typedesc[PartialThread], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[PartialThread, SerdeViolation] =
-  ## Deserialise a partial Thread echo (RFC 8621 §3). Lenient on missing
-  ## fields — a sparse projection carries no invariant.
-  discard $T
-  ?expectKind(node, JObject, path)
-  let id = ?parsePartialOptField[Id](node, "id", path)
-  let emailIds = ?parsePartialOptField[seq[Id]](node, "emailIds", path)
-  return ok(initPartialThread(id, emailIds))
 
 func toJson*(p: PartialThread): JsonNode =
   ## Emit a partial Thread echo — D3.7 unidirectional serde symmetry.

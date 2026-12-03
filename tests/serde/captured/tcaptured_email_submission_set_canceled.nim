@@ -22,7 +22,7 @@ testCase tcapturedEmailSubmissionSetCanceled:
   doAssert inv.rawName == "EmailSubmission/set",
     "expected EmailSubmission/set, got " & inv.rawName
 
-  let setResp = EmailSubmissionSetResponse.fromJson(resp.argumentsNode(0)).expect(
+  let setResp = EmailSubmissionSetResponse.fromWire(resp.argumentsNode(0)).expect(
       "EmailSubmissionSetResponse.fromJson"
     )
   doAssert setResp.updateResults.len == 1,

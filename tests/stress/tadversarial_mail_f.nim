@@ -55,6 +55,30 @@ import ../massertions
 import ../mfixtures
 import ../mtestblock
 
+template assertNoEcho(res: untyped, id: string) =
+  ## The update under ``id`` succeeded, with no echo of what changed.
+  block:
+    let r = res
+    assertOk r
+    assertLen r.get().failures, 0
+    let echo = r.get().updateResults.get(parseIdFromServer(id).get()).get()
+    assertOk echo
+    assertNone echo.get()
+
+template assertItemFailure(res: untyped, wantKey: string) =
+  ## One entity echo failed on its own: the call decodes, and the record
+  ## under ``wantKey`` is reported as an item failure instead of failing it.
+  block:
+    let r = res
+    assertOk r
+    let failures = r.get().failures
+    doAssert failures.len == 1, $failures.len
+    case failures[0].positionKind
+    of ipKey:
+      doAssert failures[0].key == wantKey, failures[0].key
+    of ipIndex:
+      doAssert false, "expected a keyed item failure"
+
 # =============================================================================
 # Block 1 — Response-decode adversarial (F2 §8.9)
 # =============================================================================
@@ -62,28 +86,19 @@ import ../mtestblock
 # response decode — the first two via the generic ``SetResponse``/
 # ``CopyResponse[EmailCreatedItem]``, the third via the bespoke
 # ``EmailImportResponse``. Each named block constructs a malformed
-# ``JsonNode`` inline, calls ``T.fromJson(node)``, and asserts either
-# ``Ok`` on the Postel-lenient rows or ``Err`` on the shape-strict rows.
+# ``JsonNode`` inline, decodes it with ``T.fromWire(node)``, and asserts
+# ``Ok`` on the Postel-lenient rows, an item failure on a bad entity echo,
+# or ``Err`` on the shape-strict rows.
 #
-# The lenient/strict split follows a single principle: strict where a
-# typed return forces parsing, lenient where the return is a passthrough.
-#
-# * Top-level maps (``mergeCreateResults`` / ``mergeUpdateResults`` /
-#   ``mergeDestroyResults`` in methods.nim) silently drop wrong-kind
-#   top-level values — Ok with an empty merged table. Postel on receive.
-# * Inner values on the *success* rail are lenient where the return is
-#   ``Opt[JsonNode]`` (updateResults) — the library doesn't know the
-#   entity-specific PatchObject shape, so the raw node passes through
-#   verbatim as ``ok(Opt.some(v))``. RFC 8620 §5.3 specifies
-#   ``PatchObject|null`` for this inner value; the library admits the
-#   whole non-null JSON surface on the success rail and defers the
-#   structural check to callers who know their entity.
-# * Inner values on the *error* rail are strict — ``SetError.fromJson``
-#   must produce a typed sum, so non-object/missing-``type`` entries
-#   propagate Err via ``?``.
-# * Inner values where a typed ``T`` is produced (``created`` →
-#   ``EmailCreatedItem``) are strict — ``T.fromJson`` can't invent a
-#   typed record from a JString, so Err is forced by the type contract.
+# * Top-level maps of the wrong kind read as empty — Ok with an empty
+#   merged table. Postel on receive.
+# * ``updated[id]`` is ``PartialEmail|null``, an optional: a value of the
+#   wrong kind reads as no echo, as ``null`` does.
+# * Inner values on the *error* rail are strict — a ``SetError`` must be a
+#   typed sum, so non-object/missing-``type`` entries fail the call.
+# * An entity echo that does not decode (``created`` → ``EmailCreatedItem``,
+#   ``updated`` → ``PartialEmail``) is an item failure: the call decodes,
+#   the record is reported under its key, and its neighbours are kept.
 # * ``destroyed`` element strictness comes from ``parseIdFromServer``'s
 #   non-empty / no-control-characters invariants, not a kind check.
 
@@ -91,21 +106,21 @@ testCase emailSetResponseAdversarialGroup:
   block createdAsJArray:
     # mergeCreatedResults ignores non-JObject created; Ok with empty.
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "created": []}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
   block createdJNull:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "created": null}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
   block createdAsJString:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "created": "oops"}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
@@ -116,29 +131,33 @@ testCase emailSetResponseAdversarialGroup:
          "created": {"#badkey": {"id": "x", "blobId": "b",
                                  "threadId": "t", "size": 0}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block createdEntryKeyEmpty:
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1",
          "created": {"": {"id": "x", "blobId": "b", "threadId": "t", "size": 0}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block createdEntryValueAsJString:
-    # EmailCreatedItem.fromJson expects JObject; svkWrongKind bubbles via `?`.
+    # An ``EmailCreatedItem`` is an object; this echo is an item failure.
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1",
          "created": {"c1": "not-an-object"}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertItemFailure(
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "c1"
+    )
 
   block createdEntryMissingSize:
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1",
          "created": {"c1": {"id": "x", "blobId": "b", "threadId": "t"}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertItemFailure(
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "c1"
+    )
 
   block createdEntrySizeAsString:
     let payload = parseJson(
@@ -146,7 +165,9 @@ testCase emailSetResponseAdversarialGroup:
          "created": {"c1": {"id": "x", "blobId": "b",
                             "threadId": "t", "size": "bad"}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertItemFailure(
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "c1"
+    )
 
   block createdEntryIdAsInteger:
     let payload = parseJson(
@@ -154,7 +175,9 @@ testCase emailSetResponseAdversarialGroup:
          "created": {"c1": {"id": 42, "blobId": "b",
                             "threadId": "t", "size": 0}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertItemFailure(
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "c1"
+    )
 
   block createdEntryExtraUnknownFields:
     # Postel: unknown sub-entry fields ignored; accept-and-round-trip.
@@ -163,39 +186,37 @@ testCase emailSetResponseAdversarialGroup:
          "created": {"c1": {"id": "x", "blobId": "b", "threadId": "t",
                             "size": 0, "unknown": "extra"}}}"""
     )
-    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
-  block updatedEntryStringRejected:
-    # Post-A4: ``updateResults`` is typed ``Opt[PartialEmail]``. A wire
-    # ``updated[id]`` value that is not a JSON object surfaces as a
-    # SerdeViolation per A4 D4 (strict-on-wrong-kind for present
-    # entries) — the partial parser cannot project a string into a
-    # PartialEmail.
+  block updatedEntryStringReadsAsNoEcho:
+    # ``updateResults`` is typed ``Opt[PartialEmail]``: ``updated[id]`` is
+    # ``PartialEmail|null``, an optional, so a value of the wrong kind reads
+    # as no echo, as ``null`` does. The update itself still succeeded.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": "oops"}}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertNoEcho(SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "e1")
 
-  block updatedEntryNumberRejected:
+  block updatedEntryNumberReadsAsNoEcho:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": 42}}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertNoEcho(SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "e1")
 
-  block updatedEntryArrayRejected:
+  block updatedEntryArrayReadsAsNoEcho:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": []}}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertNoEcho(SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "e1")
 
-  block updatedEntryBoolRejected:
+  block updatedEntryBoolReadsAsNoEcho:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": true}}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertNoEcho(SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload), "e1")
 
   block updatedEntryNull:
     # RFC 8620 §5.3 outer-null: wire ``{id: null}`` => ok(Opt.none(PartialEmail))
     # — the server confirmed without echo (A4 D2).
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": null}}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let id = parseIdFromServer("e1").get()
     doAssert res.get().updateResults[id].isOk
@@ -206,7 +227,7 @@ testCase emailSetResponseAdversarialGroup:
     # — server altered something, every echoed property is absent.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": {}}}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let id = parseIdFromServer("e1").get()
     doAssert res.get().updateResults[id].isOk
@@ -225,9 +246,9 @@ testCase emailSetResponseAdversarialGroup:
     let emptyPayload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": {"e1": {}}}""")
     let nullResp =
-      SetResponse[EmailCreatedItem, PartialEmail].fromJson(nullPayload).get()
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(nullPayload).get()
     let emptyResp =
-      SetResponse[EmailCreatedItem, PartialEmail].fromJson(emptyPayload).get()
+      SetResponse[EmailCreatedItem, PartialEmail].fromWire(emptyPayload).get()
     doAssert toJson(nullResp){"updated"}{"e1"}.kind == JNull
     doAssert toJson(emptyResp){"updated"}{"e1"}.kind == JObject
 
@@ -237,18 +258,18 @@ testCase emailSetResponseAdversarialGroup:
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1", "updated": {"\u0001bad": null}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block updatedTopLevelAbsent:
     let payload = parseJson("""{"accountId": "a1", "newState": "s1"}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().updateResults, 0
 
   block updatedTopLevelNull:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "updated": null}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().updateResults, 0
 
@@ -258,7 +279,7 @@ testCase emailSetResponseAdversarialGroup:
     # table (unlike pre-refactor ``Opt[Table]`` which preserved the split).
     # RFC 8620 §5.3 treats the two wire shapes as semantically identical.
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "updated": {}}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().updateResults, 0
 
@@ -266,37 +287,41 @@ testCase emailSetResponseAdversarialGroup:
     # Top-level wrong-kind ``updated`` is silently dropped by
     # mergeUpdateResults (uniform Postel across all three merge helpers).
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "updated": []}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().updateResults, 0
 
-  block updatedEntryWrongFieldKindRejected:
-    # Post-A4: PartialEmail.fromJson is strict on wrong-kind present
-    # fields (D4). ``id: 42`` is a present field of the wrong JSON
-    # kind, so the outer SetResponse parse surfaces a SerdeViolation
-    # instead of a silent passthrough.
+  block updatedEntryWrongFieldKindReadsAsNone:
+    # ``id`` is an optional member of ``PartialEmail``: of the wrong JSON
+    # kind it reads as none, so the echo decodes without it.
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1", "updated": {"e1": {"id": 42}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
+    assertOk res
+    assertLen res.get().failures, 0
+    let echo = res.get().updateResults.get(parseIdFromServer("e1").get()).get()
+    assertOk echo
+    assertSome echo.get()
+    assertNone echo.get().get().id
 
   block destroyedAsJNull:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "destroyed": null}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().destroyResults, 0
 
   block destroyedAbsent:
     let payload = parseJson("""{"accountId": "a1", "newState": "s1"}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().destroyResults, 0
 
   block destroyedEmptyArray:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "destroyed": []}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().destroyResults, 0
 
@@ -305,7 +330,7 @@ testCase emailSetResponseAdversarialGroup:
     let payload = parseJson(
       """{"accountId": "a1", "newState": "s1", "destroyed": ["id1", "id2"]}"""
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().destroyResults, 2
     doAssert res.get().destroyResults[parseIdFromServer("id1").get()].isOk
@@ -316,31 +341,31 @@ testCase emailSetResponseAdversarialGroup:
     # silently dropped by mergeDestroyResults — uniform Postel.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "destroyed": {}}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().destroyResults, 0
 
   block oldStateJNull:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "oldState": null}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     doAssert res.get().oldState.isNone
 
   block accountIdJNull:
     let payload = parseJson("""{"accountId": null, "newState": "s1"}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block accountIdWrongType:
     let payload = parseJson("""{"accountId": true, "newState": "s1"}""")
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block newStateJInt:
     # K0 Commit A: ``SetResponse.newState`` parses through the lenient
     # ``parseOptJmapStateField``; wrong-type yields ``Opt.none`` rather
     # than Err. Mirrors ``oldStateWrongType`` immediately below.
     let payload = parseJson("""{"accountId": "a1", "newState": 42}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     doAssert res.get().newState.isNone
 
@@ -348,7 +373,7 @@ testCase emailSetResponseAdversarialGroup:
     # ``optState`` (methods.nim) is explicitly lenient: absent, null, wrong
     # kind, or invalid content all yield ``Opt.none``. Postel on receive.
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "oldState": 42}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     doAssert res.get().oldState.isNone
 
@@ -357,7 +382,7 @@ testCase emailSetResponseAdversarialGroup:
     # silently dropped by mergeUpdateResults — uniform Postel.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "notUpdated": []}""")
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     assertLen res.get().updateResults, 0
 
@@ -367,7 +392,7 @@ testCase emailSetResponseAdversarialGroup:
       """{"accountId": "a1", "newState": "s1",
          "notUpdated": {"": {"type": "forbidden"}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block notUpdatedAndNotDestroyedSameKey:
     # Wire ``notUpdated`` and ``notDestroyed`` entries ride the Err rail
@@ -379,7 +404,7 @@ testCase emailSetResponseAdversarialGroup:
          "notUpdated": {"x1": {"type": "forbidden"}},
          "notDestroyed": {"x1": {"type": "forbidden"}}}"""
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let id = parseIdFromServer("x1").get()
     doAssert res.get().updateResults[id].isErr
@@ -388,19 +413,19 @@ testCase emailSetResponseAdversarialGroup:
     assertEq res.get().destroyResults[id].error.kind, setForbidden
 
   block topLevelResponseJNull:
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(parseJson("null"))
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(parseJson("null"))
 
   block topLevelResponseJArray:
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(parseJson("[]"))
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(parseJson("[]"))
 
   block topLevelResponseEmptyObject:
     # Missing accountId / newState => Err.
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(parseJson("{}"))
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(parseJson("{}"))
 
   block topLevelResponseExtraKeys:
     # Postel on top level.
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "foo": 42}""")
-    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block nestedUnknownFields:
     let payload = parseJson(
@@ -408,18 +433,18 @@ testCase emailSetResponseAdversarialGroup:
          "created": {"c1": {"id": "x", "blobId": "b", "threadId": "t",
                             "size": 0, "nested": {"deep": "extra"}}}}"""
     )
-    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
 testCase emailCopyResponseAdversarialGroup:
   block copyFromAccountIdMissing:
     # fromAccountId is required; absent => Err.
     let payload = parseJson("""{"accountId": "dst", "newState": "s1"}""")
-    assertErr CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertErr CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyFromAccountIdWrongType:
     let payload =
       parseJson("""{"fromAccountId": 42, "accountId": "dst", "newState": "s1"}""")
-    assertErr CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertErr CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyNotCreatedAsJArray:
     # mergeCreatedResults lenient; non-JObject notCreated silently dropped.
@@ -427,7 +452,7 @@ testCase emailCopyResponseAdversarialGroup:
       """{"fromAccountId": "src", "accountId": "dst",
          "newState": "s1", "notCreated": []}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
@@ -436,7 +461,7 @@ testCase emailCopyResponseAdversarialGroup:
       """{"fromAccountId": "src", "accountId": "dst",
          "newState": "s1", "notCreated": null}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
@@ -446,7 +471,7 @@ testCase emailCopyResponseAdversarialGroup:
          "newState": "s1",
          "notCreated": {"#bad": {"type": "forbidden"}}}"""
     )
-    assertErr CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertErr CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyNotCreatedEntryMissingType:
     # SetError.fromJson requires a ``type`` field.
@@ -454,7 +479,7 @@ testCase emailCopyResponseAdversarialGroup:
       """{"fromAccountId": "src", "accountId": "dst",
          "newState": "s1", "notCreated": {"c1": {}}}"""
     )
-    assertErr CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertErr CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyNotCreatedEntryForbiddenNoDescription:
     let payload = parseJson(
@@ -462,7 +487,7 @@ testCase emailCopyResponseAdversarialGroup:
          "newState": "s1",
          "notCreated": {"c1": {"type": "forbidden"}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     doAssert res.get().createResults[cid].isErr
@@ -477,7 +502,7 @@ testCase emailCopyResponseAdversarialGroup:
          "newState": "s1",
          "notCreated": {"c1": {"type": "customServerExtension"}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     let err = res.get().createResults[cid].error
@@ -495,7 +520,7 @@ testCase emailCopyResponseAdversarialGroup:
          "newState": "s1",
          "notCreated": {"c1": {"type": "invalidProperties", "properties": 42}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     let err = res.get().createResults[cid].error
@@ -510,7 +535,7 @@ testCase emailCopyResponseAdversarialGroup:
          "notCreated": {"c1": {"type": "invalidProperties",
                                "properties": []}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     let err = res.get().createResults[cid].error
@@ -525,13 +550,13 @@ testCase emailCopyResponseAdversarialGroup:
          "notCreated": {"c1": {"type": "forbidden",
                                "description": "bad \u0000 byte"}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
 
   block copyAccountIdJNull:
     let payload =
       parseJson("""{"fromAccountId": "src", "accountId": null, "newState": "s1"}""")
-    assertErr CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertErr CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyCreatedSameKeyAsNotCreated:
     # Real-world server bug (Cyrus / Stalwart): same CreationId in both
@@ -544,14 +569,14 @@ testCase emailCopyResponseAdversarialGroup:
                             "threadId": "t", "size": 0}},
          "notCreated": {"c1": {"type": "forbidden"}}}"""
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     doAssert res.get().createResults[cid].isErr
 
   block copyTopLevelEmptyObject:
     # Missing fromAccountId / accountId / newState => Err.
-    assertErr CopyResponse[EmailCreatedItem].fromJson(parseJson("{}"))
+    assertErr CopyResponse[EmailCreatedItem].fromWire(parseJson("{}"))
 
   block copyTopLevelExtraKeys:
     # Postel.
@@ -559,38 +584,38 @@ testCase emailCopyResponseAdversarialGroup:
       """{"fromAccountId": "src", "accountId": "dst",
          "newState": "s1", "experimental": true}"""
     )
-    assertOk CopyResponse[EmailCreatedItem].fromJson(payload)
+    assertOk CopyResponse[EmailCreatedItem].fromWire(payload)
 
   block copyOldStateAbsent:
     let payload =
       parseJson("""{"fromAccountId": "src", "accountId": "dst", "newState": "s1"}""")
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     doAssert res.get().oldState.isNone
 
 testCase emailImportResponseAdversarialGroup:
   block emailImportResponseAccountIdMissing:
     let payload = parseJson("""{"newState": "s1"}""")
-    assertErr EmailImportResponse.fromJson(payload)
+    assertErr EmailImportResponse.fromWire(payload)
 
   block emailImportResponseCreatedNull:
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "created": null}""")
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
   block emailImportResponseCreatedEmptyObject:
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "created": {}}""")
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
   block emailImportResponseCreatedWithNullEntry:
-    # Null created entry — EmailCreatedItem.fromJson rejects non-JObject.
+    # Null created entry — not an ``EmailCreatedItem``, so an item failure.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "created": {"k0": null}}""")
-    assertErr EmailImportResponse.fromJson(payload)
+    assertItemFailure(EmailImportResponse.fromWire(payload), "k0")
 
   block emailImportResponseNotCreatedAdversarial:
     # Generic SetError path — same dispatch as EmailSet/EmailCopy.
@@ -598,7 +623,7 @@ testCase emailImportResponseAdversarialGroup:
       """{"accountId": "a1", "newState": "s1",
          "notCreated": {"k0": {"type": "overQuota"}}}"""
     )
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     let cid = parseCreationId("k0").get()
     doAssert res.get().createResults[cid].isErr
@@ -608,28 +633,28 @@ testCase emailImportResponseAdversarialGroup:
     # Postel at top-level.
     let payload =
       parseJson("""{"accountId": "a1", "newState": "s1", "mdnSendStatus": "queued"}""")
-    assertOk EmailImportResponse.fromJson(payload)
+    assertOk EmailImportResponse.fromWire(payload)
 
   block emailImportResponseNewStateMissing:
     # K0 Commit A: ``EmailImportResponse.newState`` is ``Opt[JmapState]``;
     # absence yields ``Opt.none`` rather than Err. Mirrors
     # ``importResponseMissingNewStateLenient`` in tserde_email_import.
     let payload = parseJson("""{"accountId": "a1"}""")
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     doAssert res.get().newState.isNone
 
   block emailImportResponseOldStateValid:
     let payload =
       parseJson("""{"accountId": "a1", "oldState": "s0", "newState": "s1"}""")
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     doAssert res.get().oldState.isSome
 
   block emailImportResponseCreatedAsJArray:
     # Lenient at top-level created.
     let payload = parseJson("""{"accountId": "a1", "newState": "s1", "created": []}""")
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     assertLen res.get().createResults, 0
 
@@ -664,7 +689,7 @@ testCase setErrorExtrasIntegrationGroup:
       "{\"accountId\": \"a1\", \"newState\": \"s1\", " & "\"notCreated\": {\"c1\": " &
         adversarial & "}}"
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     let err = res.get().createResults[cid].error
@@ -700,7 +725,7 @@ testCase setErrorExtrasIntegrationGroup:
       "{\"fromAccountId\": \"src\", \"accountId\": \"dst\", " &
         "\"newState\": \"s1\", \"notCreated\": {\"c1\": " & adversarial & "}}"
     )
-    let res = CopyResponse[EmailCreatedItem].fromJson(payload)
+    let res = CopyResponse[EmailCreatedItem].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     let err = res.get().createResults[cid].error
@@ -726,7 +751,7 @@ testCase setErrorExtrasIntegrationGroup:
       "{\"accountId\": \"a1\", \"newState\": \"s1\", " & "\"notCreated\": {\"k0\": " &
         adversarial & "}}"
     )
-    let res = EmailImportResponse.fromJson(payload)
+    let res = EmailImportResponse.fromWire(payload)
     assertOk res
     let cid = parseCreationId("k0").get()
     let err = res.get().createResults[cid].error
@@ -912,7 +937,7 @@ testCase crossResponseCoherenceGroup:
          "created": {"c1": {"id": "x", "blobId": "b",
                             "threadId": "t", "size": 0}}}"""
     )
-    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block coherenceOldStateNewStateNullPair:
     # RFC 8620 §5.5: oldState/newState pair is independently optional.
@@ -922,7 +947,7 @@ testCase crossResponseCoherenceGroup:
          "created": {"c1": {"id": "x", "blobId": "b",
                             "threadId": "t", "size": 0}}}"""
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     doAssert res.get().oldState.isNone
 
@@ -958,7 +983,7 @@ testCase crossResponseCoherenceGroup:
       """{"accountId": "a1", "newState": "s1",
          "updated": {"e1": null, "e1": {}}}"""
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let id = parseIdFromServer("e1").get()
     doAssert res.get().updateResults[id].isOk
@@ -979,7 +1004,7 @@ testCase crossResponseCoherenceGroup:
                             "threadId": "t", "size": 0}},
          "notCreated": {"c1": {"type": "forbidden"}}}"""
     )
-    let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
     assertOk res
     let cid = parseCreationId("c1").get()
     doAssert res.get().createResults[cid].isErr
@@ -1012,7 +1037,7 @@ testCase jsonStructuralAttackGroup:
     # corrupts. If std/json tolerates the BOM, the decode must still
     # succeed; if it rejects, ``raised`` will be true.
     if not raised:
-      assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(parsed)
+      assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(parsed)
 
   block structuralNanInfinity:
     # NaN / Infinity are JavaScript extensions, not strict JSON.
@@ -1042,14 +1067,14 @@ testCase jsonStructuralAttackGroup:
     let wire =
       "{\"accountId\": \"a1\", \"newState\": \"s1\", \"unknown\": " & deep & "}"
     let payload = parseJson(wire)
-    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertOk SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block structuralLargeStringSize:
     # 1 MB id in the ``destroyed`` array — ``parseIdFromServer`` caps at
     # 255 octets, so the entry is rejected without allocation pathology.
     let big = repeat("x", 1_000_000)
     let payload = %*{"accountId": "a1", "newState": "s1", "destroyed": [big]}
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block structuralEmptyKey:
     # Empty CreationId rejected by parseCreationId (non-empty constraint).
@@ -1058,7 +1083,7 @@ testCase jsonStructuralAttackGroup:
          "created": {"": {"id": "x", "blobId": "b",
                           "threadId": "t", "size": 0}}}"""
     )
-    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromJson(payload)
+    assertErr SetResponse[EmailCreatedItem, PartialEmail].fromWire(payload)
 
   block structuralUnicodeNoncharacters:
     # U+FFFE is a Unicode non-character but valid UTF-8 at the byte level.

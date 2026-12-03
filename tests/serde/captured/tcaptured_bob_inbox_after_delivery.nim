@@ -25,7 +25,7 @@ testCase tcapturedBobInboxAfterDelivery:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/get", "expected Email/get, got " & inv.rawName
 
-    let getResp = GetResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+    let getResp = GetResponse[Email].fromWire(resp.argumentsNode(0)).expect(
         "GetResponse[Email].fromJson"
       )
     doAssert getResp.list.len == 1,

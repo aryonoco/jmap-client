@@ -21,7 +21,7 @@ testCase tcapturedEmailQueryChangesNoTotal:
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/queryChanges"
-  let qcr = QueryChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qcr = QueryChangesResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Email].fromJson"
     )
   doAssert qcr.total.isNone,

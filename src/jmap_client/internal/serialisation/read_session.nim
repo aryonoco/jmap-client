@@ -159,7 +159,7 @@ const
 
 func coreMember(key: string, spelling: RequestsSpelling): CoreMember =
   ## Which member ``key`` names. When the plural is sent the singular is not
-  ## read at all, as the tree decoder ignored it.
+  ## read at all, as the std/json decoder ignored it.
   case key
   of "maxSizeUpload":
     cmMaxSizeUpload
@@ -200,7 +200,7 @@ proc readCoreMember(
 proc requireCore(
     r: var JmapReader, held: array[CoreMember, int], requests: CoreMember
 ) {.raises: [JmapReadError].} =
-  ## Every member must have appeared, checked in the tree decoder's order. A
+  ## Every member must have appeared, checked in the std/json decoder's order. A
   ## limit sent in neither spelling is missing by its RFC name.
   for member in leadingLimits:
     if held[member] == 0:

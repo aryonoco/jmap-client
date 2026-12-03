@@ -188,7 +188,7 @@ func wireErrorTypeOf(err: JmapError): string =
   ## sentinel jmap_errtype reads as absent. The status ordinal already
   ## separates the two vocabularies, so one slot serves both. Both
   ## rawType strings reach here only from their own decoder, and each
-  ## decoder guards the wire "type" field with nonEmptyStr, so "" can
+  ## reader refuses an empty wire "type" field, so "" can
   ## only mean "no typed error". Exhaustive over JmapErrorKind so a new
   ## arm is a compile error here, not a silent gap.
   case err.kind

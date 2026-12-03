@@ -31,7 +31,7 @@ testCase tcapturedEmailSubmissionChangesStalwart:
   for invIndex, inv in resp.methodResponses:
     if inv.rawName == "EmailSubmission/changes":
       let cr = ChangesResponse[AnyEmailSubmission]
-        .fromJson(resp.argumentsNode(invIndex))
+        .fromWire(resp.argumentsNode(invIndex))
         .expect("ChangesResponse[AnyEmailSubmission].fromJson")
       doAssert ($cr.oldState).len > 0, "oldState must be non-empty"
       doAssert ($cr.newState).len > 0, "newState must be non-empty"

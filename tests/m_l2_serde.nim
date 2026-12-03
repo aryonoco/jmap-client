@@ -15,7 +15,6 @@
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/serialisation/serde_field_echo
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/serialisation/serde_helpers
@@ -47,10 +46,13 @@ import jmap_client/internal/mail/serde_thread
 import jmap_client/internal/mail/serde_vacation
 import jmap_client/internal/mail/mailbox_changes_response
 
+# The tree decoders of the two sent-only types, for the tests that take a
+# built request apart.
+import ./mwire_sent
+
 export serde
 export serde_diagnostics
 export serde_envelope
-export serde_errors
 export serde_field_echo
 export serde_framework
 export serde_helpers
@@ -76,3 +78,4 @@ export serde_thread
 export serde_vacation
 
 export mailbox_changes_response
+export mwire_sent

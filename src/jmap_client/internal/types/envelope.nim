@@ -79,8 +79,7 @@ func parseInvocation*(
     rawName: string, arguments: JsonNode, methodCallId: MethodCallId
 ): Result[Invocation, ValidationError] =
   ## Wire-boundary constructor: accepts any non-empty string so unknown
-  ## method names round-trip losslessly (Postel's law). Used only by
-  ## ``serde_envelope.fromJson``.
+  ## method names round-trip losslessly (Postel's law).
   if rawName.len == 0:
     return err(validationError("Invocation", "name must not be empty", rawName))
   return ok(
@@ -143,8 +142,7 @@ func parseRequest*(
     createdIds: Opt[Table[CreationId, Id]],
 ): Result[Request, ValidationError] =
   ## Wire-boundary constructor: enforces RFC 8620 §3.3 (``using`` must
-  ## not be empty). Used only by ``serde_envelope.Request.fromJson``
-  ## via ``wrapInner``. ``methodCalls`` is accepted empty so adversarial
+  ## not be empty). ``methodCalls`` is accepted empty so adversarial
   ## wire-shape tests can express the zero-call case; the server
   ## surfaces it through its own ``maxCallsInRequest`` path, not the
   ## parser.
@@ -302,7 +300,7 @@ func parseResultReference*(
 ): Result[ResultReference, ValidationError] =
   ## Wire-boundary constructor. Accepts any non-empty strings so forward-
   ## compatible references (unknown method names, unknown paths) round-trip
-  ## losslessly. Used only by ``serde_envelope.fromJson``.
+  ## losslessly. Used by the ``ResultReference`` reader.
   if name.len == 0:
     return err(validationError("ResultReference", "name must not be empty", name))
   if path.len == 0:

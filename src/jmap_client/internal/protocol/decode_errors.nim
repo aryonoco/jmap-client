@@ -36,9 +36,9 @@ func toJmapError*(e: DecodeError): JmapError =
   case v.kind
   of svkLimit:
     jmapLimit(limitFault(v.limit, v.configured, v.path, e.offset))
-  of svkWrongKind, svkNilNode, svkMissingField, svkEmptyRequired, svkArrayLength,
-      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised,
-      svkDepthExceeded, svkInvalidUtf8, svkSyntax, svkTrailingData:
+  of svkWrongKind, svkMissingField, svkEmptyRequired, svkArrayLength,
+      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised, svkInvalidUtf8,
+      svkSyntax, svkTrailingData:
     jmapProtocol(protocolDecode(v))
 
 func toJmapError*(e: DecodeError, callId: MethodCallId): JmapError =
@@ -48,7 +48,7 @@ func toJmapError*(e: DecodeError, callId: MethodCallId): JmapError =
   case v.kind
   of svkLimit:
     jmapLimit(limitFault(v.limit, v.configured, v.path, e.offset))
-  of svkWrongKind, svkNilNode, svkMissingField, svkEmptyRequired, svkArrayLength,
-      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised,
-      svkDepthExceeded, svkInvalidUtf8, svkSyntax, svkTrailingData:
+  of svkWrongKind, svkMissingField, svkEmptyRequired, svkArrayLength,
+      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised, svkInvalidUtf8,
+      svkSyntax, svkTrailingData:
     jmapProtocol(protocolDecode(callId, v))

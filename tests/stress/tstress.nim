@@ -195,12 +195,11 @@ testCase stressFilterExponentialSharing:
 
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_helpers
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_framework
 # ``toJson*(c: int)`` — the leaf-condition serialiser the ``Filter[int].toJson``
 # mixin cascade resolves at instantiation (see stressFilterDeep100Serde).
 import ../mserde_fixtures
+import ../mwire_sent
 
 testCase stressArcSharedRefSessionParse:
   ## Parse 100 sessions where capabilities share a JsonNode ref.

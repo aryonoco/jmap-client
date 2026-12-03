@@ -31,7 +31,7 @@ testCase tcapturedIdentitySetUpdateStalwart:
     #     error projection.
     if inv.rawName == "Identity/set":
       let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-        .fromJson(resp.argumentsNode(0))
+        .fromWire(resp.argumentsNode(0))
         .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
       doAssert setResp.updateResults.len == 1,
         "exactly one update outcome expected (got " & $setResp.updateResults.len & ")"

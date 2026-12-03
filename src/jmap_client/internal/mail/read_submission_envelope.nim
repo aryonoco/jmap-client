@@ -372,7 +372,7 @@ proc readValue*(r: var JmapReader, v: var SubmissionParams) {.rd.} =
     v = move(outcome.unsafeValue)
     r.refund(work - stored)
   of false:
-    # The first repeat, as the tree decoder reported it: at the object.
+    # The first repeat, as the std/json decoder reported it: at the object.
     r.failInner(outcome.unsafeError.head)
 
 template expectedKind*(T: type SubmissionParams): JsonKind =

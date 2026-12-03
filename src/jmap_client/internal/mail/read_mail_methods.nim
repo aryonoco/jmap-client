@@ -68,7 +68,7 @@ proc readValue*(r: var JmapReader, v: var ParseHead) {.rd.} =
   r.readRecord(v)
 
 proc readValue*(r: var JmapReader, v: var SnippetHead) {.rd.} =
-  ## ``list`` that is not a list reads as empty, as the tree decoder read it.
+  ## ``list`` that is not a list reads as empty, as the std/json decoder read it.
   r.readRecord(v)
 
 proc readValue*(r: var JmapReader, v: var MailboxChangesResponse) {.rd.} =

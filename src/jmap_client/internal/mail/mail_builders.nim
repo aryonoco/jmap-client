@@ -336,9 +336,8 @@ func addEmailSet*(
   ## ``addSet[Email, EmailBlueprint, NonEmptyEmailUpdates,
   ## SetResponse[EmailCreatedItem, PartialEmail]]`` with no entity-
   ## specific extras. The ``SetResponse[EmailCreatedItem, PartialEmail]``
-  ## handle carries typed ``createResults`` via ``mixin``-resolved
-  ## ``EmailCreatedItem.fromJson`` and typed ``updateResults`` via
-  ## ``PartialEmail.fromJson`` (A4 D2).
+  ## handle carries typed ``createResults`` read as ``EmailCreatedItem`` and
+  ## typed ``updateResults`` read as ``PartialEmail`` (A4 D2).
   addSet[
     Email,
     EmailBlueprint,
@@ -476,7 +475,6 @@ func getAll*(
   ## — because the record it serves is not parametric either (H14).
   ## Co-located with the builder rather than placed in ``dispatch.nim``
   ## because there is no parametric shape to share with the dispatch layer.
-  mixin fromJson
   let query = ?dr.get(handles.queryH)
   let threadIdFetch = ?dr.get(handles.threadIdFetchH)
   let threads = ?dr.get(handles.threadsH)

@@ -31,13 +31,13 @@ testCase tcapturedResultReferenceDeepPath:
     doAssert resp.methodResponses[1].rawName == "Email/get"
     doAssert resp.methodResponses[2].rawName == "Thread/get"
 
-    let queryResp = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+    let queryResp = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
         "QueryResponse[Email].fromJson"
       )
-    let getResp = GetResponse[Email].fromJson(resp.argumentsNode(1)).expect(
+    let getResp = GetResponse[Email].fromWire(resp.argumentsNode(1)).expect(
         "GetResponse[Email].fromJson"
       )
-    let threadResp = GetResponse[jthread.Thread].fromJson(resp.argumentsNode(2)).expect(
+    let threadResp = GetResponse[jthread.Thread].fromWire(resp.argumentsNode(2)).expect(
         "GetResponse[Thread].fromJson"
       )
 

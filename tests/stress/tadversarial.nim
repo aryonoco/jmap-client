@@ -20,11 +20,11 @@ import jmap_client/internal/types/errors
 import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
 
 import ../massertions
 import ../mfixtures
 import ../mtestblock
+import ../mwire_sent
 
 # =============================================================================
 # a) Multi-byte UTF-8 at 255-byte boundary

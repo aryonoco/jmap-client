@@ -33,7 +33,7 @@ testCase tcapturedEmailSubmissionOnSuccessUpdateStalwart:
       for invIndex, inv in resp.methodResponses:
         if inv.rawName == "EmailSubmission/set":
           let setResp = EmailSubmissionSetResponse
-            .fromJson(resp.argumentsNode(invIndex))
+            .fromWire(resp.argumentsNode(invIndex))
             .expect("EmailSubmissionSetResponse.fromJson")
           doAssert setResp.createResults.len == 1,
             "primary rail must carry exactly one create outcome"
@@ -46,7 +46,7 @@ testCase tcapturedEmailSubmissionOnSuccessUpdateStalwart:
           primaryFound = true
         elif inv.rawName == "Email/set":
           let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-            .fromJson(resp.argumentsNode(invIndex))
+            .fromWire(resp.argumentsNode(invIndex))
             .expect("SetResponse[EmailCreatedItem, PartialEmail].fromJson")
           doAssert setResp.updateResults.len == 1,
             "implicit Email/set rail must carry exactly one update outcome"

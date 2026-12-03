@@ -119,8 +119,7 @@ func detailOctets(v: SerdeViolation): int =
     plusSaturating(heldBy(v.enumTypeLabel), heldBy(v.rawValue))
   of svkSyntax:
     heldBy(v.syntaxDetail)
-  of svkWrongKind, svkNilNode, svkArrayLength, svkDepthExceeded, svkInvalidUtf8,
-      svkTrailingData, svkLimit:
+  of svkWrongKind, svkArrayLength, svkInvalidUtf8, svkTrailingData, svkLimit:
     0
 
 func placedPath(
@@ -190,9 +189,9 @@ func isMemoryLimit(v: SerdeViolation): bool =
   case v.kind
   of svkLimit:
     v.limit == lkMemoryBytes
-  of svkWrongKind, svkNilNode, svkMissingField, svkEmptyRequired, svkArrayLength,
-      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised,
-      svkDepthExceeded, svkInvalidUtf8, svkSyntax, svkTrailingData:
+  of svkWrongKind, svkMissingField, svkEmptyRequired, svkArrayLength,
+      svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised, svkInvalidUtf8,
+      svkSyntax, svkTrailingData:
     false
 
 func failureAt(

@@ -21,7 +21,7 @@ testCase tcapturedThreadGet:
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Thread/get"
-    let getResp = GetResponse[jthread.Thread].fromJson(resp.argumentsNode(0)).expect(
+    let getResp = GetResponse[jthread.Thread].fromWire(resp.argumentsNode(0)).expect(
         "GetResponse[Thread].fromJson"
       )
     doAssert getResp.list.len == 1,

@@ -39,14 +39,14 @@ testCase tcapturedCascadeChangesMailboxEmailThreadCoherence:
   doAssert resp.methodResponses[1].rawName == "Email/changes"
   doAssert resp.methodResponses[2].rawName == "Thread/changes"
 
-  let mailboxCr = MailboxChangesResponse.fromJson(resp.argumentsNode(0)).expect(
+  let mailboxCr = MailboxChangesResponse.fromWire(resp.argumentsNode(0)).expect(
       "MailboxChangesResponse.fromJson"
     )
-  let emailCr = ChangesResponse[Email].fromJson(resp.argumentsNode(1)).expect(
+  let emailCr = ChangesResponse[Email].fromWire(resp.argumentsNode(1)).expect(
       "ChangesResponse[Email].fromJson"
     )
   let threadCr = ChangesResponse[jmap_client.Thread]
-    .fromJson(resp.argumentsNode(2))
+    .fromWire(resp.argumentsNode(2))
     .expect("ChangesResponse[Thread].fromJson")
 
   doAssert mailboxCr.base.destroyed.len >= 1,

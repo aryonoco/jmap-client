@@ -43,9 +43,10 @@ static:
   doAssert declared(CopyDestroyMode)
   doAssert declared(keepOriginals)
   doAssert declared(destroyAfterSuccess)
-  # methods.nim — serde
+  # methods.nim — serde: the request toJson only; responses are decoded by
+  # the typed reader, which no hub reaches
   doAssert declared(toJson)
-  doAssert declared(fromJson)
+  doAssert not declared(fromJson)
 
   # dispatch.nim — handle types
   doAssert declared(ResponseHandle)

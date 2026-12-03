@@ -48,8 +48,8 @@ static:
   doAssert not declared(parseResultReference)
   doAssert not declared(referenceTo)
 
-  # The raw JsonNode accessor and the typedesc-keyed parse adapter that feeds
-  # the generic ``Table[K, V].fromJson`` are hub-private (P5/P19).
+  # The raw JsonNode accessor is hub-private (P5/P19); the typedesc-keyed
+  # parse adapter went with the tree decoders it fed.
   doAssert not declared(arguments)
   doAssert not declared(parseFromString)
 

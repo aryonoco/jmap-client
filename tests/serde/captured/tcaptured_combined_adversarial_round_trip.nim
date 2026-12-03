@@ -38,11 +38,11 @@ testCase tcapturedCombinedAdversarialRoundTrip:
     doAssert resp.methodResponses[4].rawName == "Identity/get"
 
     let mb =
-      GetResponse[Mailbox].fromJson(resp.argumentsNode(0)).expect("Mailbox/get extract")
+      GetResponse[Mailbox].fromWire(resp.argumentsNode(0)).expect("Mailbox/get extract")
     doAssert mb.list.len >= 1
 
     let q =
-      QueryResponse[Email].fromJson(resp.argumentsNode(1)).expect("Email/query extract")
+      QueryResponse[Email].fromWire(resp.argumentsNode(1)).expect("Email/query extract")
     doAssert q.ids.len >= 1
 
     let me =
@@ -53,7 +53,7 @@ testCase tcapturedCombinedAdversarialRoundTrip:
 
     # c3 — Stalwart returns notCreated with newDraft → invalidProperties.
     let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-      .fromJson(resp.argumentsNode(3))
+      .fromWire(resp.argumentsNode(3))
       .expect("SetResponse[EmailCreatedItem, PartialEmail].fromJson c3")
     let cidLabel = parseCreationId("newDraft").expect("parseCreationId")
     setResp.createResults.withValue(cidLabel, outcome):
@@ -62,7 +62,7 @@ testCase tcapturedCombinedAdversarialRoundTrip:
     do:
       doAssert false, "createResults must report newDraft outcome"
 
-    let identResp = GetResponse[Identity].fromJson(resp.argumentsNode(4)).expect(
+    let identResp = GetResponse[Identity].fromWire(resp.argumentsNode(4)).expect(
         "Identity/get extract"
       )
     doAssert identResp.list.len >= 0

@@ -272,6 +272,22 @@ static:
   when compiles(MailboxChangesResponse.fromJson(newJObject())):
     {.error: "MailboxChangesResponse.fromJson reachable through hub".}
 
+  # The typed reader and the doors that decode mail through it.
+  when declared(readValue):
+    {.error: "readValue reachable through hub".}
+  when declared(JmapReader):
+    {.error: "JmapReader reachable through hub".}
+  when declared(decodeBody):
+    {.error: "decodeBody reachable through hub".}
+  when declared(decodeSlice):
+    {.error: "decodeSlice reachable through hub".}
+  when declared(decodeMethod):
+    {.error: "decodeMethod reachable through hub".}
+  when declared(decodeResponse):
+    {.error: "decodeResponse reachable through hub".}
+  when declared(SliceDecoder):
+    {.error: "SliceDecoder reachable through hub".}
+
   # toJson — the typed builders are the construction path.
   when compiles(default(EmailBlueprint).toJson()):
     {.error: "EmailBlueprint.toJson reachable through hub".}

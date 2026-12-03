@@ -37,7 +37,7 @@ testCase tcapturedVacationGet:
       doAssert resp.methodResponses.len == 1
       let inv = resp.methodResponses[0]
       doAssert inv.rawName == "VacationResponse/get"
-      let getResp = GetResponse[VacationResponse].fromJson(resp.argumentsNode(0)).expect(
+      let getResp = GetResponse[VacationResponse].fromWire(resp.argumentsNode(0)).expect(
           "GetResponse[VacationResponse].fromJson"
         )
       doAssert getResp.list.len == 1,

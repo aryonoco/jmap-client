@@ -24,7 +24,7 @@ testCase tcapturedEmailGetHeaderFormsExtended:
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/get"
 
-    let getResp = GetResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+    let getResp = GetResponse[Email].fromWire(resp.argumentsNode(0)).expect(
         "GetResponse[Email].fromJson"
       )
     doAssert getResp.list.len == 1, "captured Email/get must carry one record"

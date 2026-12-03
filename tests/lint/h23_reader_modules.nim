@@ -18,9 +18,10 @@
 ##   (``{.push raises: [].}`` for a reader module, ``{.push raises: [],
 ##   noSideEffect.}`` for a door).
 ##
-## It also holds the cut-over: ``parseJson`` appears under ``src/`` only in
-## the files listed in ``NotYetCutOver``, a list that must be empty once
-## every body goes through a door.
+## It also holds the cut-over: every body is decoded through a door, so no
+## ``std/json`` tree is built on the receive path. ``parseJson`` appears
+## nowhere under ``src/``, and no routine named ``fromJson`` is defined there
+## for a tree decoder to return under.
 ##
 ## **Scope.** Every ``.nim`` file under ``src/``. Comments are ignored, so a
 ## module may name what it does not do.
@@ -38,10 +39,6 @@ const
     "src/jmap_client/internal/mail/decode_mail.nim",
   ]
   Scanner = "src/jmap_client/internal/serialisation/scan.nim"
-  NotYetCutOver: array[0, string] = []
-    ## Files that still parse a body with ``std/json``. Each left this list
-    ## when its body went through a door; it stays, empty, so a rule that
-    ## reads it cannot quietly start exempting a file again.
   ReaderPush = "{.push raises: [].}"
   DoorPush = "{.push raises: [], noSideEffect.}"
   JsonModules = ["json", "std/json", "pure/json"]
@@ -161,16 +158,36 @@ func roleRules(src: Source): seq[string] =
     @[]
 
 func parseJsonRule(src: Source): seq[string] =
-  ## ``parseJson`` only where a body is not yet decoded through a door.
+  ## No ``parseJson``: a body reaches the library only through a door.
   result = @[]
-  if src.path notin NotYetCutOver:
-    for i, line in codeOf(src.text):
-      if line.hasToken("parseJson"):
-        result.add src.path & ":" & $(i + 1) & ": calls parseJson"
+  for i, line in codeOf(src.text):
+    if line.hasToken("parseJson"):
+      result.add src.path & ":" & $(i + 1) & ": calls parseJson"
+
+const RoutineKeywords = ["func", "proc", "template", "macro", "iterator", "converter"]
+
+func definesFromJson(code: string): bool =
+  ## ``code``, without white space, defines a routine named ``fromJson``,
+  ## exported or not, plain or quoted in backticks.
+  for keyword in RoutineKeywords:
+    for name in ["fromJson", "`fromJson`"]:
+      let head = keyword & name
+      if code.startsWith(head) and
+          (code.len == head.len or code[head.len] notin IdentChars):
+        return true
+  false
+
+func fromJsonRule(src: Source): seq[string] =
+  ## No routine named ``fromJson``: the receive side has only readers.
+  result = @[]
+  for i, line in codeOf(src.text):
+    if definesFromJson(squeezed(line)):
+      result.add src.path & ":" & $(i + 1) & ": defines fromJson"
 
 func violations(src: Source): seq[string] =
   ## Every rule, over one file.
-  importRule(src) & effectCastRule(src) & roleRules(src) & parseJsonRule(src)
+  importRule(src) & effectCastRule(src) & roleRules(src) & parseJsonRule(src) &
+    fromJsonRule(src)
 
 const
   MustFlag = [
@@ -201,6 +218,16 @@ const
     ("src/jmap_client/internal/serialisation/decode.nim", "{.push raises: [].}"),
     ("src/jmap_client/internal/serialisation/serde.nim", "let n = parseJson(s)"),
     ("src/jmap_client/internal/transport/classify.nim", "let n = parseJson(s)"),
+    (
+      "src/jmap_client/internal/protocol/methods.nim",
+      "func fromJson*(T: typedesc[X]) =",
+    ),
+    ("src/jmap_client/internal/mail/serde_email.nim", "proc fromJson(T: typedesc[X]) ="),
+    ("src/jmap_client/internal/types/primitives.nim", "func `fromJson`*[T](x: T) ="),
+    (
+      "src/jmap_client/internal/types/primitives.nim",
+      "  template fromJson(x: untyped) =",
+    ),
   ]
   MustPass = [
     (
@@ -218,6 +245,9 @@ const
       "src/jmap_client/internal/serialisation/read_x.nim",
       "{.push raises: [].}\nimport json_serialization/lexer",
     ),
+    ("src/jmap_client/internal/protocol/methods.nim", "func fromJsonish(x: int) ="),
+    ("src/jmap_client/internal/protocol/methods.nim", "## the old func fromJson*"),
+    ("src/jmap_client/internal/protocol/methods.nim", "func toJson*(x: X): JsonNode ="),
   ]
 
 proc selfTest() =

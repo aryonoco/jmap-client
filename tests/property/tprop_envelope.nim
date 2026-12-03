@@ -20,6 +20,7 @@ import jmap_client/internal/serialisation/serde_envelope
 
 import ../mproperty
 import ../mtestblock
+import ../mwire_sent
 
 testCase propRequestPreservesMethodCallOrder:
   checkProperty "propRequestPreservesMethodCallOrder":

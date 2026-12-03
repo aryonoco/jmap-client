@@ -27,7 +27,7 @@ testCase tcapturedEmailSubmissionFilterCompleteness:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/query",
     "fixture is the last leg — sort by threadId asc; got " & inv.rawName
-  let qResp = QueryResponse[AnyEmailSubmission].fromJson(resp.argumentsNode(0)).expect(
+  let qResp = QueryResponse[AnyEmailSubmission].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[AnyEmailSubmission].fromJson"
     )
   doAssert qResp.ids.len >= 2,

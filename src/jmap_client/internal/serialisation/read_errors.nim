@@ -14,7 +14,7 @@
 ## known only when the walk ends, so every payload member is read as it
 ## comes, leniently: a member of the wrong kind, or one whose value its
 ## constructor refuses, makes the arm fall back to ``setUnknown``, as the
-## tree decoder did. A list element of the wrong kind is the one fault that
+## std/json decoder did. A list element of the wrong kind is the one fault that
 ## stands, and only under the arm that reads the list.
 
 {.push raises: [].}

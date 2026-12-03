@@ -23,7 +23,7 @@ testCase tcapturedEmailQueryChangesUpToId:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/queryChanges",
     "fixture is the upToId Email/queryChanges leg; got " & inv.rawName
-  let qcResp = QueryChangesResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qcResp = QueryChangesResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Email].fromJson"
     )
   doAssert ($qcResp.oldQueryState).len > 0, "oldQueryState must be populated"

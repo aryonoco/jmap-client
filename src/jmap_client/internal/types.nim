@@ -38,7 +38,7 @@ export validation except
   tvControlChars, tvNonPrintableAscii, tvForbiddenChar, tvNotBase64Url,
   tvCreationIdPrefix, detectNonEmpty, detectLenientToken, detectNonControlString,
   detectStrictBase64UrlToken, detectStrictPrintableToken, detectNonEmptyNoPrefix
-export primitives except parseFromString
+export primitives
 export identifiers except initBuilderId
 export collation
 # ``submissionExtensionMapFromOwned`` is the decoder's constructor: it hands

@@ -14,31 +14,27 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 
 import ../massertions
 import ../mfixtures
 import ../mtestblock
+import ../mwire_sent
 
 # =============================================================================
 # A. Shared helpers (from serde)
 # =============================================================================
 
 testCase sharedHelpers:
-  ## Verifies that the ``SerdeViolation`` translator and ``collectExtras``
-  ## flow through the ``serialisation`` re-export. Construction of a
+  ## Verifies that the ``SerdeViolation`` translator flows through the
+  ## ``serialisation`` re-export. Construction of a
   ## ``svkMissingField`` violation mirrors the old ``parseError`` shape
   ## check — after translation the ``typeName`` is the passed rootType.
   let v =
     SerdeViolation(kind: svkMissingField, path: emptyJsonPath(), missingFieldName: "x")
   let e = toValidationError(v, "Test")
   doAssert e.typeName == "Test"
-
-  let node = %*{"a": 1, "extra": 2}
-  let extras = collectExtras(node, ["a"], emptyJsonPath()).get()
-  assertSome extras
 
 # =============================================================================
 # B. Primitive and identifier round-trips (from serde)

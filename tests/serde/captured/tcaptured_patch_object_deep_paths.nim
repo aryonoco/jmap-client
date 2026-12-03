@@ -28,7 +28,7 @@ testCase tcapturedPatchObjectDeepPaths:
   doAssert inv.rawName == "Identity/set",
     "deep-path patch must surface as Identity/set with notUpdated; got " & inv.rawName
   let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-    .fromJson(resp.argumentsNode(0))
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
   doAssert setResp.newState.isNone,
     "fixture pins Stalwart's missing-newState wire shape"

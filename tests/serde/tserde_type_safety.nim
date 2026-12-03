@@ -8,7 +8,6 @@
 import std/json
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
@@ -17,11 +16,13 @@ import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
+import jmap_client/internal/types/raw_json
 
 import ../massertions
 import ../mfixtures
 import ../mserde_fixtures
 import ../mtestblock
+import ../mwire_sent
 
 const nilNode: JsonNode = nil
 
@@ -621,8 +622,14 @@ testCase serverCapCoreWrongKindJArray:
 # Non-core capability URIs accept any kind for rawData (pass-through).
 
 testCase serverCapMailAcceptsNil:
-  # A member with no value has no wire form: the empty body is refused.
-  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:mail", nilNode)
+  # No data at all: the nearest the wire comes to a nil node is the
+  # constructor handed neither core data nor raw data, which a mail
+  # capability, empty at session scope (RFC 8621 §1.3), accepts.
+  let cap = parseServerCapability(
+    "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
+  )
+  assertOk cap
+  doAssert cap.get().kind == ckMail
 
 testCase serverCapMailAcceptsJNull:
   assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJNull())

@@ -70,6 +70,22 @@ static:
   when declared(jpeIndex):
     {.error: "jpeIndex reachable through hub".}
 
+  # ---- Absence: the typed reader and its doors ----
+  when declared(readValue):
+    {.error: "readValue reachable through hub".}
+  when declared(JmapReader):
+    {.error: "JmapReader reachable through hub".}
+  when declared(decodeBody):
+    {.error: "decodeBody reachable through hub".}
+  when declared(decodeSlice):
+    {.error: "decodeSlice reachable through hub".}
+  when declared(decodeMethod):
+    {.error: "decodeMethod reachable through hub".}
+  when declared(decodeResponse):
+    {.error: "decodeResponse reachable through hub".}
+  when declared(SliceDecoder):
+    {.error: "SliceDecoder reachable through hub".}
+
   # ---- Absence: serde_diagnostics ----
   # ``toValidationError`` is NOT probed here: the same name is a public L1
   # helper (``validation.nim`` for ``TokenViolation``, ``session.nim`` for

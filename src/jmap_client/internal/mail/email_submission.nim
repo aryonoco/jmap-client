@@ -389,9 +389,8 @@ type PartialEmailSubmission* {.ruleOff: "objects".} = object
 # EmailSubmissionSetResponse — /set response alias (RFC 8621 §7.5)
 #
 # Typed instantiation of the generic SetResponse[T, U] (methods.nim). ``T``
-# drives ``createResults`` typed payload via ``T.fromJson`` resolved at
-# instantiation through ``mixin``; ``U`` drives ``updateResults`` typed
-# payload via ``U.fromJson`` (A4 D1/D2).
+# types the ``createResults`` payload and ``U`` the ``updateResults``
+# payload, each read by its own reader (A4 D1/D2).
 # -----------------------------------------------------------------------------
 
 type EmailSubmissionSetResponse* =
@@ -772,10 +771,8 @@ func parseEmailSubmissionSet*(
 # Compound handle pair for ``addEmailSubmissionSet``. Aliases of the
 # generic ``CompoundHandles[A, B]`` / ``CompoundResults[A, B]`` from
 # ``dispatch.nim``; the generic ``getBoth[A, B]`` extractor there
-# dispatches by phantom-instantiation, with ``mixin fromJson`` deferring
-# serde lookup until call-site instantiation (where
-# ``SetResponse[EmailCreatedItem].fromJson`` and
-# ``EmailSubmissionSetResponse.fromJson`` are in scope).
+# dispatches by phantom-instantiation, each handle decoding through the
+# reader its door resolved where the handle was built.
 # -----------------------------------------------------------------------------
 
 type EmailSubmissionHandles* = CompoundHandles[

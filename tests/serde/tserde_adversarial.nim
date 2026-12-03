@@ -11,7 +11,6 @@ import std/strutils
 import std/tables
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -25,6 +24,7 @@ import ../massertions
 import ../mfixtures
 import ../mserde_fixtures
 import ../mtestblock
+import ../mwire_sent
 
 # Valid JSON fixtures are in mfixtures.nim:
 # validSessionJson(), validRequestJson(), validResponseJson()

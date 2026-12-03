@@ -15,12 +15,7 @@
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
 
-import std/json
-
 import ../types
-import ../serialisation/serde
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_helpers
 import ../protocol/methods
 import ./mailbox
 
@@ -34,47 +29,3 @@ type MailboxChangesResponse* = object
   updatedProperties*: Opt[seq[string]]
 
 {.pop.}
-
-# =============================================================================
-# MailboxChangesResponse fromJson
-# =============================================================================
-
-func fromJson*(
-    R: typedesc[MailboxChangesResponse],
-    node: JsonNode,
-    path: JsonPath = emptyJsonPath(),
-): Result[MailboxChangesResponse, SerdeViolation] =
-  ## Deserialise JSON to MailboxChangesResponse. Reuses
-  ## ``ChangesResponse[Mailbox].fromJson`` for the 7 standard fields, then
-  ## extracts the Mailbox-specific ``updatedProperties`` extension.
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let base = ?ChangesResponse[Mailbox].fromJson(node, path)
-  let upNode = node{"updatedProperties"}
-  let updatedProperties =
-    if upNode.isNil or upNode.kind == JNull:
-      Opt.none(seq[string])
-    elif upNode.kind == JArray:
-      var props: seq[string] = @[]
-      for i, elem in upNode.getElems(@[]):
-        if elem.kind != JString:
-          return err(
-            SerdeViolation(
-              kind: svkWrongKind,
-              path: path / "updatedProperties" / i,
-              expectedKind: jkString,
-              actualKind: toJsonKind(elem.kind),
-            )
-          )
-        props.add(elem.getStr(""))
-      Opt.some(props)
-    else:
-      return err(
-        SerdeViolation(
-          kind: svkWrongKind,
-          path: path / "updatedProperties",
-          expectedKind: jkArray,
-          actualKind: toJsonKind(upNode.kind),
-        )
-      )
-  return ok(MailboxChangesResponse(base: base, updatedProperties: updatedProperties))

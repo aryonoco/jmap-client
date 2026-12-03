@@ -4,66 +4,28 @@
 ## Standard method request and response types for the six JMAP methods
 ## (RFC 8620 sections 5.1-5.6): get, changes, set, copy, query, queryChanges.
 ##
-## Request types receive ``toJson`` (Pattern L3-A); response types receive
-## ``fromJson`` (Pattern L3-B). Serialisation is unidirectional (Decision D3.7).
+## Request types receive ``toJson`` (Pattern L3-A); response types are
+## decoded by the typed reader (``read_methods``, through the
+## ``decode_methods`` door). Serialisation is unidirectional (Decision D3.7).
 ## ``SetResponse`` and ``CopyResponse`` merging follows Pattern L3-C (section 8).
 ##
-## ``GetResponse[T].list`` is typed via per-entry ``T.fromJson``
-## (mixin-resolved at instantiation; Decision D3.6 post-A3).
-## ``SetResponse[T, U].updateResults`` is typed via per-entry
-## ``U.fromJson`` (mixin-resolved at instantiation; Decision D3.6
-## post-A4). Sparse ``/get`` responses are typed via the
-## ``Partial*`` family registered as getter-only JMAP entities
-## (Decision D3.6 post-A3.6). Serialisation direction stays
-## governed by D3.7: response types are ``fromJson``-only.
+## ``GetResponse[T].list`` and ``SetResponse[T, U].updateResults`` are typed
+## by the entity's reader, resolved where the door is instantiated. Sparse
+## ``/get`` responses are typed via the ``Partial*`` family registered as
+## getter-only JMAP entities (Decision D3.6 post-A3.6).
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
 
 import std/json
-import std/sugar
 import std/tables
 
 import ../types
 import ../types/envelope
 import ../types/raw_json
 import ../serialisation/serde
-import ../serialisation/serde_diagnostics
 import ../serialisation/serde_envelope
-import ../serialisation/serde_errors
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
-
-# =============================================================================
-# RawJson fromJson — the Core/echo and vendor-invocation escape hatch
-# =============================================================================
-
-func fromJson*(
-    T: typedesc[RawJson], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[RawJson, SerdeViolation] =
-  ## Hands back the arguments of a ``Core/echo`` or vendor response as
-  ## text, so ``initResponseHandle[RawJson]`` resolves through the
-  ## standard mixin chain. Invocation arguments are always an object
-  ## (RFC 8620 §3.2), so an absent node is the nil-node violation.
-  discard $T # consumed for nimalyzer params rule
-  if node.isNil:
-    return
-      err(SerdeViolation(kind: svkNilNode, path: path, expectedKindForNil: jkObject))
-  return wrapInner(parseRawJson($node), path)
-
-# =============================================================================
-# Lenient Option helpers (internal, not exported)
-# =============================================================================
-
-func optState(node: JsonNode, key: string): Opt[JmapState] =
-  ## Lenient optional JmapState extraction (section 5a.5 leniency).
-  ## Absent, null, wrong kind, or invalid content all produce none.
-  return parseJmapState((?optJsonField(node, key, JString)).getStr("")).optValue
-
-func optUnsignedInt(node: JsonNode, key: string): Opt[UnsignedInt] =
-  ## Lenient optional UnsignedInt extraction (section 5a.5 leniency).
-  ## Absent, null, wrong kind, or invalid content all produce none.
-  return parseUnsignedInt((?optJsonField(node, key, JInt)).getBiggestInt(0)).optValue
 
 # =============================================================================
 # Request type definitions (section 6)
@@ -193,31 +155,26 @@ type GetResponse*[T] = object
   ## Response arguments for Foo/get (RFC 8620 section 5.1). Contains the
   ## requested objects and any identifiers not found.
   ##
-  ## ``T`` is the entity payload type. ``T.fromJson`` is resolved at
-  ## instantiation via ``mixin`` and runs once per wire ``list`` entry
-  ## inside ``GetResponse[T].fromJson``. Every ``T`` parameterising
-  ## ``GetResponse[T]`` MUST define ``fromJson(_: typedesc[T], JsonNode,
-  ## JsonPath): Result[T, SerdeViolation]`` visible at the caller's
-  ## instantiation scope.
+  ## ``T`` is the entity payload type. Its reader runs once per wire
+  ## ``list`` entry, so every ``T`` parameterising ``GetResponse[T]`` needs a
+  ## ``readValue`` reachable through the door that decodes the response.
   ##
   ## The typed ``list`` assumes every wire entry matches the ``T``
   ## record shape. For full-record fetches use ``T = Email`` /
   ## ``Mailbox`` / etc.; for sparse projections use ``T = PartialEmail``
   ## / ``PartialMailbox`` / etc. (A3.6 D7 — every ``PartialT`` is
   ## registered as a getter-only JMAP entity). The full record's
-  ## ``fromJson`` is strict on required fields; the partial parser is
+  ## reader is strict on required fields; the partial reader is
   ## lenient on missing fields and strict on wrong-kind present fields.
   accountId*: AccountId ## Identifier of the account used for the call.
   state*: JmapState
     ## A string representing the state on the server for ALL data of this
     ## type in the account. If the data changes, this string must change.
-  list*: seq[T]
-    ## The Foo objects requested, parsed per-entry via ``T.fromJson`` at
-    ## the dispatch site.
+  list*: seq[T] ## The Foo objects requested, each decoded on its own by ``T``'s reader.
   notFound*: seq[Id]
     ## Identifiers passed for records that do not exist. Disjoint from
     ## ``list`` by the inferred RFC 8620 §5.1 invariant (an id is either a
-    ## found object or a missing id, never both); ``GetResponse[T].fromJson``
+    ## found object or a missing id, never both); the decoder
     ## drops any server-emitted overlap from this rail and keeps the
     ## ``list`` entry.
   failures*: seq[ItemFailure]
@@ -247,9 +204,8 @@ type SetResponse*[T, U] = object
   ##
   ## ``T`` is the typed ``created[cid]`` payload; ``U`` is the typed
   ## ``updated[id]`` payload (per-entity ``PartialT``). Both resolve at
-  ## instantiation via ``mixin`` — every ``T``/``U`` ending up here MUST
-  ## define ``fromJson`` and ``toJson`` overloads visible at the
-  ## caller's instantiation site.
+  ## instantiation via ``mixin`` — every ``T``/``U`` ending up here needs a
+  ## reader reachable through the door that decodes the response.
   ##
   ## ``updateResults[id]`` discriminates between server-confirmed-
   ## without-echo (``ok(Opt.none(U))`` — wire ``updated[id] = null``)
@@ -269,12 +225,12 @@ type SetResponse*[T, U] = object
     ## to a fresh ``Foo/get``.
   createResults*: WireMap[CreationId, Result[T, SetError]]
     ## Merged create outcomes. Wire ``created`` entries become
-    ## ``Result.ok(entity)`` via ``T.fromJson``; wire ``notCreated`` entries
+    ## ``Result.ok(entity)`` by ``T``'s reader; wire ``notCreated`` entries
     ## become ``Result.err(setError)``. Last-writer-wins on duplicate keys.
   updateResults*: WireMap[Id, Result[Opt[U], SetError]]
     ## Merged update outcomes (RFC 8620 §5.3). Wire ``updated[id] = null``
     ## becomes ``ok(Opt.none(U))``; wire ``updated[id] = {...}`` becomes
-    ## ``ok(Opt.some(?U.fromJson(v, path)))``. Wire ``notUpdated[id]``
+    ## ``ok(Opt.some(partial))``, read by ``U``'s reader. Wire ``notUpdated[id]``
     ## becomes ``Result.err(setError)``. ``U`` is the per-entity
     ## ``PartialT`` (typed three-state echo via ``FieldEcho`` per
     ## wire-nullable field).
@@ -350,8 +306,7 @@ type CopyResponse*[T] = object
   ## Structurally similar to SetResponse but only has create results
   ## (RFC 8620 §5.4 has no update branch for /copy). Uses unified
   ## Result maps (Decision 3.9B). Shares the typed-``T`` semantics of
-  ## ``SetResponse[T, U]``'s create rail — ``T.fromJson`` resolves at
-  ## instantiation via ``mixin``.
+  ## ``SetResponse[T, U]``'s create rail, read by ``T``'s reader.
   fromAccountId*: AccountId ## The identifier of the account records were copied from.
   accountId*: AccountId ## The identifier of the account records were copied to.
   oldState*: Opt[JmapState] ## The state of the destination account before the copy.
@@ -608,282 +563,3 @@ func toJson*[T, CopyItem](req: CopyRequest[T, CopyItem]): JsonNode =
     for s in req.destroyMode.destroyIfInState:
       node["destroyFromIfInState"] = s.toJson()
   return node
-
-# =============================================================================
-# SetResponse merging helpers (section 8)
-# =============================================================================
-
-func mergeCreateResults[T](
-    node: JsonNode, path: JsonPath
-): Result[WireMap[CreationId, Result[T, SetError]], SerdeViolation] =
-  ## Merge wire ``created``/``notCreated`` maps into a unified Result table
-  ## (RFC 8620 section 5.3, Decision 3.9B). Used by both SetResponse and
-  ## CopyResponse. Last-writer-wins for duplicate keys (section 8.5).
-  ##
-  ## ``T.fromJson`` resolves at instantiation via ``mixin`` — every
-  ## ``T`` that ends up in ``SetResponse[T, U]`` / ``CopyResponse[T]``
-  ## MUST define ``fromJson(_: typedesc[T], JsonNode, JsonPath): Result[
-  ## T, SerdeViolation]``.
-  mixin fromJson
-  var entries: seq[(CreationId, Result[T, SetError])] = @[]
-  let createdNode = node{"created"}
-  if not createdNode.isNil and createdNode.kind == JObject:
-    for k, v in createdNode.pairs:
-      let cid = ?wrapInner(parseCreationId(k), path / "created" / k)
-      let entity = ?T.fromJson(v, path / "created" / k)
-      entries.add((cid, Result[T, SetError].ok(entity)))
-  let notCreatedNode = node{"notCreated"}
-  if not notCreatedNode.isNil and notCreatedNode.kind == JObject:
-    for k, v in notCreatedNode.pairs:
-      let cid = ?wrapInner(parseCreationId(k), path / "notCreated" / k)
-      let se = ?SetError.fromJson(v, path / "notCreated" / k)
-      entries.add((cid, Result[T, SetError].err(se)))
-  return ok(toWireMap(entries))
-
-func mergeUpdateResults[U](
-    node: JsonNode, path: JsonPath
-): Result[WireMap[Id, Result[Opt[U], SetError]], SerdeViolation] =
-  ## Merge wire ``updated``/``notUpdated`` maps into a unified Result
-  ## table (RFC 8620 section 5.3, Decision 3.9B). Wire ``updated[id] =
-  ## null`` → ``ok(Opt.none(U))``; non-null → ``ok(Opt.some(?U.fromJson(
-  ## v, path)))``; ``notUpdated[id]`` → ``err(?SetError.fromJson(v,
-  ## path))``. Last-writer-wins on duplicate keys (section 8.5).
-  ##
-  ## ``U.fromJson`` resolves at instantiation via ``mixin``.
-  mixin fromJson
-  var entries: seq[(Id, Result[Opt[U], SetError])] = @[]
-  let updatedNode = node{"updated"}
-  if not updatedNode.isNil and updatedNode.kind == JObject:
-    for k, v in updatedNode.pairs:
-      let id = ?wrapInner(parseIdFromServer(k), path / "updated" / k)
-      if v.isNil or v.kind == JNull:
-        entries.add((id, Result[Opt[U], SetError].ok(Opt.none(U))))
-      else:
-        let parsed = ?U.fromJson(v, path / "updated" / k)
-        entries.add((id, Result[Opt[U], SetError].ok(Opt.some(parsed))))
-  let notUpdatedNode = node{"notUpdated"}
-  if not notUpdatedNode.isNil and notUpdatedNode.kind == JObject:
-    for k, v in notUpdatedNode.pairs:
-      let id = ?wrapInner(parseIdFromServer(k), path / "notUpdated" / k)
-      let se = ?SetError.fromJson(v, path / "notUpdated" / k)
-      entries.add((id, Result[Opt[U], SetError].err(se)))
-  return ok(toWireMap(entries))
-
-func mergeDestroyResults(
-    node: JsonNode, path: JsonPath
-): Result[WireMap[Id, Result[void, SetError]], SerdeViolation] =
-  ## Merge wire ``destroyed``/``notDestroyed`` into a unified Result table
-  ## (RFC 8620 section 5.3, Decision 3.9B). ``destroyed`` is a flat array
-  ## on the wire; each ID becomes ``Result.ok()``. ``notDestroyed`` entries
-  ## become ``Result.err(setError)``. Last-writer-wins on duplicate keys.
-  var entries: seq[(Id, Result[void, SetError])] = @[]
-  let destroyedNode = node{"destroyed"}
-  if not destroyedNode.isNil and destroyedNode.kind == JArray:
-    for i, elem in destroyedNode.getElems(@[]):
-      let id = ?wrapInner(parseIdFromServer(elem.getStr("")), path / "destroyed" / i)
-      entries.add((id, Result[void, SetError].ok()))
-  let notDestroyedNode = node{"notDestroyed"}
-  if not notDestroyedNode.isNil and notDestroyedNode.kind == JObject:
-    for k, v in notDestroyedNode.pairs:
-      let id = ?wrapInner(parseIdFromServer(k), path / "notDestroyed" / k)
-      let se = ?SetError.fromJson(v, path / "notDestroyed" / k)
-      entries.add((id, Result[void, SetError].err(se)))
-  return ok(toWireMap(entries))
-
-# =============================================================================
-# Response fromJson (Pattern L3-B)
-# =============================================================================
-
-func fromJson*[T](
-    R: typedesc[GetResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[GetResponse[T], SerdeViolation] =
-  ## Deserialise JSON arguments to GetResponse (RFC 8620 section 5.1).
-  ## Each wire ``list`` entry is parsed via ``T.fromJson`` resolved at
-  ## instantiation via ``mixin``. Uses lenient constructors for
-  ## server-assigned identifiers. Reconciles the inferred
-  ## ``list ∩ notFound = ∅`` invariant (RFC 8620 §5.1) by dropping from
-  ## ``notFound`` any id also present in ``list`` via ``reconcileNotFound``.
-  mixin fromJson
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let stateNode = ?fieldJString(node, "state", path)
-  let state = ?wrapInner(parseJmapState(stateNode.getStr("")), path / "state")
-  let listNode = ?fieldJArray(node, "list", path)
-  let list = collect(newSeq):
-    for i, elem in listNode.getElems(@[]):
-      ?T.fromJson(elem, path / "list" / i)
-  let rawNotFound = ?parseOptIdArray(node{"notFound"}, path / "notFound")
-  let notFound = reconcileNotFound(listNode, rawNotFound)
-  return ok(
-    GetResponse[T](
-      accountId: accountId, state: state, list: list, notFound: notFound, failures: @[]
-    )
-  )
-
-func fromJson*[T](
-    R: typedesc[ChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[ChangesResponse[T], SerdeViolation] =
-  ## Deserialise JSON arguments to ChangesResponse (RFC 8620 section 5.2).
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let oldStateNode = ?fieldJString(node, "oldState", path)
-  let oldState = ?wrapInner(parseJmapState(oldStateNode.getStr("")), path / "oldState")
-  let newStateNode = ?fieldJString(node, "newState", path)
-  let newState = ?wrapInner(parseJmapState(newStateNode.getStr("")), path / "newState")
-  let hmcNode = ?fieldJBool(node, "hasMoreChanges", path)
-  let hasMoreChanges = hmcNode.getBool(false)
-  # created/updated/destroyed may legitimately overlap — RFC 8620 §5.2
-  # (lines 1748-1759) permits an id in more than one set, so this is not an
-  # A29-style disjointness invariant and must not be reconciled.
-  let created = ?parseIdArrayField(node, "created", path)
-  let updated = ?parseIdArrayField(node, "updated", path)
-  let destroyed = ?parseIdArrayField(node, "destroyed", path)
-  return ok(
-    ChangesResponse[T](
-      accountId: accountId,
-      oldState: oldState,
-      newState: newState,
-      hasMoreChanges: hasMoreChanges,
-      created: created,
-      updated: updated,
-      destroyed: destroyed,
-    )
-  )
-
-func fromJson*[T, U](
-    R: typedesc[SetResponse[T, U]], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[SetResponse[T, U], SerdeViolation] =
-  ## Deserialise JSON arguments to SetResponse[T, U] (RFC 8620 §5.3).
-  ## Merges parallel wire maps into separate success/failure tables
-  ## (section 8). ``T.fromJson`` and ``U.fromJson`` resolve at
-  ## instantiation via ``mixin``.
-  mixin fromJson
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let newState = optState(node, "newState")
-  let oldState = optState(node, "oldState")
-  let createResults = ?mergeCreateResults[T](node, path)
-  let updateResults = ?mergeUpdateResults[U](node, path)
-  let destroyResults = ?mergeDestroyResults(node, path)
-  return ok(
-    SetResponse[T, U](
-      accountId: accountId,
-      newState: newState,
-      oldState: oldState,
-      createResults: createResults,
-      updateResults: updateResults,
-      destroyResults: destroyResults,
-      failures: @[],
-    )
-  )
-
-func fromJson*[T](
-    R: typedesc[CopyResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[CopyResponse[T], SerdeViolation] =
-  ## Deserialise JSON arguments to CopyResponse (RFC 8620 section 5.4).
-  ## Merges created/notCreated wire maps into separate success/failure
-  ## tables (section 8). ``T.fromJson`` resolves at instantiation via
-  ## ``mixin``.
-  mixin fromJson
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let fromAccountIdNode = ?fieldJString(node, "fromAccountId", path)
-  let fromAccountId =
-    ?wrapInner(parseAccountId(fromAccountIdNode.getStr("")), path / "fromAccountId")
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let newState = optState(node, "newState")
-  let oldState = optState(node, "oldState")
-  let createResults = ?mergeCreateResults[T](node, path)
-  return ok(
-    CopyResponse[T](
-      fromAccountId: fromAccountId,
-      accountId: accountId,
-      newState: newState,
-      oldState: oldState,
-      createResults: createResults,
-      failures: @[],
-    )
-  )
-
-func fromJson*[T](
-    R: typedesc[QueryResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[QueryResponse[T], SerdeViolation] =
-  ## Deserialise JSON arguments to QueryResponse (RFC 8620 section 5.5).
-  ## ``total`` and ``limit`` use lenient Option handling (absent -> none).
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let queryStateNode = ?fieldJString(node, "queryState", path)
-  let queryState =
-    ?wrapInner(parseJmapState(queryStateNode.getStr("")), path / "queryState")
-  let cccNode = ?fieldJBool(node, "canCalculateChanges", path)
-  let canCalculateChanges = cccNode.getBool(false)
-  let posNode = ?fieldJInt(node, "position", path)
-  let position =
-    ?wrapInner(parseUnsignedInt(posNode.getBiggestInt(0)), path / "position")
-  let ids = ?parseIdArrayField(node, "ids", path)
-  let total = optUnsignedInt(node, "total")
-  let limit = optUnsignedInt(node, "limit")
-  return ok(
-    QueryResponse[T](
-      accountId: accountId,
-      queryState: queryState,
-      canCalculateChanges: canCalculateChanges,
-      position: position,
-      ids: ids,
-      total: total,
-      limit: limit,
-    )
-  )
-
-func fromJson*[T](
-    R: typedesc[QueryChangesResponse[T]],
-    node: JsonNode,
-    path: JsonPath = emptyJsonPath(),
-): Result[QueryChangesResponse[T], SerdeViolation] =
-  ## Deserialise JSON arguments to QueryChangesResponse (RFC 8620 section 5.6).
-  ## ``total`` uses lenient Option handling (absent -> none). ``added`` elements
-  ## parsed via AddedItem.fromJson (Layer 2).
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let accountIdNode = ?fieldJString(node, "accountId", path)
-  let accountId =
-    ?wrapInner(parseAccountId(accountIdNode.getStr("")), path / "accountId")
-  let oldQueryStateNode = ?fieldJString(node, "oldQueryState", path)
-  let oldQueryState =
-    ?wrapInner(parseJmapState(oldQueryStateNode.getStr("")), path / "oldQueryState")
-  let newQueryStateNode = ?fieldJString(node, "newQueryState", path)
-  let newQueryState =
-    ?wrapInner(parseJmapState(newQueryStateNode.getStr("")), path / "newQueryState")
-  let total = optUnsignedInt(node, "total")
-  # removed ∩ added is RFC-required, not illegal — RFC 8620 §5.6
-  # (lines 2751-2757) re-adds a record at a new index after a mutable-
-  # property change, so this overlap must not be reconciled (cf. A29).
-  let removed = ?parseIdArrayField(node, "removed", path)
-  let addedNode = ?fieldJArray(node, "added", path)
-  let added = collect(newSeq):
-    for i, elem in addedNode.getElems(@[]):
-      ?AddedItem.fromJson(elem, path / "added" / i)
-  return ok(
-    QueryChangesResponse[T](
-      accountId: accountId,
-      oldQueryState: oldQueryState,
-      newQueryState: newQueryState,
-      total: total,
-      removed: removed,
-      added: added,
-    )
-  )

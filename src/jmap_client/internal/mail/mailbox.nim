@@ -356,7 +356,7 @@ type MailboxRights* {.ruleOff: "objects".} = object
 # =============================================================================
 
 type Mailbox* {.ruleOff: "objects".} = object
-  ## A Mailbox read model (RFC 8621 §2). No smart constructor — fromJson
+  ## A Mailbox read model (RFC 8621 §2). No smart constructor — its reader
   ## enforces non-empty name at the parsing boundary (Decision B5).
   id*: Id ## Server-assigned identifier.
   name*: string ## Display name, must be non-empty.

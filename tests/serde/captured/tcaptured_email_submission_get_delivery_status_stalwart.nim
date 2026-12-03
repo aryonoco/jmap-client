@@ -26,7 +26,7 @@ testCase tcapturedEmailSubmissionGetDeliveryStatusStalwart:
   doAssert inv.rawName == "EmailSubmission/get",
     "expected EmailSubmission/get, got " & inv.rawName
 
-  let getResp = GetResponse[AnyEmailSubmission].fromJson(resp.argumentsNode(0)).expect(
+  let getResp = GetResponse[AnyEmailSubmission].fromWire(resp.argumentsNode(0)).expect(
       "GetResponse[AnyEmailSubmission].fromJson"
     )
   doAssert getResp.list.len == 1,

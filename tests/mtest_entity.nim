@@ -13,7 +13,7 @@
 ## 5. toJson on the filter condition type
 ## 6. registerJmapEntity at module scope
 ## 7. registerQueryableEntity at module scope
-## 8. toJson/fromJson for the entity type
+## 8. toJson and a reader for the entity type
 
 {.push raises: [].}
 {.push ruleOff: "hasDoc".}
@@ -24,8 +24,6 @@ import std/json
 
 import jmap_client
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/protocol/entity
 import jmap_client/internal/serialisation/read_core
@@ -97,16 +95,6 @@ func toJson*(w: TestWidget): JsonNode =
   result = newJObject()
   result["id"] = w.id.toJson()
   result["name"] = %w.name
-
-func fromJson*(
-    R: typedesc[TestWidget], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[TestWidget, SerdeViolation] =
-  discard $R # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let idNode = ?fieldJString(node, "id", path)
-  let id = ?wrapInner(parseIdFromServer(idNode.getStr("")), path / "id")
-  let nameNode = ?fieldJString(node, "name", path)
-  ok(TestWidget(id: id, name: nameNode.getStr("")))
 
 proc readValue*(
     r: var JmapReader, v: var TestWidget

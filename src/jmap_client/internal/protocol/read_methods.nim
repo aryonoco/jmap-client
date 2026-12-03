@@ -8,7 +8,7 @@
 ## decoded from its own slice by ``decode_methods``, so that a fault inside
 ## one costs that one record.
 ##
-## Where the tree decoder forgave a member whose value its constructor
+## Where the std/json decoder forgave a member whose value its constructor
 ## refuses (a ``/set`` state, a query's ``total``), the member is read as a
 ## ``Forgiven`` value and the refusal reads as none.
 

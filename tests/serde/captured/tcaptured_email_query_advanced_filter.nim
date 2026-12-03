@@ -22,7 +22,7 @@ testCase tcapturedEmailQueryAdvancedFilter:
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/query"
 
-  let qr = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qr = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[Email].fromJson"
     )
   doAssert ($qr.queryState).len > 0, "queryState must be non-empty"

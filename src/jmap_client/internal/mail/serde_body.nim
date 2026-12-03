@@ -7,11 +7,8 @@
 {.experimental: "strictCaseObjects".}
 
 import std/json
-import std/strutils
 import std/tables
 
-import ../serialisation/serde
-import ../serialisation/serde_diagnostics
 import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../types
@@ -24,152 +21,6 @@ import ./serde_headers
 # =============================================================================
 
 defineDistinctStringToJson(PartId)
-defineDistinctStringFromJson(PartId, parsePartIdFromServer)
-
-# =============================================================================
-# EmailBodyPart — fromJson
-# =============================================================================
-
-func parseOptString(node: JsonNode, key: string): Opt[string] =
-  ## Extracts an optional string field: absent, null, or wrong kind → none.
-  let f = optJsonField(node, key, JString)
-  if f.isSome:
-    return Opt.some(f.get().getStr(""))
-  return Opt.none(string)
-
-func parseOptDisposition(
-    node: JsonNode, path: JsonPath
-): Result[Opt[ContentDisposition], SerdeViolation] =
-  ## Parses the optional ``disposition`` field. Absent, null, or wrong kind
-  ## yields none; present-string goes through ``parseContentDisposition`` so
-  ## malformed wire tokens surface at the parsing boundary rather than being
-  ## silently round-tripped.
-  let f = optJsonField(node, "disposition", JString)
-  if f.isSome:
-    let d =
-      ?wrapInner(parseContentDisposition(f.get().getStr("")), path / "disposition")
-    return ok(Opt.some(d))
-  return ok(Opt.none(ContentDisposition))
-
-func parseCharsetField(node: JsonNode, ctLower: string): Opt[string] =
-  ## Parse charset with text/* default (Decision C20).
-  let f = optJsonField(node, "charset", JString)
-  if f.isSome:
-    return Opt.some(f.get().getStr(""))
-  if ctLower.startsWith("text/"):
-    return Opt.some("us-ascii")
-  return Opt.none(string)
-
-func parseLanguageField(
-    node: JsonNode, path: JsonPath
-): Result[Opt[seq[string]], SerdeViolation] =
-  ## Parse optional language tag array.
-  let langNode = node{"language"}
-  if langNode.isNil or langNode.kind == JNull or langNode.kind != JArray:
-    return ok(Opt.none(seq[string]))
-  var langs: seq[string] = @[]
-  for i, elem in langNode.getElems(@[]):
-    ?expectKind(elem, JString, path / "language" / i)
-    langs.add(elem.getStr(""))
-  return ok(Opt.some(langs))
-
-func parseSizeField(
-    node: JsonNode, isMultipart: bool, path: JsonPath
-): Result[UnsignedInt, SerdeViolation] =
-  ## Parse size: required on leaf, default 0 on multipart (Decision C16).
-  let sizeNode = node{"size"}
-  if isMultipart and (sizeNode.isNil or sizeNode.kind != JInt):
-    return ok(parseUnsignedInt(0).get())
-  return UnsignedInt.fromJson(sizeNode, path / "size")
-
-func parseHeadersField(
-    node: JsonNode, path: JsonPath
-): Result[seq[EmailHeader], SerdeViolation] =
-  ## Parse optional headers array: absent or non-array yields empty seq.
-  var headers: seq[EmailHeader] = @[]
-  let headersNode = node{"headers"}
-  if not headersNode.isNil and headersNode.kind == JArray:
-    for i, elem in headersNode.getElems(@[]):
-      headers.add(?EmailHeader.fromJson(elem, path / "headers" / i))
-  return ok(headers)
-
-func fromJsonImpl(
-    node: JsonNode, depth: int, path: JsonPath
-): Result[EmailBodyPart, SerdeViolation] =
-  ## Recursive depth-limited deserialisation of EmailBodyPart.
-  ?expectKind(node, JObject, path)
-  if depth <= 0:
-    return err(
-      SerdeViolation(kind: svkDepthExceeded, path: path, maxDepth: MaxBodyPartDepth)
-    )
-
-  # contentType from "type" wire key (Decision C19)
-  let typeNode = ?fieldJString(node, "type", path)
-  let contentType = typeNode.getStr("")
-  let ctLower = contentType.toLowerAscii()
-  let isMultipart = ctLower.startsWith("multipart/")
-
-  # --- Shared fields ---
-  let headers = ?parseHeadersField(node, path)
-  let name = parseOptString(node, "name")
-  let disposition = ?parseOptDisposition(node, path)
-  let cid = parseOptString(node, "cid")
-  let location = parseOptString(node, "location")
-  let charset = parseCharsetField(node, ctLower)
-  let language = ?parseLanguageField(node, path)
-  let size = ?parseSizeField(node, isMultipart, path)
-
-  # --- Branch-specific fields ---
-  if isMultipart:
-    var subParts: seq[EmailBodyPart] = @[]
-    let subPartsNode = node{"subParts"}
-    if not subPartsNode.isNil and subPartsNode.kind == JArray:
-      for i, elem in subPartsNode.getElems(@[]):
-        subParts.add(?fromJsonImpl(elem, depth - 1, path / "subParts" / i))
-    return ok(
-      EmailBodyPart(
-        headers: headers,
-        name: name,
-        contentType: contentType,
-        charset: charset,
-        disposition: disposition,
-        cid: cid,
-        language: language,
-        location: location,
-        size: size,
-        isMultipart: true,
-        subParts: subParts,
-      )
-    )
-
-  let partIdNode = ?fieldJString(node, "partId", path)
-  let partId = ?PartId.fromJson(partIdNode, path / "partId")
-  let blobIdNode = ?fieldJString(node, "blobId", path)
-  let blobId = ?BlobId.fromJson(blobIdNode, path / "blobId")
-  return ok(
-    EmailBodyPart(
-      headers: headers,
-      name: name,
-      contentType: contentType,
-      charset: charset,
-      disposition: disposition,
-      cid: cid,
-      language: language,
-      location: location,
-      size: size,
-      isMultipart: false,
-      partId: partId,
-      blobId: blobId,
-    )
-  )
-
-func fromJson*(
-    T: typedesc[EmailBodyPart], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailBodyPart, SerdeViolation] =
-  ## Deserialise JSON to EmailBodyPart. Recursive with depth limit.
-  ## ``isMultipart`` is derived from ``contentType`` (case-insensitive).
-  discard $T
-  return fromJsonImpl(node, MaxBodyPartDepth, path)
 
 # =============================================================================
 # EmailBodyPart — toJson
@@ -231,46 +82,6 @@ func toJson*(part: EmailBodyPart): JsonNode =
 # EmailBodyValue
 # =============================================================================
 
-func fromJson*(
-    T: typedesc[EmailBodyValue], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailBodyValue, SerdeViolation] =
-  ## Deserialise JSON to EmailBodyValue.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let valueNode = ?fieldJString(node, "value", path)
-  let value = valueNode.getStr("")
-
-  # Bool flags: absent/null → default false; present non-bool → err
-  let epNode = node{"isEncodingProblem"}
-  if not epNode.isNil and epNode.kind != JNull and epNode.kind != JBool:
-    return err(
-      SerdeViolation(
-        kind: svkWrongKind,
-        path: path / "isEncodingProblem",
-        expectedKind: jkBool,
-        actualKind: toJsonKind(epNode.kind),
-      )
-    )
-  let isEncodingProblem = epNode.getBool(false)
-
-  let trNode = node{"isTruncated"}
-  if not trNode.isNil and trNode.kind != JNull and trNode.kind != JBool:
-    return err(
-      SerdeViolation(
-        kind: svkWrongKind,
-        path: path / "isTruncated",
-        expectedKind: jkBool,
-        actualKind: toJsonKind(trNode.kind),
-      )
-    )
-  let isTruncated = trNode.getBool(false)
-
-  return ok(
-    EmailBodyValue(
-      value: value, isEncodingProblem: isEncodingProblem, isTruncated: isTruncated
-    )
-  )
-
 func toJson*(bv: EmailBodyValue): JsonNode =
   ## Serialise EmailBodyValue to JSON. Always emits all three fields.
   var node = newJObject()
@@ -285,7 +96,7 @@ func toJson*(bv: EmailBodyValue): JsonNode =
 
 func toJson*(v: BlueprintBodyValue): JsonNode =
   ## Serialise BlueprintBodyValue to ``{"value": "..."}`` (Design §4.1.3).
-  ## No ``fromJson`` — creation types are unidirectional.
+  ## Sent only — creation types are unidirectional.
   return %*{"value": v.value}
 
 # =============================================================================

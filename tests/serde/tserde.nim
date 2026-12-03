@@ -9,7 +9,6 @@ import std/strutils
 
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/primitives
@@ -28,44 +27,6 @@ import ../mtestblock
 # A. Shared helpers
 # =============================================================================
 
-testCase expectKindAcceptsCorrect:
-  doAssert expectKind(%"hello", JString, emptyJsonPath()).isOk
-
-testCase expectKindRejectsNilAsNilNode:
-  const nilNode: JsonNode = nil
-  let r = expectKind(nilNode, JString, emptyJsonPath())
-  doAssert r.isErr
-  doAssert r.error.kind == svkNilNode
-
-testCase expectKindRejectsJNullAsWrongKind:
-  let r = expectKind(newJNull(), JString, emptyJsonPath())
-  doAssert r.isErr
-  doAssert r.error.kind == svkWrongKind
-  doAssert r.error.actualKind == jkNull
-
-testCase expectKindRejectsWrongKind:
-  let r = expectKind(%42, JString, emptyJsonPath())
-  doAssert r.isErr
-  doAssert r.error.kind == svkWrongKind
-  doAssert r.error.expectedKind == jkString
-  doAssert r.error.actualKind == jkInteger
-
-testCase fieldOfKindMissing:
-  ## Missing field yields svkMissingField anchored at the parent path.
-  let obj = %*{"a": 1}
-  let r = fieldOfKind(obj, "b", JInt, emptyJsonPath())
-  doAssert r.isErr
-  doAssert r.error.kind == svkMissingField
-  doAssert r.error.missingFieldName == "b"
-
-testCase fieldOfKindWrongKindPath:
-  ## Wrong-kind on a field anchors the path at parent/key.
-  let obj = %*{"a": "not-int"}
-  let r = fieldOfKind(obj, "a", JInt, emptyJsonPath())
-  doAssert r.isErr
-  doAssert r.error.kind == svkWrongKind
-  doAssert $r.error.path == "/a"
-
 testCase jsonPathConcat:
   ## Path concatenation yields RFC 6901 shape.
   let p = emptyJsonPath() / "methodResponses" / 0 / "arguments" / "accountId"
@@ -75,22 +36,6 @@ testCase jsonPathEscapes:
   ## Tilde and slash in reference tokens escape per RFC 6901 §3.
   let p = emptyJsonPath() / "a/b" / "c~d"
   assertEq $p, "/a~1b/c~0d"
-
-testCase collectExtrasNone:
-  let node = %*{"a": 1, "b": 2}
-  let extras = collectExtras(node, ["a", "b"], emptyJsonPath()).get()
-  assertNone extras
-
-testCase collectExtrasSome:
-  let node = %*{"a": 1, "b": 2, "c": 3}
-  let extras = collectExtras(node, ["a"], emptyJsonPath()).get()
-  assertSome extras
-  doAssert parseJson(extras.get().text) == %*{"b": 2, "c": 3}
-
-testCase collectExtrasEmptyObject:
-  let node = newJObject()
-  let extras = collectExtras(node, ["a", "b"], emptyJsonPath()).get()
-  assertNone extras
 
 # =============================================================================
 # B. Round-trip tests
@@ -415,24 +360,6 @@ checkProperty "JmapInt round-trip":
 # =============================================================================
 # F. Additional edge-case tests
 # =============================================================================
-
-testCase expectKindMcdcKindMismatchNonNil:
-  ## MC/DC: node is non-nil but has wrong kind — proves kind mismatch alone
-  ## triggers error without relying on nil check.
-  let node = %42 # JInt, not JString
-  doAssert not node.isNil, "precondition: node must not be nil"
-  assertErr Id.fromWire(node)
-
-testCase collectExtrasMixedKnownUnknown:
-  ## Three known + two unknown keys: only the two unknown are collected.
-  let obj = %*{"a": 1, "b": 2, "c": 3, "x": 4, "y": 5}
-  let extras = collectExtras(obj, ["a", "b", "c"], emptyJsonPath()).get()
-  assertSome extras
-  let e = parseJson(extras.get().text)
-  doAssert e{"x"} != nil
-  doAssert e{"y"} != nil
-  doAssert e{"a"}.isNil, "known key 'a' must not be in extras"
-  doAssert e{"b"}.isNil, "known key 'b' must not be in extras"
 
 # --- MaxChanges serde ---
 

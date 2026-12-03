@@ -1048,13 +1048,6 @@ iterator created [T; U](r: SetResponse[T, U]): tuple[id: CreationId, value: T]
 func destroyAfterSuccess (ifInState: Opt[JmapState] = Opt.none(JmapState)): CopyDestroyMode
 iterator destroyFailures [T; U](r: SetResponse[T, U]): tuple[id: Id, error: SetError]
 iterator destroyed [T; U](r: SetResponse[T, U]): Id
-func fromJson (T: typedesc[RawJson], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[RawJson, SerdeViolation]
-func fromJson [T; R:type](R: typedesc[ChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[ChangesResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[CopyResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[CopyResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[GetResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[GetResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[QueryChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[QueryChangesResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[QueryResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[QueryResponse[T], SerdeViolation]
-func fromJson [T; U; R:type](R: typedesc[SetResponse[T, U]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[SetResponse[T, U], SerdeViolation]
 func keepOriginals (): CopyDestroyMode
 func toJson [T; C; U](req: SetRequest[T, C, U]): JsonNode
 func toJson [T; CopyItem](req: CopyRequest[T, CopyItem]): JsonNode

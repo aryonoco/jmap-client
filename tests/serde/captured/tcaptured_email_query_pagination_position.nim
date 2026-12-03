@@ -19,7 +19,7 @@ testCase tcapturedEmailQueryPaginationPosition:
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/query", "expected Email/query, got " & inv.rawName
-  let qr = QueryResponse[Email].fromJson(resp.argumentsNode(0)).expect(
+  let qr = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[Email].fromJson"
     )
   doAssert qr.position == parseUnsignedInt(2).get(),

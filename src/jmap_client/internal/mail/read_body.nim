@@ -9,7 +9,7 @@
 ## container's children, a leaf's ``partId``, ``blobId`` and required
 ## ``size``. That is the part's ``type``, which may stand anywhere among its
 ## members, so the scanner looks it up before the part is walked. What the
-## other kind would carry is skipped unread, as the tree decoder never read
+## other kind would carry is skipped unread, as the std/json decoder never read
 ## it.
 
 {.push raises: [].}
@@ -37,6 +37,10 @@ const
     ## The longest decimal rendering of an ``int64``, which an integer
     ## constructor puts into its refusal.
   tooDeep = "body parts nested more than " & $MaxBodyPartDepth & " deep"
+  partCap = $MaxBodyPartDepth
+    ## The refusal's value: the cap is a constructor refusal, not a
+    ## violation kind of its own, so the value names the bound passed. A
+    ## constant, so the refusal allocates nothing for it.
 
 defineStringReader(PartId, parsePartIdFromServer)
 
@@ -158,7 +162,7 @@ proc readPart(r: var JmapReader, depth: int, v: var EmailBodyPart) {.rd.}
 
 proc readSubParts(r: var JmapReader, depth: int, v: var seq[EmailBodyPart]) {.rd.} =
   ## A container's children, counted, charged and allocated once; ``null``
-  ## or another kind reads as no children, as the tree decoder read it.
+  ## or another kind reads as no children, as the std/json decoder read it.
   if r.kind() != jkArray:
     r.skipValue()
     v = @[]
@@ -241,7 +245,7 @@ template readTail(
 proc requireLeaf(
     r: var JmapReader, held: array[TailMember, int]
 ) {.raises: [JmapReadError].} =
-  ## A leaf's own members, each required, in the order the tree decoder
+  ## A leaf's own members, each required, in the order the std/json decoder
   ## checked them.
   if held[tmSize] == 0:
     r.failMissing("size")
@@ -330,7 +334,7 @@ proc readPart(r: var JmapReader, depth: int, v: var EmailBodyPart) {.rd.} =
   ## the part and the list, so the cap of 128 parts holds within the stack.
   r.expectKind(jkObject)
   if depth <= 0:
-    r.failInner(validationError("EmailBodyPart", tooDeep, ""))
+    r.failInner(validationError("EmailBodyPart", tooDeep, partCap))
   let container = r.lastMemberStartsAhead("type", multipartPrefix)
   var wire = default(PartWire)
   var tail = default(PartTail)

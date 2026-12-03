@@ -27,6 +27,7 @@ import ../mdecode
 import jmap_client/internal/types/session
 import jmap_client/internal/types/errors
 import ../mserde_fixtures
+import ../mwire_sent
 
 # =============================================================================
 # A. Round-trip identity properties (Tier 1 -- Critical)
