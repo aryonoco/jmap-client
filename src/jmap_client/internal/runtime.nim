@@ -11,6 +11,12 @@
 ## one of them runs before ``jmcNimMain`` may have, so none may allocate
 ## or touch a Nim global.
 ##
+## The one exception is the installer of the runtime's two fatal hooks,
+## which the runtime file calls during the start. It writes the
+## ``system`` globals that hold them, which need no started runtime, and
+## sends both fatal paths to the host's handler and ``abort()`` instead
+## of to stderr and ``exit``.
+##
 ## The runtime file is compiled only under ``-d:jmcRuntime``, which the
 ## library build passes. A Nim program that imports ``jmap_client``,
 ## including one that wraps it in a shared library of its own, has
@@ -37,7 +43,32 @@ when defined(jmcRuntime):
 
   {.compile("jmc_runtime.c", "-DJMC_RUNTIME_FILE").}
 
-  proc jmcEnter(): cint {.importc: "jmc_enter", cdecl.}
+  proc jmcFatal(
+    reason: cstring
+  ) {.importc: "jmc_fatal", cdecl, noreturn, raises: [], tags: [].}
+
+  proc onOutOfMem() {.nimcall, tags: [], gcsafe, raises: [].} =
+    ## A NULL from the allocator ends here before the runtime would print
+    ## and call ``exit``.
+    jmcFatal("out of memory")
+
+  proc onUnhandled(e: ref Exception) {.nimcall, tags: [], gcsafe, raises: [].} =
+    ## Every Defect ends here before the runtime would print it and call
+    ## ``exit``. The message is heap data built for that print, and the
+    ## handler is promised a static reason, so it is dropped.
+    jmcFatal("internal bug check")
+
+  proc installFatalHooks() {.cdecl, raises: [].} =
+    ## Runs once, inside the start and before ``jmcNimMain``. The hooks
+    ## are plain process globals that ``jmcNimMain`` does not reset, and
+    ## no allocation can happen before they are set.
+    outOfMemHook = onOutOfMem
+    unhandledExceptionHook = onUnhandled
+
+  proc jmcEnter(
+    installFatalHooks: proc() {.cdecl, raises: [].}
+  ): cint {.importc: "jmc_enter", cdecl.}
+
   proc jmcSetAllocator(allocator: pointer): cint {.importc: "jmc_set_allocator", cdecl.}
   proc jmcSetFatalHandler(
     handler: FatalHandler, userdata: pointer
@@ -48,7 +79,7 @@ when defined(jmcRuntime):
   proc enterLibrary*(): RuntimeState =
     ## Starts the runtime on the first call from any thread; afterwards
     ## only reads the lifecycle state.
-    if jmcEnter() == 1: rsStarted else: rsFinalised
+    if jmcEnter(installFatalHooks) == 1: rsStarted else: rsFinalised
 
   proc setAllocator*(table: pointer): cint =
     ## ``table`` is a ``const jmap_allocator_t *``; the runtime file

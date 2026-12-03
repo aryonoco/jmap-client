@@ -25,6 +25,10 @@
  * Use a handle from one thread at a time. To move a handle to another
  * thread, stop using it on the old thread first.
  *
+ * The library changes no signal disposition. A program that uses the
+ * built-in transport should ignore SIGPIPE itself, as networked programs
+ * normally do: a write to a connection the peer has closed may raise it.
+ *
  * This header is the C ABI and may still change (prior to 1.0). But
  * breaking changes will be rare and will be avoided if possible.
  */
@@ -118,6 +122,23 @@ jmap_status jmap_global_set_allocator(const jmap_allocator_t *allocator);
  * started, and also after jmap_global_cleanup(). It returns JMAP_OK,
  * or JMAP_E_MISUSE and changes nothing for a NULL handler or a second
  * call. It never starts the library.
+ *
+ * There are two fatal conditions, and reason names which one it is:
+ * "out of memory", when an allocation fails, and "internal bug check",
+ * when the library finds a bug in itself. A bug found while allocation
+ * is failing reports "out of memory". reason is a static string.
+ *
+ * The handler runs on the thread that hit the condition, which may be
+ * any thread that called into the library. It may run with the heap
+ * exhausted. It must not call back into this library, and it should
+ * keep to async-signal-safe work, such as write(). When it returns, the
+ * library calls abort(). A fatal condition raised inside the handler,
+ * or on another thread while it runs, skips the handler and aborts.
+ * With no handler set, the library aborts without a word.
+ *
+ * A crash that is a signal, such as a NULL dereference or a real stack
+ * overflow, is not a fatal condition of the library's: it reaches the
+ * program's own signal handlers, not this one.
  */
 jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t handler,
                                           void *userdata);

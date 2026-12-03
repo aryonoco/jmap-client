@@ -84,12 +84,16 @@ lock:
 # as two space-free --passC values, because build_library.sh splits
 # these flags on whitespace and Nim joins passC values with spaces.
 #
+# -d:noSignalHandler keeps Nim from installing handlers for six signals
+# when the runtime starts: signal dispositions belong to the host, and a
+# crash that is a signal must reach the host's own handlers.
+#
 # Every recipe that codegens the library reads these from here.
 # lint-c-header-types compares Nim's emitted prototypes against the
 # hand-written header, so it has to emit under the flags the shipped
 # library is built with: a -d: added to one site and not the other would
 # have it check a configuration nobody ships.
-lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include --passC:-include --passC:" + justfile_directory() + "/src/jmap_client/internal/jmc_redirect.h"
+lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:noSignalHandler -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include --passC:-include --passC:" + justfile_directory() + "/src/jmap_client/internal/jmc_redirect.h"
 
 # Build the debug library into bin/debug
 build: (_build-lib "debug")
@@ -127,11 +131,17 @@ build-otherlib flavour="debug": (_build-lib flavour)
 # exported from the shared library (at the version node) and defined in
 # the archive, the SONAME, the declared dependencies, no object but the
 # runtime file's calling libc's allocator, and no object calling a libc
-# function that hands back a malloc'ed buffer for Nim to free.
+# function that hands back a malloc'ed buffer for Nim to free. Release
+# builds also have no call-depth check, whose limit writes to stderr and
+# calls exit(1); debug builds keep it by decision, for their tracebacks.
 lint-binary flavour="debug": (_build-lib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
-    for gate in shared-exports soname dt-needed archive-exports alloc-escapes foreign-free; do
+    gates=(shared-exports soname dt-needed archive-exports alloc-escapes foreign-free)
+    if [ "{{ flavour }}" = release ]; then
+        gates+=(no-call-depth)
+    fi
+    for gate in "${gates[@]}"; do
         scripts/binary_gates.sh "$gate" "bin/{{ flavour }}" jmap_client
     done
 
@@ -246,21 +256,40 @@ lint-runtime-define:
 # shipped shared library: the lifecycle and the process-wide setters,
 # seen from a host. The race in h01 is not deterministic, so it runs
 # three times; a start that is not once-only fails at least one run.
-test-c-hygiene flavour="debug": (_build-lib flavour)
+#
+# A test that names a CONTROL_* macro is also built once with each
+# control it names defined, as its own program, so a check that cannot
+# fail is caught: the controls run in CI with the test. The
+# CONTROL_OTHER_NIM build links the second Nim library's archive, whose
+# NimMain the control calls.
+test-c-hygiene flavour="debug": (_build-lib flavour) (build-otherlib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
     lib="bin/{{ flavour }}"
+    other="$lib/other"
     out="$lib/hygiene"
     mkdir -p "$out"
+    cflags=(-std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror
+        -fsanitize=address,undefined -pthread
+        -Iinclude -Ictests -Ictests/support)
+    link=(-L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib")
+    programs=()
     for f in ctests/hygiene/h[0-9]*.c; do
         name=$(basename "$f" .c)
-        gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
-            -fsanitize=address,undefined -pthread \
-            -Iinclude -Ictests -Ictests/support "$f" \
-            -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+        gcc "${cflags[@]}" "$f" "${link[@]}" -o "$out/$name"
+        programs+=("$name")
+        for control in $(grep -o 'CONTROL_[A-Z_]*' "$f" | sort -u); do
+            extra=()
+            if [ "$control" = CONTROL_OTHER_NIM ]; then
+                extra=("$other/libother.a")
+            fi
+            exe="$name-$(echo "${control#CONTROL_}" | tr 'A-Z_' 'a-z-')"
+            gcc "${cflags[@]}" -D"$control" "$f" "${extra[@]}" "${link[@]}" \
+                -o "$out/$exe"
+            programs+=("$exe")
+        done
     done
-    for f in ctests/hygiene/h[0-9]*.c; do
-        name=$(basename "$f" .c)
+    for name in "${programs[@]}"; do
         runs=1
         if [ "$name" = h01_first_call_race ]; then
             runs=3
@@ -326,20 +355,30 @@ build-test-flavour flavour="debug":
 # times the runtime started. The race in f01 is not deterministic, so
 # each test runs three times; a start that is not once-only fails at
 # least one run.
+#
+# A test runs against every flavour unless its opening comment has a
+# line " * flavours: <names>", which limits it to the flavours named.
 test-c-flavour flavour="debug": (build-test-flavour flavour)
     #!/usr/bin/env bash
     set -euo pipefail
     lib="bin/{{ flavour }}/test"
     out="$lib/flavour"
     mkdir -p "$out"
+    tests=()
     for f in ctests/flavour/f*.c; do
+        only=$(sed -n 's/^ \* flavours: //p' "$f")
+        if [ -z "$only" ] || [[ " $only " == *" {{ flavour }} "* ]]; then
+            tests+=("$f")
+        fi
+    done
+    for f in "${tests[@]}"; do
         name=$(basename "$f" .c)
         gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
             -fsanitize=address,undefined -pthread \
             -Iinclude -Ictests -Ictests/support "$f" \
             -L"$lib" -ljmap_client_test -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
     done
-    for f in ctests/flavour/f*.c; do
+    for f in "${tests[@]}"; do
         name=$(basename "$f" .c)
         for _ in 1 2 3; do
             "$out/$name"

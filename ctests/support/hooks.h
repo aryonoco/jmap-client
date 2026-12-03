@@ -11,6 +11,11 @@
  * handed out, with its size, so it can say what is still live and
  * whether the library ever gave back a pointer it did not get from the
  * hooks. Knowing the old size, its realloc_fn fills the new bytes too.
+ *
+ * hooks_failing is hooks_tracking that can be told to run out of memory:
+ * after hooks_fail_after(n), every malloc_fn and realloc_fn call beyond
+ * the next n returns NULL; after hooks_fail_realloc_after(n), the same
+ * holds for realloc_fn alone.
  */
 #ifndef JMC_HOOKS_H
 #define JMC_HOOKS_H
@@ -213,6 +218,58 @@ static inline size_t hooks_outstanding(void) {
 static const jmap_allocator_t hooks_tracking = {
     .malloc_fn = hooks_tracking_malloc,
     .realloc_fn = hooks_tracking_realloc,
+    .free_fn = hooks_tracking_free,
+    .userdata = NULL,
+};
+
+/* ---- hooks_failing ---- */
+
+enum { HOOKS_FAIL_NONE, HOOKS_FAIL_BOTH, HOOKS_FAIL_REALLOC };
+
+static atomic_int hooks_fail_mode = HOOKS_FAIL_NONE;
+static atomic_long hooks_fail_budget;
+static atomic_size_t hooks_realloc_seen;
+
+static inline void hooks_fail_after(long n) {
+  atomic_store(&hooks_fail_budget, n);
+  atomic_store(&hooks_fail_mode, HOOKS_FAIL_BOTH);
+}
+
+static inline void hooks_fail_realloc_after(long n) {
+  atomic_store(&hooks_fail_budget, n);
+  atomic_store(&hooks_fail_mode, HOOKS_FAIL_REALLOC);
+}
+
+/* realloc_fn calls so far, failed ones included */
+static inline size_t hooks_reallocs(void) {
+  return atomic_load(&hooks_realloc_seen);
+}
+
+/* Spends one call of the budget when `mode` is armed; 1 once it is
+ * spent. */
+static inline int hooks_out_of_memory(int mode) {
+  const int armed = atomic_load(&hooks_fail_mode);
+  return (armed == HOOKS_FAIL_BOTH || armed == mode) &&
+         atomic_fetch_sub(&hooks_fail_budget, 1) <= 0;
+}
+
+static inline void *hooks_failing_malloc(void *userdata, size_t size) {
+  return hooks_out_of_memory(HOOKS_FAIL_BOTH)
+             ? NULL
+             : hooks_tracking_malloc(userdata, size);
+}
+
+static inline void *hooks_failing_realloc(void *userdata, void *ptr,
+                                          size_t size) {
+  atomic_fetch_add(&hooks_realloc_seen, 1);
+  return hooks_out_of_memory(HOOKS_FAIL_REALLOC)
+             ? NULL
+             : hooks_tracking_realloc(userdata, ptr, size);
+}
+
+static const jmap_allocator_t hooks_failing = {
+    .malloc_fn = hooks_failing_malloc,
+    .realloc_fn = hooks_failing_realloc,
     .free_fn = hooks_tracking_free,
     .userdata = NULL,
 };

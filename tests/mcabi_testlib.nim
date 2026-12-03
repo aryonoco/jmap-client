@@ -11,6 +11,7 @@
 ## first thing a test asks is what happened before any call.
 
 import jmap_client
+import jmap_client/internal/runtime
 
 # Re-exported only because the compiler rejects an import nothing uses; the
 # import itself is what pulls every ``jmap_*`` export into this build.
@@ -27,3 +28,35 @@ proc jmapTestInitCount(): cint {.
   ## How many times the runtime's start has run. Reads an atomic in the
   ## runtime file; never starts the runtime.
   jmcInitCount()
+
+proc jmapTestForceDefect() {.
+    exportc: "jmap_test_force_defect", dynlib, cdecl, raises: []
+.} =
+  ## Starts the runtime, then raises an IndexDefect. The seq is empty, so
+  ## it owns no heap block: with allocation failing, the first allocation
+  ## to fail is the Defect's own.
+  discard enterLibrary()
+  let empty = newSeq[int]()
+  discard empty[empty.len]
+
+proc descend(depth: int, parent: ptr int): int {.noinline.} =
+  ## One Nim frame per level. The callee is handed the address of this
+  ## frame's local, so the frame must outlive the call and the C compiler
+  ## cannot turn the recursion into a loop. The outermost call has no
+  ## parent.
+  let here = (if parent.isNil: 1 else: parent[] + 1)
+  if depth <= 1:
+    here
+  else:
+    descend(depth - 1, addr here)
+
+proc jmapTestRecurse(
+    depth: cint
+): cint {.exportc: "jmap_test_recurse", dynlib, cdecl, raises: [].} =
+  ## Starts the runtime, then makes ``depth`` nested Nim calls and
+  ## returns how many it made.
+  discard enterLibrary()
+  if depth < 1:
+    cint(0)
+  else:
+    cint(descend(int(depth), nil))

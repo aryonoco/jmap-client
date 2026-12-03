@@ -21,14 +21,34 @@
 
 static atomic_int nim_main_calls;
 static atomic_int nim_destroy_calls;
+static atomic_int installer_calls;
+
+/* The start's steps take numbers from one counter, in the order they
+ * run; 0 means the step never ran. */
+static atomic_int steps_taken;
+static atomic_int installer_step;
+static atomic_int nim_main_step;
+
+static void take_step(atomic_int *step) {
+  int unset = 0;
+  atomic_compare_exchange_strong(step, &unset,
+                                 atomic_fetch_add(&steps_taken, 1) + 1);
+}
 
 /* NimMain does real work, so the stub takes a little time too: an
  * initialiser that is not run under a once primitive then shows itself
  * by running more than once while other threads arrive. */
 void jmcNimMain(void) {
+  take_step(&nim_main_step);
   const struct timespec pause = {.tv_sec = 0, .tv_nsec = 2000000};
   nanosleep(&pause, NULL);
   atomic_fetch_add(&nim_main_calls, 1);
+}
+
+/* Stands in for the Nim build's installer of its fatal hooks. */
+static void install_stub(void) {
+  take_step(&installer_step);
+  atomic_fetch_add(&installer_calls, 1);
 }
 
 void jmcNimDestroyGlobals(void) { atomic_fetch_add(&nim_destroy_calls, 1); }
@@ -197,7 +217,7 @@ static int allocator_set_once(void) {
 
 static void body_allocator_after_start(int marker_fd) {
   (void)marker_fd;
-  EXPECT(jmc_enter() == 1);
+  EXPECT(jmc_enter(install_stub) == 1);
   EXPECT(jmc_set_allocator(&hooks_counting) == JMAP_E_MISUSE);
 }
 static int allocator_after_start(void) {
@@ -209,8 +229,8 @@ static int allocator_after_start(void) {
 static void body_enter_starts_once(int marker_fd) {
   (void)marker_fd;
   EXPECT(jmc_init_count() == 0);
-  EXPECT(jmc_enter() == 1);
-  EXPECT(jmc_enter() == 1);
+  EXPECT(jmc_enter(install_stub) == 1);
+  EXPECT(jmc_enter(install_stub) == 1);
   EXPECT(jmc_init_count() == 1);
   EXPECT(atomic_load(&nim_main_calls) == 1);
 }
@@ -224,7 +244,7 @@ static pthread_barrier_t race_barrier;
 static void *race_enter(void *arg) {
   (void)arg;
   pthread_barrier_wait(&race_barrier);
-  return (void *)(intptr_t)jmc_enter();
+  return (void *)(intptr_t)jmc_enter(install_stub);
 }
 
 static void body_enter_once_under_race(int marker_fd) {
@@ -248,11 +268,31 @@ static int enter_once_under_race(void) {
   return clean_child(body_enter_once_under_race);
 }
 
+static void body_installer_runs_once_before_nimmain(int marker_fd) {
+  (void)marker_fd;
+  pthread_t threads[RACERS];
+  EXPECT(pthread_barrier_init(&race_barrier, NULL, RACERS) == 0);
+  for (int i = 0; i < RACERS; i++) {
+    EXPECT(pthread_create(&threads[i], NULL, race_enter, NULL) == 0);
+  }
+  for (int i = 0; i < RACERS; i++) {
+    EXPECT(pthread_join(threads[i], NULL) == 0);
+  }
+  pthread_barrier_destroy(&race_barrier);
+  EXPECT(atomic_load(&installer_calls) == 1);
+  EXPECT(atomic_load(&installer_step) == 1);
+  EXPECT(atomic_load(&nim_main_step) == 2);
+}
+static int installer_runs_once_before_nimmain(void) {
+  return clean_child(body_installer_runs_once_before_nimmain);
+}
+
 static void body_cleanup_from_unstarted(int marker_fd) {
   (void)marker_fd;
   jmc_global_cleanup();
-  EXPECT(jmc_enter() == 0);
+  EXPECT(jmc_enter(install_stub) == 0);
   EXPECT(atomic_load(&nim_main_calls) == 0);
+  EXPECT(atomic_load(&installer_calls) == 0);
   EXPECT(atomic_load(&nim_destroy_calls) == 0);
   EXPECT(jmc_set_allocator(&hooks_counting) == JMAP_E_MISUSE);
 }
@@ -262,11 +302,11 @@ static int cleanup_from_unstarted(void) {
 
 static void body_cleanup_from_started(int marker_fd) {
   (void)marker_fd;
-  EXPECT(jmc_enter() == 1);
+  EXPECT(jmc_enter(install_stub) == 1);
   jmc_global_cleanup();
   jmc_global_cleanup();
   EXPECT(atomic_load(&nim_destroy_calls) == 1);
-  EXPECT(jmc_enter() == 0);
+  EXPECT(jmc_enter(install_stub) == 0);
   EXPECT(atomic_load(&nim_main_calls) == 1);
 }
 static int cleanup_from_started(void) {
@@ -296,7 +336,7 @@ static void body_fatal_set_once(int marker_fd) {
 
 static void body_fatal_set_after_start(int marker_fd) {
   (void)marker_fd;
-  EXPECT(jmc_enter() == 1);
+  EXPECT(jmc_enter(install_stub) == 1);
   EXPECT(jmc_set_fatal_handler(other_handler, NULL) == JMAP_OK);
 }
 
@@ -370,7 +410,7 @@ static void *race_set_fatal(void *arg) {
 static void *race_first_enter(void *arg) {
   (void)arg;
   pthread_barrier_wait(&pair_barrier);
-  return (void *)(intptr_t)jmc_enter();
+  return (void *)(intptr_t)jmc_enter(install_stub);
 }
 
 /* Runs two threads released together and returns their results. */
@@ -442,25 +482,16 @@ typedef struct {
 
 int main(void) {
   static const test_case cases[] = {
-      CASE(no_hooks_is_libc),
-      CASE(malloc_zero_asks_for_one),
-      CASE(calloc_overflow),
-      CASE(calloc_zeroes),
-      CASE(calloc_zero_count),
-      CASE(realloc_edges),
-      CASE(free_null_skips_hook),
-      CASE(allocator_set_once),
-      CASE(allocator_after_start),
-      CASE(enter_starts_once),
-      CASE(enter_once_under_race),
-      CASE(cleanup_from_unstarted),
-      CASE(cleanup_from_started),
-      CASE(fatal_set_once),
-      CASE(fatal_calls_handler_then_aborts),
-      CASE(fatal_without_handler),
-      CASE(fatal_inside_handler),
-      CASE(setter_races),
-      CASE(set_races_first_enter),
+      CASE(no_hooks_is_libc),       CASE(malloc_zero_asks_for_one),
+      CASE(calloc_overflow),        CASE(calloc_zeroes),
+      CASE(calloc_zero_count),      CASE(realloc_edges),
+      CASE(free_null_skips_hook),   CASE(allocator_set_once),
+      CASE(allocator_after_start),  CASE(enter_starts_once),
+      CASE(enter_once_under_race),  CASE(installer_runs_once_before_nimmain),
+      CASE(cleanup_from_unstarted), CASE(cleanup_from_started),
+      CASE(fatal_set_once),         CASE(fatal_calls_handler_then_aborts),
+      CASE(fatal_without_handler),  CASE(fatal_inside_handler),
+      CASE(setter_races),           CASE(set_races_first_enter),
   };
   int failed = 0;
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

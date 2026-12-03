@@ -201,11 +201,22 @@ _Noreturn void jmc_fatal(const char *reason) {
 enum { LIFE_UNSTARTED, LIFE_STARTED, LIFE_FINALISED };
 static atomic_int life_state = LIFE_UNSTARTED;
 static atomic_int init_runs;
+/* pthread_once passes its function nothing, so the installer reaches the
+ * initialiser through here. Any number of first calls may race to store
+ * it; one wins, and since every caller passes the same pointer, which
+ * one does not matter. */
+static _Atomic(jmc_installer_fn) fatal_installer;
 
 static void run_initialiser(void) {
   /* sealed before NimMain, which allocates, so the table never changes
    * once anything has been allocated through it */
   seal_allocator();
+  const jmc_installer_fn install = atomic_load(&fatal_installer);
+  if (install == NULL) {
+    jmc_fatal("internal bug check");
+  }
+  /* before NimMain, whose allocations can already fail */
+  install();
   jmcNimMain();
   atomic_store(&life_state, LIFE_STARTED);
   atomic_fetch_add(&init_runs, 1);
@@ -220,9 +231,15 @@ static void run_once(void) {
   }
 }
 
-int jmc_enter(void) {
+int jmc_enter(jmc_installer_fn install_fatal_hooks) {
   if (atomic_load(&life_state) == LIFE_FINALISED) {
     return 0;
+  }
+  /* once one is stored, later calls skip the write to a shared line */
+  if (atomic_load_explicit(&fatal_installer, memory_order_relaxed) == NULL) {
+    jmc_installer_fn none = NULL;
+    atomic_compare_exchange_strong(&fatal_installer, &none,
+                                   install_fatal_hooks);
   }
   run_once();
   return 1;

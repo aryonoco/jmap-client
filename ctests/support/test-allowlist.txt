@@ -1,1 +1,3 @@
 jmap_test_init_count
+jmap_test_force_defect
+jmap_test_recurse

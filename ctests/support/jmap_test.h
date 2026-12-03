@@ -11,4 +11,10 @@
 /* How many times the runtime's start has run. Never starts the runtime. */
 int jmap_test_init_count(void);
 
+/* Starts the runtime, then indexes past the end of a seq. */
+void jmap_test_force_defect(void);
+
+/* Starts the runtime, makes depth nested Nim calls and returns depth. */
+int jmap_test_recurse(int depth);
+
 #endif /* JMAP_TEST_H */

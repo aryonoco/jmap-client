@@ -7,7 +7,7 @@
 #   scripts/binary_gates.sh <gate> <outdir> <libname>
 #
 # Gates: shared-exports, soname, dt-needed, archive-exports,
-# alloc-escapes, foreign-free.
+# alloc-escapes, foreign-free, no-call-depth.
 #
 # Each gate fails closed. set -e stops at the first failing command,
 # pipefail makes an nm or readelf failure fail its pipeline, and test -s
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <shared-exports|soname|dt-needed|archive-exports|alloc-escapes|foreign-free> <outdir> <libname>" >&2
+  echo "usage: $0 <shared-exports|soname|dt-needed|archive-exports|alloc-escapes|foreign-free|no-call-depth> <outdir> <libname>" >&2
   exit 2
 }
 
@@ -195,6 +195,30 @@ foreign_free() {
   echo "foreign-free: $(wc -l <"$work/scan.txt") objects, none references a producer"
 }
 
+# Nim's call-depth check writes a stack trace to stderr and calls
+# exit(1) at a depth of 2,000, and no hook sees it. It lives in the
+# system module's object, and --stackTrace:off leaves it out. An
+# imported-symbol check cannot see it, because it shares exit and the
+# stderr writes with paths the fatal hooks cut off, so its own
+# definition is what is looked for.
+no_call_depth() {
+  local system="$outdir/nimcache/@psystem.nim.c.o"
+  if ! test -f "$system"; then
+    echo "no-call-depth: the system module's object is missing ($system)" >&2
+    exit 1
+  fi
+  nm --defined-only "$system" | awk '{print $NF}' >"$work/defined.txt"
+  need_nonempty "$work/defined.txt" "nm's list of symbols defined in $system"
+  # grep's 1 is "no match"; anything above it is a failure of grep's own
+  grep 'callDepthLimitReached' "$work/defined.txt" >"$work/hits.txt" || test $? -eq 1
+  if test -s "$work/hits.txt"; then
+    echo "no-call-depth: $system defines the call-depth check:" >&2
+    sed 's/^/    /' "$work/hits.txt" >&2
+    exit 1
+  fi
+  echo "no-call-depth: $(wc -l <"$work/defined.txt") symbols defined in the system object, no call-depth check"
+}
+
 case "$gate" in
 shared-exports) shared_exports ;;
 soname) soname ;;
@@ -202,5 +226,6 @@ dt-needed) dt_needed ;;
 archive-exports) archive_exports ;;
 alloc-escapes) alloc_escapes ;;
 foreign-free) foreign_free ;;
+no-call-depth) no_call_depth ;;
 *) usage ;;
 esac

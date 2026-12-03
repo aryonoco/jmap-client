@@ -8,8 +8,13 @@
 #define JMC_RUNTIME_H
 #include "jmap_client.h"
 
-/* 1: started, starting on the first call; 0: finalised */
-int jmc_enter(void);
+/* Sets the language runtime's fatal hooks. Called once, inside the
+ * start, before anything can allocate. */
+typedef void (*jmc_installer_fn)(void);
+
+/* 1: started, starting on the first call; 0: finalised. Every caller
+ * passes the same installer, which the first start calls. */
+int jmc_enter(jmc_installer_fn install_fatal_hooks);
 void jmc_global_cleanup(void);
 /* times the initialiser ran; never starts the runtime */
 int jmc_init_count(void);
