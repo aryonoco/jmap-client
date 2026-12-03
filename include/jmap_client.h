@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 #define JMAP_CLIENT_VERSION_MAJOR 0
-#define JMAP_CLIENT_VERSION_MINOR 1
+#define JMAP_CLIENT_VERSION_MINOR 2
 #define JMAP_CLIENT_VERSION_PATCH 0
 
 typedef enum {

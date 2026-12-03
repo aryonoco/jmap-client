@@ -7,17 +7,17 @@ Nim bench in [`examples/jmap-cli`](../jmap-cli): both exist to be
 written, not to be used, so that the friction of writing them is
 measured before the surface settles.
 
-The library is pre-1.0 (version `0.1.0`). Nothing here is a stability or
+The library is pre-1.0 (version `0.2.0`). Nothing here is a stability or
 compatibility promise; the C ABI may still change.
 
 ## Build
 
     just build-c-bench
 
-That builds `bin/libjmap_client.so` first, then compiles the bench with
-`gcc -std=c99 -Wall -Wextra -Werror` against the shipped header and
-links it against the shared library with an rpath into `bin/`. The
-result is `bin/jmap-c-cli`.
+That builds the debug library into `bin/debug/` first, then compiles the
+bench with `gcc -std=c99 -Wall -Wextra -Werror` against the shipped
+header and links it against the shared library with an rpath into
+`bin/debug/`. The result is `bin/debug/jmap-c-cli`.
 
 Building the bench is a spot check of the header: it is written from
 outside the library, against the header alone, so a declaration the
@@ -32,7 +32,8 @@ To run it under the sanitizers, compile the same source by hand:
 
     gcc -std=c99 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
         -Iinclude examples/jmap-c-cli/jmap_c_cli.c \
-        -Lbin -ljmap_client -Wl,-rpath,"$PWD/bin" -o /tmp/jmap-c-cli-asan
+        -Lbin/debug -ljmap_client -Wl,-rpath,"$PWD/bin/debug" \
+        -o /tmp/jmap-c-cli-asan
 
 The shared library is built with `-d:useMalloc`, so LeakSanitizer sees
 allocations on both sides of the boundary, not only the C side.
@@ -41,15 +42,15 @@ allocations on both sides of the boundary, not only the C side.
 
     just stalwart-up
     source /tmp/stalwart-env.sh
-    bin/jmap-c-cli mailboxes
-    bin/jmap-c-cli search <text>
-    bin/jmap-c-cli read <email-id>
-    bin/jmap-c-cli flag <email-id>
-    bin/jmap-c-cli move <email-id> <mailbox-id>
-    bin/jmap-c-cli sync                  # prints the current Email state
-    bin/jmap-c-cli sync <since-state>    # the delta since that state
-    bin/jmap-c-cli send <to> <subject> <body>
-    bin/jmap-c-cli vacation on|off [subject] [body]
+    bin/debug/jmap-c-cli mailboxes
+    bin/debug/jmap-c-cli search <text>
+    bin/debug/jmap-c-cli read <email-id>
+    bin/debug/jmap-c-cli flag <email-id>
+    bin/debug/jmap-c-cli move <email-id> <mailbox-id>
+    bin/debug/jmap-c-cli sync                  # prints the current Email state
+    bin/debug/jmap-c-cli sync <since-state>    # the delta since that state
+    bin/debug/jmap-c-cli send <to> <subject> <body>
+    bin/debug/jmap-c-cli vacation on|off [subject] [body]
 
 Connection details are read from the same three environment variables
 the Nim bench reads, so one `source` drives both:

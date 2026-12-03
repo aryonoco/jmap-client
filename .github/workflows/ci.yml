@@ -136,11 +136,23 @@ jobs:
       - name: Static analysis
         run: just analyse
 
-      - name: Build shared library
+      - name: Build library (debug)
         run: just build
+
+      - name: Build library (release)
+        run: just build-release
 
       - name: Run C runtime unit tests
         run: just test-c-unit
+
+      - name: Lint (binary gates, debug)
+        run: just lint-binary debug
+
+      - name: Lint (binary gates, release)
+        run: just lint-binary release
+
+      - name: Lint (version agreement)
+        run: just lint-version
 
       - name: Lint (C header inventory)
         run: just lint-c-header
@@ -151,8 +163,17 @@ jobs:
       - name: Lint (C header types)
         run: just lint-c-header-types
 
-      - name: Run C compliance tests
-        run: just test-c
+      - name: Run C compliance tests (debug)
+        run: just test-c debug
+
+      - name: Run C compliance tests (release)
+        run: just test-c release
+
+      - name: Run C link tests (debug)
+        run: just test-c-links debug
+
+      - name: Run C link tests (release)
+        run: just test-c-links release
 
       # Build only. The bench needs a live JMAP server to do anything,
       # so running it stays manual, like the Nim bench.

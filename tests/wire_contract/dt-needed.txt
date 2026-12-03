@@ -1,0 +1,2 @@
+aarch64 libc.so.6
+x86_64 libc.so.6

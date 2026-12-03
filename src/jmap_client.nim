@@ -154,7 +154,7 @@ proc jmapStrerror(
 
 proc jmapVersion(): cstring {.exportc: "jmap_version", dynlib, cdecl, raises: [].} =
   ## A static literal, so callable before jmap_init unlike GC-touching exports.
-  cstring"0.1.0"
+  cstring"0.2.0"
 
 type ErrorSlot {.ruleOff: "objects".} = object
   ## Per-handle diagnostic. message backs jmap_errmsg's borrow, and

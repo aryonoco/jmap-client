@@ -18,7 +18,7 @@ _Static_assert(JMAP_E_PROTOCOL == 6, "ordinal locked");
 _Static_assert(JMAP_E_METHOD == 7, "ordinal locked");
 _Static_assert(JMAP_E_SET == 8, "ordinal locked");
 _Static_assert(JMAP_CLIENT_VERSION_MAJOR == 0, "version macro");
-_Static_assert(JMAP_CLIENT_VERSION_MINOR == 1, "version macro");
+_Static_assert(JMAP_CLIENT_VERSION_MINOR == 2, "version macro");
 _Static_assert(JMAP_CLIENT_VERSION_PATCH == 0, "version macro");
 
 /* The macros and jmap_version() are two statements of one version, and
