@@ -821,17 +821,23 @@ proc readRecord*[T: object](r: var JmapReader, v: var T) {.rd.} =
   ## ``Opt`` member may be absent.
   mixin readValue
   const count = memberCount(default(T))
-  var held = default(array[count, int])
-  r.forMembers(key):
-    let wanted = memberAt(v, key)
-    var at = 0
-    for name, field in fieldPairs(v):
-      if at == wanted:
-        r.readMember(field, name, held[at])
-      inc at
-    if wanted < 0:
+  when count == 0:
+    # A record with no members still walks its object, so the object is
+    # checked and every member skipped.
+    r.forMembers(key):
       r.skipValue()
-  r.requireMembers(v, held)
+  else:
+    var held = default(array[count, int])
+    r.forMembers(key):
+      let wanted = memberAt(v, key)
+      var at = 0
+      for name, field in fieldPairs(v):
+        if at == wanted:
+          r.readMember(field, name, held[at])
+        inc at
+      if wanted < 0:
+        r.skipValue()
+    r.requireMembers(v, held)
 
 # ---------------------------------------------------------------------------
 # The carrier

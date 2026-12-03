@@ -542,6 +542,7 @@ test-parallel:
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat property &
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat compliance &
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat stress &
+    testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat memory &
     wait
     echo "All parallel tests passed"
 
