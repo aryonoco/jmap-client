@@ -263,6 +263,45 @@ test-c-hygiene flavour="debug": (_build-lib flavour)
     done
     echo "All C hygiene tests passed"
 
+# Build the test flavour: the library plus the jmap_test_* observers of
+# tests/mcabi_testlib.nim, into bin/<flavour>/test. The extra names join
+# the allowlist, so the flavour exports exactly the header's functions
+# and the test list, which the shared-exports gate then proves. Never
+# shipped: the shipped library is built from src/jmap_client.nim alone.
+build-test-flavour flavour="debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    JMC_NIM_FLAGS='{{ lib_flags }}' scripts/build_library.sh {{ flavour }} \
+        tests/mcabi_testlib.nim jmap_client_test bin/{{ flavour }}/test \
+        ctests/support/test-allowlist.txt
+    scripts/binary_gates.sh shared-exports bin/{{ flavour }}/test jmap_client_test
+
+# Compile and run every ctests/flavour test against the test flavour:
+# what a host cannot see through the shipped library, such as how many
+# times the runtime started. The race in f01 is not deterministic, so
+# each test runs three times; a start that is not once-only fails at
+# least one run.
+test-c-flavour flavour="debug": (build-test-flavour flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}/test"
+    out="$lib/flavour"
+    mkdir -p "$out"
+    for f in ctests/flavour/f*.c; do
+        name=$(basename "$f" .c)
+        gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -pthread \
+            -Iinclude -Ictests -Ictests/support "$f" \
+            -L"$lib" -ljmap_client_test -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+    done
+    for f in ctests/flavour/f*.c; do
+        name=$(basename "$f" .c)
+        for _ in 1 2 3; do
+            "$out/$name"
+        done
+    done
+    echo "All C flavour tests passed"
+
 # Compile and run the C unit tests of the runtime file on its own, with
 # the Nim entry points stubbed out: everything that must work before
 # the Nim runtime exists is tested without it. JMC_RUNTIME_FILE keeps
@@ -506,7 +545,7 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
@@ -859,7 +898,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

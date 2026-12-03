@@ -178,6 +178,12 @@ jobs:
       - name: Run C hygiene tests (release)
         run: just test-c-hygiene release
 
+      - name: Run C flavour tests (debug)
+        run: just test-c-flavour debug
+
+      - name: Run C flavour tests (release)
+        run: just test-c-flavour release
+
       - name: Run C link tests (debug)
         run: just test-c-links debug
 
