@@ -15,7 +15,10 @@ The following 3 lines MUST be included at the end of EVERY git message body:
 
 Co-developed-by: Aryan Ameri <github@aryan.ameri.coffee>
 Signed-off-by: Aryan Ameri <github@aryan.ameri.coffee>
-Assisted-by: Claude:claude-5-fable
+Assisted-by: Claude:claude-[name-of-agent]
+
+For example:
+Assisted-by: Claude:claude-opus-5-5
 
 No other AI/LLM attribution in any other format should appear in the git message.
 
