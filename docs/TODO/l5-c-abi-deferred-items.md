@@ -35,10 +35,12 @@ A transport callback calling `jmap_client_free` on the client it is serving
 is a use-after-free with no stated contract. `jmap_send_fn` has the same
 gap, so this is house-wide rather than local.
 
-**E1 — `jmap_init`'s latch is a non-atomic `bool` under `--threads:on`.**
-Two threads racing it can both run `NimMain()`. The header now documents
-this (added in the final review wave); the underlying non-atomicity remains
-a caller burden.
+**E1 — closed by phase 1 (C ABI uplift).** The init latch was a
+non-atomic `bool` under `--threads:on`, so two racing threads could both
+run `NimMain()`. The latch, `jmap_init` and `jmap_cleanup` are gone: the
+first call to any function that starts the runtime starts it once,
+thread-safely, under `pthread_once`, and `ctests/hygiene/h01` races it
+(doc 18 §6.7). Kept for the record.
 
 ---
 

@@ -259,6 +259,14 @@ then `NimMainInner()` (module top-level code). No GC to initialise, no
 stack scanning. Neither call is thread-safe. Calling `NimMain()` twice
 re-runs all module top-level code, corrupting state.
 
+**In this library** `NimMain` is renamed `jmcNimMain` by
+`--nimMainPrefix:jmc`, so the unprefixed name is left to any other Nim
+library in the process, and nothing outside `jmc_runtime.c` calls it.
+That file calls it once, inside `pthread_once`, on the first call to any
+export that starts the runtime, and calls `jmcNimDestroyGlobals` from
+`jmap_global_cleanup()`. There is no init export. See Library Start-up
+in [memory-and-lifecycle.md](memory-and-lifecycle.md).
+
 
 ## Name Mangling
 

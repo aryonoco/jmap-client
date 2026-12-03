@@ -307,8 +307,8 @@ proc jmapErrtype(client: pointer): cstring
   c[].err.wireErrorType.cstring
 ```
 
-`jmap_strerror` is static and stateless -- it reads no handle, is
-callable before `jmap_init`, and is the only diagnostic available when a
+`jmap_strerror` is static and stateless -- it reads no handle, never
+starts the library, and is the only diagnostic available when a
 call fails before a handle exists (`jmap_client_new` rejecting its
 arguments).
 
@@ -394,10 +394,11 @@ Its shape, as a reviewer's checklist:
 - `extern "C"` guards, an include guard, and `<stddef.h>` / `<stdint.h>`
   only. The version macros (`JMAP_CLIENT_VERSION_MAJOR` and its siblings)
   sit near the top; `jmap_version()` is among the first declarations,
-  with `jmap_strerror()` the other function callable before
-  initialisation.
+  with `jmap_strerror()` the other static read. Neither starts the
+  library, and with the three `jmap_global_*` functions they are the
+  five that never do.
 - A preamble stating the rules that hold across the whole API once --
-  the initialisation call, status-plus-out-parameter, who owns a returned
+  that the first call starts the library, status-plus-out-parameter, who owns a returned
   pointer, and handle confinement -- so no per-declaration comment
   repeats them.
 - Opaque `typedef struct jmap_x jmap_x;` per handle, the struct never

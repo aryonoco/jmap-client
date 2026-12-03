@@ -142,11 +142,10 @@ argument" from "network down".
 proc jmapClientNew(sessionUrl, username, password: cstring,
     transport: pointer, outClient: ptr pointer): cint
     {.exportc: "jmap_client_new", dynlib, cdecl, raises: [].} =
-  # The init latch first: without it the runtime's globals are
-  # uninitialised, so every path below is undefined behaviour rather
-  # than a diagnosable misuse.
-  if not l5Initialised:
-    return cint(ord(jsMisuse))
+  # The guard first: it starts the runtime on the first call, and after
+  # jmap_global_cleanup answers misuse without touching anything, since
+  # every path below would run against a torn-down runtime.
+  guardStarted(cint(ord(jsMisuse)))
   if sessionUrl.isNil or username.isNil or password.isNil or
       outClient.isNil:
     return cint(ord(jsMisuse))
@@ -272,56 +271,97 @@ handles rather than in a global.
 `jmap_strerror` are in [export-and-types.md](export-and-types.md).
 
 
-## Library Initialisation
+## Library Start-up
 
-`NimMain()` initialises the Nim runtime. Under ARC: calls `PreMain()`
-(system init + module `DatInit` functions) then `NimMainInner()` (module
-top-level code). No GC to initialise, no stack scanning.
+There is no init call. The runtime is started by the first call to any
+export that starts it, from any thread, once. `NimMain` under ARC calls
+`PreMain()` (system init + module `DatInit` functions) then
+`NimMainInner()` (module top-level code); it is not thread-safe, and
+calling it twice re-runs all module top-level code, corrupting state.
+The library therefore never exposes it: the build renames it with
+`--nimMainPrefix:jmc`, so a second Nim library in the process cannot
+interpose it, and `src/jmap_client/internal/jmc_runtime.c` calls it
+once, inside `pthread_once`. The runtime file is C because the allocator
+table and the fatal handler must work before any Nim runtime exists.
 
-**Consequences:**
-- Omitting `NimMain()` leaves globals uninitialised -- undefined behaviour
-- Calling it twice re-runs all module top-level code, corrupting state
-- Neither `NimMain()` nor `NimDestroyGlobals()` is thread-safe
+**Five exports never start the runtime** and touch no Nim runtime state:
+`jmap_version`, `jmap_strerror`, `jmap_global_set_allocator`,
+`jmap_global_set_fatal_handler` and `jmap_global_cleanup`. They must stay
+allocation-free: the allocator hooks go live at a successful set, and an
+allocation through libc that is later freed through a hook hands the host
+a pointer it never made.
 
-The process-wide latch closes the second: it makes `jmap_init`
-idempotent, which is what the header promises a caller, and it is what
-every other export reads to answer `jsMisuse` rather than running
-against an uninitialised runtime. The latch is a plain `bool` with no
-lock, so it does nothing about the third -- call `jmap_init` from the
-main thread before any other thread exists.
+**Every other export begins with the guard**, accessors and `_free`
+functions included. It is one of two templates in `src/jmap_client.nim`:
 
 ```nim
-proc NimMain() {.importc.}
-proc NimDestroyGlobals() {.importc.}
+proc jmapClientNew(...): cint
+    {.exportc: "jmap_client_new", dynlib, cdecl, raises: [].} =
+  guardStarted(cint(ord(jsMisuse)))   # a status: misuse after cleanup
+  ...
 
-proc jmapInit(): cint
-    {.exportc: "jmap_init", dynlib, cdecl, raises: [].} =
-  if not l5Initialised:
-    NimMain()
-    l5Initialised = true
-  return cint(ord(jsOk))
-
-proc jmapCleanup()
-    {.exportc: "jmap_cleanup", dynlib, cdecl, raises: [].} =
-  ## Idempotent too: a caller that never initialised finds this a no-op.
-  if l5Initialised:
-    NimDestroyGlobals()
-    l5Initialised = false
+proc jmapClientFree(client: ptr JmapClientHandle)
+    {.exportc: "jmap_client_free", dynlib, cdecl, raises: [].} =
+  guardStartedVoid()                  # returns nothing after cleanup
+  ...
 ```
 
+`guardStarted(absent)` calls `enterLibrary()`, which starts the runtime
+if this is the first call and reports whether cleanup has already run;
+if it has, the export returns `absent` -- `JMAP_E_MISUSE` for a status,
+what the export answers for a NULL handle for an accessor -- before
+reading the handle it was given, which points into a torn-down runtime.
+`guardStartedVoid()` is the same for an export that returns nothing. H18
+(`just lint-c-header`) fails an export that does not begin with one of
+them and is not one of the five. Do not add a new `{.exportc.}` that
+starts with anything else.
+
+**Lifecycle**, process-wide: Unstarted (allocator table open) -> Started
+(the initialiser sealed the table, installed the fatal hooks, ran the
+renamed `NimMain`) -> Finalised (`jmap_global_cleanup()` ran). The
+runtime is never restarted. `jmap_global_cleanup()` is optional, belongs
+at process exit, needs every handle freed first and no other thread
+inside the library; from Unstarted it finalises without starting, from
+Started it runs `NimDestroyGlobals`, and a second call is a no-op.
+
+**The allocator.** `jmap_global_set_allocator` can succeed once, only
+before the first starting call, because starting seals the table. A
+forced include (`jmc_redirect.h`) rewrites every C `malloc`, `calloc`,
+`realloc`, `free` and `strdup` the library compiles to a trampoline that
+calls the host's hooks, or libc's if none were set. So:
+
+- Never hand the library a pointer libc allocated and expect it to free
+  it, and never free one a libc function allocated for Nim. `realpath`,
+  `getline`, `getcwd`, `asprintf` and similar return malloc'ed buffers; a
+  `free` of one would reach the host's `free_fn` unseen. H22
+  (`just lint-banned-imports`) bans the standard modules that do this.
+  When a libc buffer must be released, use `libcFree` from
+  `internal/runtime.nim`.
+- A buffer a host callback returns (`jmap_send_fn`) is freed with libc's
+  `free`, not the table's, and the header says so.
+- Fatal conditions -- true out-of-memory and an internal bug check --
+  call the host's fatal callback if one was set, then `abort()`. Nim's
+  `outOfMemHook` and `unhandledExceptionHook` are installed before
+  `NimMain` for that. Release builds never call `exit()` or write to
+  stderr; the library owns no signal disposition (`-d:noSignalHandler`).
+
 `NimDestroyGlobals` is emitted only for `--app:lib` and
-`--app:staticlib`, so its `importc` declaration is guarded by
-`when defined(library)`. `src/jmap_client.nim` is compiled both ways --
-as the shared object, and unmodified as the plain executable every test
-module imports -- and without the guard the second build fails to link.
+`--app:staticlib`, so `runtime.nim` binds the runtime file only under
+`-d:jmcRuntime`, which the library build passes and which is an error
+outside a library build. Without it `runtime.nim` supplies stubs.
+`src/jmap_client.nim` is compiled both ways -- as the library, and
+unmodified as the plain executable every test module imports -- and a Nim
+program that wraps `import jmap_client` in a shared library of its own
+must not get the runtime file or the renamed `NimMain`
+(`just lint-runtime-define` holds both).
 
-The library is built `--app:lib --noMain` (`justfile`), which suppresses
-the `__attribute__((constructor))` NimMain call Nim would otherwise emit
-for a POSIX shared library -- that is why `jmap_init` exists at all.
-Call it once from the main thread before any other exported function;
-call `jmap_cleanup()` once after all handles are freed. That latch is
-the *only* module-level state the library holds.
-
+The library is built by `scripts/build_library.sh` (`just build`,
+`just build-release`), not by a bare `nim c`: Nim builds `--app:staticlib
+--noMain --nimMainPrefix:jmc`, `ld -r` joins the archive into one object,
+`objcopy --keep-global-symbols` localises everything but the header's
+functions, and both `libjmap_client.a` and the shared library
+(`libjmap_client.so.0.2`, version node `JMAP_0.2`) are made from that one
+object, into `bin/debug` and `bin/release`.
 
 ## Callbacks
 
@@ -354,8 +394,9 @@ proc instead of forcing `{.raises: [].}` on all callback types.
   nothing else in this library needs it, because the library keeps no
   ambient configuration and no global callbacks.
 - The library holds no cross-handle caches and no module-level mutable
-  state beyond the single write-once `jmap_init` latch: two `jmap_client`
-  handles in one process never observe each other. The domain core
+  state beyond the process-wide lifecycle and the two set-once hook
+  tables of the runtime file: two `jmap_client` handles in one process
+  never observe each other. The domain core
   (Layers 1-3) is pure by pragma.
 
 
@@ -429,9 +470,13 @@ answer left untouched in its out-parameter.
 - [ ] Every returned `const char*` is backed by handle-owned storage, with its
       invalidation window documented in the header
 - [ ] Enums use `{.size: sizeof(cint).}` with explicit ordinals
-- [ ] `--app:lib` in build command
+- [ ] Built through `scripts/build_library.sh`, never a bare `nim c --app:lib`
 - [ ] C header has `extern "C"` guards for C++ consumers
-- [ ] `jmap_init()` documented as required before any other call
+- [ ] The export begins with `guardStarted(absent)` or `guardStartedVoid()`,
+      unless it is one of the five that never start the runtime (which
+      must then allocate nothing and read no Nim global)
+- [ ] No libc-allocated buffer is freed by Nim code, and no banned
+      standard module is imported (H22)
 - [ ] `just lint-c-header`, `just lint-c-header-snapshot`,
       `just lint-c-header-types` and `just test-c` green
 

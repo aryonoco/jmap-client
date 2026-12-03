@@ -64,10 +64,12 @@ describes: decide the contract before it is locked.
 - **G3.** One architecture that serves desktop, embedded and Kubernetes
   without forcing any of them into a thread-per-client model or a particular
   event loop.
-- **G4.** A library whose own code never changes host process state it does
-  not own: signal dispositions, stderr, environment, exit behaviour. The
-  core-only product (D42) meets this absolutely. The driver product
-  documents exactly what its libcurl dependency does process-wide (D36).
+- **G4.** A library whose own code, in release builds, never changes host
+  process state it does not own: signal dispositions, stderr, environment,
+  exit behaviour. Debug builds keep one known exception (§2.3, §6.6). The
+  core-only product (D42) meets this absolutely in release builds. The
+  driver product documents exactly what its libcurl dependency does
+  process-wide (D36).
 - **G5.** An ABI that can evolve additively:
   - versioned symbols and a SONAME
   - compile-time and runtime version checks
@@ -245,7 +247,7 @@ accepted by the owner.
     `results` 0.5.1. Today the vendored copy wins only because
     `config.nims` includes `nimble.paths` before it adds
     `vendor/nim-results` (doc 19 S7). Decided at the phase 0 close and
-    carried out in phase 1 or 2, which also updates CLAUDE.md's
+    carried out in phase 2, which also updates CLAUDE.md's
     "Dependencies"; this follows tracker D4's devendoring direction.
   - `nim-bearssl`: v0.3.1, pinned exactly (`requires "bearssl == 0.3.1"`)
     and locked (D34); it compiles clean under the battery, so no fork. Its
@@ -574,8 +576,12 @@ Diagnostics follow D39. Every owned object is released only by its paired
 - Each of the two setters, this one and `jmap_global_set_fatal_handler()`,
   succeeds at most once per process. A second call, a NULL argument, or a
   table with a NULL member returns `JMAP_E_MISUSE` and changes nothing.
-  The allocator setter must also come before any other call; afterwards
-  it fails the same way.
+  The allocator setter must also precede the first call that starts the
+  runtime (§6.7): starting seals the table, and afterwards the setter
+  fails the same way, as it does after cleanup. The static reads
+  (`jmap_version`, `jmap_strerror`) never start the runtime and never
+  seal the table, so a host may call them first. The fatal setter may
+  come before or after the start, and after cleanup.
 - The header says, in these words (D36): "The allocator installed with
   `jmap_global_set_allocator()` reaches libcurl only if jmap performs the
   process's first libcurl global initialisation. If the host, or another
@@ -639,25 +645,51 @@ freed.
 ### 6.7 Initialisation and threading (D8, D29)
 
 **Initialisation.**
-- **No init call.** Every exported entry point except the set-once
-  setters (`jmap_global_set_allocator`, `jmap_global_set_fatal_handler`)
-  runs a one-time, thread-safe initialisation: `pthread_once`
-  (`InitOnceExecuteOnce` on Windows, by design) around the Nim runtime
-  entry point, renamed with `--nimMainPrefix`. The setters never
-  initialise, because `NimMain` itself allocates; the hooks are sealed
-  and installed before `NimMain` runs (doc 19 S1a, S1b).
+- **No init call.** The first call to any function that starts the
+  runtime starts it. That is every exported entry point except five that
+  never do: `jmap_version`, `jmap_strerror`, the set-once setters
+  (`jmap_global_set_allocator`, `jmap_global_set_fatal_handler`) and
+  `jmap_global_cleanup`. Starting is thread-safe and happens once:
+  `pthread_once` (`InitOnceExecuteOnce` on Windows, by design) around the
+  Nim runtime entry point, renamed with `--nimMainPrefix`. The five
+  never start it, because `NimMain` itself allocates and the hooks must
+  be sealed and installed before it runs (doc 19 S1a, S1b); they touch no
+  Nim runtime state.
+- **The guard.** Every other export begins with the same guard, the
+  accessors and the `_free` family included. H18 checks it for as long
+  as the header is hand-written.
 - **libcurl.** In the driver product, initialisation also calls the
   reference-counted `curl_global_init` (D36).
-- **Failure** surfaces as a status from whichever call ran first.
+- **Failure** surfaces as a status from whichever call ran first. In
+  phase 1 starting cannot fail: its one failure, out-of-memory, is fatal
+  (§6.6).
 - **Cleanup.** `jmap_global_cleanup()` is optional and final, for leak
-  checkers at process exit. It tears down jmap's runtime only and never
-  calls `curl_global_cleanup`. A name lookup abandoned under
+  checkers at process exit. From Unstarted it moves straight to
+  Finalised without starting the runtime; from Started it runs the
+  renamed `NimDestroyGlobals`. Every handle must be freed first, and no
+  other thread may be inside the library. It tears down jmap's runtime
+  only and never calls `curl_global_cleanup`. A name lookup abandoned under
   `CURLOPT_QUICK_EXIT` (§6.8) leaves a detached libcurl thread running
   until the system resolver returns, and jmap may not be the process's
   only libcurl user. The header documents that thread, and that the host
   must not unload libcurl or call `curl_global_cleanup` while one may be
   alive. The cost is that leak checkers may report libcurl's global state
   at exit (doc 19 S2a).
+
+**Lifecycle.** The library is in one of three states, process-wide:
+
+| State | Meaning |
+|---|---|
+| Unstarted | Nothing has run. The allocator table is open |
+| Started | The initialiser ran exactly once: it sealed the allocator table, installed the fatal hooks, then ran the renamed `NimMain` |
+| Finalised | `jmap_global_cleanup()` has run. The runtime is never restarted |
+
+In Finalised, a function that returns a status returns `JMAP_E_MISUSE`;
+an accessor returns its absent value without reading the handle it was
+given, which points into a torn-down runtime; a `_free` function does
+nothing. The static reads work as always, the fatal setter works under
+its once rule, the allocator setter returns `JMAP_E_MISUSE`, and a
+second cleanup is a no-op.
 
 **Threading.**
 - **Mutable objects** (requests, exchanges, responses, the driver) are
@@ -1227,10 +1259,10 @@ Each phase:
 | Phase | Content | Closes | Exit criteria |
 |---|---|---|---|
 | 0. Spikes | S1–S8 (§11) | — | A written result for each; this spec amended wherever a spike changes a decision |
-| 1. Runtime and binary hygiene | Lazy init, the renamed entry point, version script, SONAME, `noSignalHandler`, fatal callback + `abort()`, no stderr, allocator hooks, the symbol-allowlist gate and hygiene ctests. `jmap_init` and `jmap_cleanup` are removed from the current ABI | F1, F2, F9; part of F3 and F4 | Hygiene ctests green; allowlist gate in CI |
+| 1. Runtime and binary hygiene | Lazy init, the renamed entry point, `noSignalHandler`, fatal callback + `abort()`, no stderr, allocator hooks. The build pipeline (`ld -r` and `objcopy` over a Nim static archive, shared library linked from the same object, version script, SONAME), the static archive and the binary gates over both, version 0.2.0 and the H21 version lint, the symbol-allowlist gate and hygiene ctests. `jmap_init` and `jmap_cleanup` are removed from the current ABI | F1, F2, F9; part of F3 and F4 | Hygiene ctests green on the shared library and the archive; allowlist and archive gates in CI |
 | 2. Typed decoding | The `nim-json-serialization` fork set pinned and locked. The decode half of L2 rewritten onto it, with UTF-8 validation, memory accounting, per-entity partial failure and deferred invocation decoding. The existing Nim API is unchanged otherwise | Part of F6 and F7; D37, D38 | The full Nim suite green; budget and partial-failure tests; decode fuzz targets |
-| 3. Core and driver | The sans-I/O core (immutable session, request, exchange, response, composite exchanges), errors and statuses, `jmap_str_t`, budgets, auth and cleartext policy. The libcurl driver with deadlines, cancellation, typed configuration and trace events. `std/httpclient`, `Transport` and `JmapClient` retired, and the Nim API and tests ported. The old L5 and its ctests retire at the start of this phase; H18–H20 are suspended, as a tracked item, until phase 4 | F3, F4, F5, F7, F8, F11 (Nim side) | The Nim suite and live integration green on the new core; core fuzz targets |
-| 4. Generator and C surface | Spec tables, the generator, and generated exports and header for everything in phase 3 plus the full existing RFC 8621 method surface. Both products and their static archives. H18–H20 restored on the generated header. New ctests and the header compile matrix | F5, F6, F10 (minus Blob and Push), F11, F12, F13, F14 | C suite green under the sanitizers; gates green; static-archive gate green |
+| 3. Core and driver | The sans-I/O core (immutable session, request, exchange, response, composite exchanges), errors and statuses, `jmap_str_t`, budgets, auth and cleartext policy. The libcurl driver with deadlines, cancellation, typed configuration and trace events. `std/httpclient`, `Transport` and `JmapClient` retired, and the Nim API and tests ported. The old L5 and its ctests retire at the start of this phase; H18–H20 are suspended, as a tracked item, until phase 4. The whole-library audits for `exit`, stderr, environment reads and `dlopen`, which phase 1 does not have, are written here | F3, F4, F5, F7, F8, F11 (Nim side) | The Nim suite and live integration green on the new core; core fuzz targets; the whole-library audits for `exit`, stderr, environment reads and `dlopen` return an empty result |
+| 4. Generator and C surface | Spec tables, the generator, and generated exports and header for everything in phase 3 plus the full existing RFC 8621 method surface. Both products (phase 1 builds the existing single library and its archive) and their static archives, and a fully static executable (`gcc -static`) linking either. H18–H20 restored on the generated header. New ctests and the header compile matrix | F5, F6, F10 (minus Blob and Push), F11, F12, F13, F14 | C suite green under the sanitizers; gates green; static-archive gate green; the fully static executable links and runs |
 | 5. Blob and Push | Upload, download and Blob/copy. Email/import and Email/parse end to end. Attachments both ways. The EventSource parser and the driver's listen. PushSubscription with RFC 8291 through the crypto interface and the BearSSL default. Autodiscovery. Nim and C | The rest of F10; G2 | RFC 8291 vectors pass; live conformance for the new methods |
 | 6. C++17 wrapper | `jmap_client.hpp` and its tests | G7 | Wrapper suite green on C++17 and C++20 |
 | 7. Proof | The rewritten C bench, the C++ bench and the reference daemon; the full live conformance matrix; the libabigail gate; pkg-config and CMake install; fuzzing in CI form | F15; G6 | Every row of §9 green; bench findings resolved or recorded |
@@ -1274,7 +1306,7 @@ These are recorded as dated amendments in the documents named, following doc
   - the header is generated, not hand-curated
   - the dependency list is as in §5, with the fork-pin policy (D34, D37):
     `nim-results` becomes a locked fork and `vendor/` is dropped, so
-    "Dependencies" changes when phase 1 or 2 carries that out
+    "Dependencies" changes when phase 2 carries that out
   - proposed: the func-only rule for L1–L3 gains the L2 decode-hook
     exception of §5 (hooks are `proc` under `{.push raises: [].}` in
     dedicated hook modules, reached only through a pure wrapper).
@@ -1289,7 +1321,7 @@ These are recorded as dated amendments in the documents named, following doc
 
 | Finding | Resolution | Verified by | Phase |
 |---|---|---|---|
-| F1 | `--nimMainPrefix` + version script + lazy init; a localised static archive | ctests loading beside a second Nim library, shared and static | 1, 4 |
+| F1 | `--nimMainPrefix` + version script + lazy init; a localised static archive | ctests loading beside a second Nim library, shared and static (both forms from phase 1) | 1, 4 |
 | F2 | `-d:noSignalHandler`; `CURLOPT_NOSIGNAL` | ctest comparing signal dispositions | 1, 3 |
 | F3 | Budgets with an exact memory ceiling; fatal callback + `abort()`; no stderr; no `dlopen` | Budget and fatal-path ctests | 1, 2, 3 |
 | F4 | Version script, SONAMEs, allowlist gate, libcurl as `DT_NEEDED` in the driver product only, pkg-config and CMake | Allowlist gate; `readelf` check | 1, 3, 4, 7 |
