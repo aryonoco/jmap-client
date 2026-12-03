@@ -54,7 +54,10 @@ ar=${AR:-ar}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 abi=$(sed -n 's/^version = "\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.[0-9][0-9]*"$/\1.\2/p' \
   "$repo/jmap_client.nimble")
-test -n "$abi"
+if ! test -n "$abi"; then
+  echo "$0: no MAJOR.MINOR version in $repo/jmap_client.nimble" >&2
+  exit 1
+fi
 soname="lib$libname.so.$abi"
 
 mkdir -p "$outdir"
@@ -68,7 +71,10 @@ nim r --hints:off --warnings:off "$repo/scripts/render_c_header.nim" \
 if [[ -n "$extra" ]]; then
   cat "$extra" >>"$outdir/allowlist.txt"
 fi
-test -s "$outdir/allowlist.txt"
+if ! test -s "$outdir/allowlist.txt"; then
+  echo "$0: the allowlist is empty ($outdir/allowlist.txt)" >&2
+  exit 1
+fi
 
 # 2. Nim builds a plain static archive.
 nim c "${nim_flags[@]}" "${release_flags[@]}" --nimcache:"$outdir/nimcache" \

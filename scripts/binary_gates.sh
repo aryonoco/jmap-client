@@ -181,8 +181,11 @@ alloc_escapes() {
 # free it, and under the forced include that free goes to the host's
 # free_fn, which never allocated it. A hit is fixed in the code.
 foreign_free() {
+  # _FORTIFY_SOURCE under optimisation renames the two printf producers
+  # to their checking variants, so both spellings are the same producer.
   printf '%s\n' realpath getline getdelim getcwd asprintf vasprintf \
-    get_current_dir_name tempnam >"$work/banned.txt"
+    __asprintf_chk __vasprintf_chk get_current_dir_name tempnam \
+    >"$work/banned.txt"
   objects
   cp "$work/objects.txt" "$work/scan.txt"
   undefined_hits "$work/banned.txt"
