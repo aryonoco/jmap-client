@@ -110,6 +110,13 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  * malloc_fn and realloc_fn are never asked for zero bytes, and
  * realloc_fn and free_fn are never handed a NULL pointer. The buffers a
  * jmap_send_fn returns are not the table's: see jmap_send_fn.
+ *
+ * The hooks may be called at the same time from several threads: from
+ * any thread that calls into the library. A block malloc_fn or
+ * realloc_fn returns must be aligned as a block from malloc() is. A
+ * NULL return from either is the fatal "out of memory" condition (see
+ * jmap_global_set_fatal_handler); the library never carries on with a
+ * NULL block. The hooks must not call back into this library.
  */
 jmap_status jmap_global_set_allocator(const jmap_allocator_t *allocator);
 
