@@ -81,9 +81,9 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just build` / `just build-release` - Build the library through `scripts/build_library.sh` into `bin/debug` / `bin/release`: `libjmap_client.so.0.2` (with the `libjmap_client.so` development symlink), `libjmap_client.a` and `allowlist.txt`
 - `just test` - Run fast suite (skips slow files in `tests/testament_skip.txt`); agents should use this for validation and leave `just test-full` (runs everything) for the user.
 - `just test-file <path>` - Run a single testament file
-- `just test-c [flavour]` - Build, then compile and run every `ctests/t*.c` under ASan/UBSan. `flavour` is `debug` (default) or `release`; every `test-c-*` recipe below takes the same argument
+- `just test-c [flavour]` - Build, then compile and run every `ctests/t*.c` under ASan/UBSan. `flavour` is `debug` (default) or `release`; every recipe below that lists `[flavour]` takes the same argument
 - `just test-c-unit` - Run the C unit test of the runtime file alone (`ctests/unit/`), with the Nim entry points stubbed
-- `just test-c-hygiene [flavour]` - Run `ctests/hygiene/` against the shipped library: first-call race, cleanup, setter rules, signals and stderr, OOM; each control build must fail
+- `just test-c-hygiene [flavour]` - Run `ctests/hygiene/` against the shipped library: first-call race, cleanup, setter rules, allocator hooks under threads, out-of-memory, signals and stderr; each control build must fail
 - `just test-c-hooks [flavour]` - Run the canned suite again under pointer-tracking allocator hooks
 - `just test-c-flavour [flavour]` - Build the test flavour (`libjmap_client_test`, from `tests/mcabi_testlib.nim`, never shipped) and run `ctests/flavour/` against it
 - `just test-c-links [flavour]` - Run `ctests/links/`: beside a second Nim library (shared and static, both link orders), inside a plug-in, and hygiene in a static link

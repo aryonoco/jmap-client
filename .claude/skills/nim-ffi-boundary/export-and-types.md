@@ -398,9 +398,9 @@ Its shape, as a reviewer's checklist:
   library, and with the three `jmap_global_*` functions they are the
   five that never do.
 - A preamble stating the rules that hold across the whole API once --
-  that the first call starts the library, status-plus-out-parameter, who owns a returned
-  pointer, and handle confinement -- so no per-declaration comment
-  repeats them.
+  that the first call starts the library, status-plus-out-parameter,
+  who owns a returned pointer, and handle confinement -- so no
+  per-declaration comment repeats them.
 - Opaque `typedef struct jmap_x jmap_x;` per handle, the struct never
   defined.
 - A C-native `typedef enum` per enum that crosses the boundary.
