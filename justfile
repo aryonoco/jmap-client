@@ -192,11 +192,19 @@ test-c flavour="debug": (_build-lib flavour)
     done
     echo "All C compliance tests passed"
 
-# Link every ctests/links test beside a second Nim library, four ways:
-# against both shared libraries and against both archives, each in both
-# link orders. A Nim runtime with global symbols fails one of these: at
-# link time as multiple definitions, or at run time when one library's
+# Link every ctests/links/l*.c test beside a second Nim library, four
+# ways: against both shared libraries and against both archives, each in
+# both link orders. A Nim runtime with global symbols fails one of these:
+# at link time as multiple definitions, or at run time when one library's
 # runtime interposes the other's.
+#
+# Then two things only an archive can show. Both archives go into a
+# plug-in (ctests/links/plugin.c), a shared object a bare host dlopens
+# privately; the plug-in is not sanitized, since a sanitized shared
+# object under an unsanitized host fails for reasons of its own. And the
+# hygiene test h06 runs again against the archive, so the signal and
+# stderr guarantees are proved for a static link and not only for the
+# shared library.
 test-c-links flavour="debug": (_build-lib flavour) (build-otherlib flavour)
     #!/usr/bin/env bash
     set -euo pipefail
@@ -208,7 +216,7 @@ test-c-links flavour="debug": (_build-lib flavour) (build-otherlib flavour)
         -fsanitize=address,undefined -pthread
         -Iinclude -Ictests -Ictests/support)
     rpath="-Wl,-rpath,$PWD/$lib:$PWD/$other"
-    for f in ctests/links/*.c; do
+    for f in ctests/links/l[0-9]*.c; do
         name=$(basename "$f" .c)
         gcc "${cflags[@]}" "$f" -L"$lib" -L"$other" -ljmap_client -lother \
             "$rpath" -o "$out/$name-shared-jmap-first"
@@ -223,6 +231,25 @@ test-c-links flavour="debug": (_build-lib flavour) (build-otherlib flavour)
         for exe in "$out/$name"-{shared,static}-{jmap,other}-first; do
             "$exe"
         done
+    done
+    gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -fPIC -shared \
+        -Iinclude -Ictests -Ictests/support ctests/links/plugin.c \
+        "$lib/libjmap_client.a" "$other/libother.a" \
+        -pthread -o "$out/libplugin.so"
+    gcc -std=c11 -Wall -Wextra -Werror ctests/links/plugin_host.c -ldl \
+        -o "$out/plugin_host"
+    "$out/plugin_host" "$out/libplugin.so"
+    # h06 and its two controls, each against the archive. The second
+    # Nim library's archive goes first in the control that starts it, as
+    # in the l01 static-other-first link.
+    h06=ctests/hygiene/h06_signals_stderr.c
+    gcc "${cflags[@]}" "$h06" "$lib/libjmap_client.a" -o "$out/h06-static"
+    gcc "${cflags[@]}" -DCONTROL_OTHER_NIM "$h06" "$other/libother.a" \
+        "$lib/libjmap_client.a" -o "$out/h06-static-other-nim"
+    gcc "${cflags[@]}" -DCONTROL_STDERR "$h06" "$lib/libjmap_client.a" \
+        -o "$out/h06-static-stderr"
+    for exe in h06-static h06-static-other-nim h06-static-stderr; do
+        "$out/$exe"
     done
     echo "All C link tests passed"
 
@@ -273,12 +300,28 @@ test-c-hygiene flavour="debug": (_build-lib flavour) (build-otherlib flavour)
         -fsanitize=address,undefined -pthread
         -Iinclude -Ictests -Ictests/support)
     link=(-L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib")
+    # grep exits 1 for "no match", which is a test without controls, and 2
+    # or more for an error, which must not read as the same thing.
+    controls_of() {
+        local found rc=0
+        found=$(grep -o 'CONTROL_[A-Z_]*' "$1") || rc=$?
+        if [ "$rc" -gt 1 ]; then
+            echo "cannot read the controls of $1 (grep exit $rc)" >&2
+            return 1
+        fi
+        if [ -n "$found" ]; then
+            printf '%s\n' "$found" | sort -u
+        fi
+    }
     programs=()
     for f in ctests/hygiene/h[0-9]*.c; do
         name=$(basename "$f" .c)
         gcc "${cflags[@]}" "$f" "${link[@]}" -o "$out/$name"
         programs+=("$name")
-        for control in $(grep -o 'CONTROL_[A-Z_]*' "$f" | sort -u); do
+        # An assignment, not a loop over the substitution, so that a
+        # failure of controls_of stops the recipe under set -e.
+        controls=$(controls_of "$f")
+        for control in $controls; do
             extra=()
             if [ "$control" = CONTROL_OTHER_NIM ]; then
                 extra=("$other/libother.a")
@@ -289,15 +332,25 @@ test-c-hygiene flavour="debug": (_build-lib flavour) (build-otherlib flavour)
             programs+=("$exe")
         done
     done
+    # Every program runs, so a failing main program does not hide whether
+    # its controls still catch what they should.
+    failed=()
     for name in "${programs[@]}"; do
         runs=1
         if [ "$name" = h01_first_call_race ]; then
             runs=3
         fi
         for _ in $(seq "$runs"); do
-            "$out/$name"
+            if ! "$out/$name"; then
+                failed+=("$name")
+                break
+            fi
         done
     done
+    if [ "${#failed[@]}" -ne 0 ]; then
+        echo "C hygiene tests failed: ${failed[*]}" >&2
+        exit 1
+    fi
     echo "All C hygiene tests passed"
 
 # Run the canned suite again with pointer-tracking allocator hooks
@@ -367,6 +420,19 @@ test-c-flavour flavour="debug": (build-test-flavour flavour)
     tests=()
     for f in ctests/flavour/f*.c; do
         only=$(sed -n 's/^ \* flavours: //p' "$f")
+        # A misspelt name would match no flavour and switch the test off
+        # everywhere without a word, so a name that is not a flavour is
+        # an error.
+        for word in $only; do
+            case "$word" in
+            debug | release) ;;
+            *)
+                echo "$f: unknown flavour '$word' in its flavours line" \
+                    "(expected debug or release)" >&2
+                exit 1
+                ;;
+            esac
+        done
         if [ -z "$only" ] || [[ " $only " == *" {{ flavour }} "* ]]; then
             tests+=("$f")
         fi
