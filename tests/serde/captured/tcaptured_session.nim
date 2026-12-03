@@ -16,9 +16,9 @@ import ../../mwire_encode
 import ../../mwire_shims
 
 testCase tcapturedSession:
-  forEachCapturedServer("session", j):
-    let sessRes = Session.fromJson(j)
-    doAssert sessRes.isOk, "Session.fromJson must succeed on captured fixture"
+  forEachCapturedServer("session", j, text):
+    let sessRes = Session.fromWireText(text)
+    doAssert sessRes.isOk, "Session.fromWireText must succeed on captured fixture"
     let s = sessRes.unsafeValue
 
     doAssert s.capabilities.len >= 4,
@@ -44,6 +44,6 @@ testCase tcapturedSession:
     doAssert s.primaryAccounts.len >= 1, "primaryAccounts must include at least one URI"
     doAssert s.username.len > 0, "username must be non-empty"
 
-    let rt = Session.fromJson(s.toJson()).unsafeValue
+    let rt = Session.fromWire(s.toJson()).unsafeValue
     doAssert rt.username == s.username, "username must round-trip"
     doAssert rt.accounts.len == s.accounts.len, "accounts.len must round-trip"

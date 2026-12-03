@@ -23,7 +23,7 @@ import ./submission_mailbox
 export submission_mailbox
 
 import ../types/submission_atoms
-export submission_atoms
+export submission_atoms except submissionExtensionMapFromOwned
 
 import ./submission_param
 export submission_param

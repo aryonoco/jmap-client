@@ -47,7 +47,7 @@ testCase propRoundTripServerCapabilityRawData:
     lastInput = cap.uri
     if cap.kind != ckCore:
       let j = cap.toJson()
-      let rt = ServerCapability.fromJson(cap.uri, j).get()
+      let rt = ServerCapability.fromWire(cap.uri, j).get()
       doAssert capEq(rt, cap), "rawData lost for " & cap.uri
 
 testCase propRoundTripComparator:
@@ -147,7 +147,7 @@ testCase propTotalitySessionMalformed:
   checkPropertyN "Session.fromJson never crashes on malformed input", ThoroughTrials:
     let j = rng.genMalformedSessionJson()
     lastInput = $j.kind
-    discard Session.fromJson(j)
+    discard Session.fromWire(j)
 testCase propTotalityRequestArbitraryJson:
   checkPropertyN "Request.fromJson never crashes on arbitrary JSON", ThoroughTrials:
     let j = rng.genArbitraryJsonNode(2)
@@ -277,7 +277,7 @@ testCase propSessionDeepJsonTotality:
   checkPropertyN "Session.fromJson never crashes on deep arbitrary JSON", QuickTrials:
     let j = rng.genArbitraryJsonObject(5)
     lastInput = $j.kind
-    discard Session.fromJson(j)
+    discard Session.fromWire(j)
 testCase propRequestDeepJsonTotality:
   checkPropertyN "Request.fromJson never crashes on deep arbitrary JSON", QuickTrials:
     let j = rng.genArbitraryJsonObject(5)
@@ -297,8 +297,8 @@ testCase propSessionDeserIdempotent:
   checkPropertyN "parsing Session JSON twice yields identical results", ThoroughTrials:
     let session = rng.genSession()
     let j = session.toJson()
-    let first = Session.fromJson(j).get()
-    let second = Session.fromJson(j).get()
+    let first = Session.fromWire(j).get()
+    let second = Session.fromWire(j).get()
     doAssert sessionEq(first, second), "two parses of same Session JSON differ"
 
 testCase propDoubleParsePrimitives:
@@ -326,11 +326,11 @@ testCase propDoubleParsePrimitives:
 
 testCase propRoundTripCoreCapabilities:
   ## CoreCapabilities JSON round-trip identity.
-  checkPropertyN "CoreCapabilities.fromJson(caps.toJson()) == caps", ThoroughTrials:
+  checkPropertyN "CoreCapabilities.fromWire(caps.toJson()) == caps", ThoroughTrials:
     let caps = rng.genCoreCapabilities()
     lastInput = $caps.maxSizeUpload.toInt64 & " upload"
     let j = caps.toJson()
-    let rt = CoreCapabilities.fromJson(j).get()
+    let rt = CoreCapabilities.fromWire(j).get()
     doAssert coreCapEq(rt, caps), "CoreCapabilities round-trip identity violated"
 
 testCase propRoundTripAccount:
@@ -343,13 +343,13 @@ testCase propRoundTripAccount:
     let acct = rng.genAccount()
     lastInput = $acct.name
     let j = acct.toJson()
-    let v = Account.fromJson(j).get()
+    let v = Account.fromWire(j).get()
     doAssert v.name == acct.name, "Account name changed"
     doAssert v.isPersonal() == acct.isPersonal(), "Account isPersonal changed"
     doAssert v.isReadOnly() == acct.isReadOnly(), "Account isReadOnly changed"
     # Second pass must be JSON-stable: parsing v.toJson() yields the same v.
     let j2 = v.toJson()
-    let w = Account.fromJson(j2).get()
+    let w = Account.fromWire(j2).get()
     doAssert w == v, "Account round-trip is not idempotent"
 
 testCase propRoundTripDate:
@@ -375,15 +375,15 @@ testCase propRoundTripSession:
   ## which handles HashSet comparison for collation algorithms. To handle the
   ## duplicate account-capability URI issue, we compare the deserialized form
   ## against a re-parse of the original JSON (which normalises duplicates).
-  checkPropertyN "Session.fromJson(session.toJson()) preserves structure",
+  checkPropertyN "Session.fromWire(session.toJson()) preserves structure",
     ThoroughTrials:
     let session = rng.genSession()
     lastInput = session.username & " (" & $session.capabilities.len & " caps)"
     let j = session.toJson()
-    let rt = Session.fromJson(j).get()
+    let rt = Session.fromWire(j).get()
     # Re-parse the original JSON to get the normalised form (duplicate URIs
     # in account capabilities get deduplicated by the JSON object).
-    let normalised = Session.fromJson(j).get()
+    let normalised = Session.fromWire(j).get()
     doAssert sessionEq(rt, normalised), "Session round-trip identity violated"
 
 # =============================================================================
@@ -406,7 +406,7 @@ testCase propCoreCapsSingularParsesAsPlural:
     var singular = j.copy()
     singular["maxConcurrentRequest"] = singular["maxConcurrentRequests"]
     singular.delete("maxConcurrentRequests")
-    let rt = CoreCapabilities.fromJson(singular).get()
+    let rt = CoreCapabilities.fromWire(singular).get()
     doAssert coreCapEq(rt, caps), "singular form should yield same capabilities"
 
 # =============================================================================
@@ -477,10 +477,10 @@ testCase propIdempotenceSession:
     let session = rng.genSession()
     lastInput = session.username
     let j1 = session.toJson()
-    let parsed1 = Session.fromJson(j1).get()
+    let parsed1 = Session.fromWire(j1).get()
     # Second round-trip from the already-normalised form.
     let j2 = parsed1.toJson()
-    let parsed2 = Session.fromJson(j2).get()
+    let parsed2 = Session.fromWire(j2).get()
     let j3 = parsed2.toJson()
     doAssert j2 == j3, "Session toJson is not idempotent (j2 != j3)"
 

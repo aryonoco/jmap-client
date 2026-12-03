@@ -12,13 +12,14 @@ import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
 
 testCase propMailAccountCapabilitiesRoundTrip:
   checkProperty "MailAccountCapabilities round-trip preserves all fields":
     let caps = rng.genMailAccountCapabilities()
-    let rt = MailAccountCapabilities.fromJson(caps.toJson())
+    let rt = MailAccountCapabilities.fromWire(caps.toJson())
     doAssert rt.isOk, "fromJson failed"
     doAssert rt.get() == caps, "round-trip mismatch"
 

@@ -12,8 +12,6 @@ import std/tables
 
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -39,7 +37,7 @@ testCase sessionCapabilitiesAsArray:
   ## capabilities as JArray instead of JObject -> assertErr
   var j = validSessionJson()
   j["capabilities"] = %*[1, 2, 3]
-  assertErr Session.fromJson(j)
+  assertErr Session.fromWire(j)
 
 testCase sessionLargeCapabilities:
   ## 1000 vendor extension keys, each with empty JObject data -> should succeed.
@@ -49,7 +47,7 @@ testCase sessionLargeCapabilities:
   for i in 0 ..< 1000:
     caps["https://vendor.example/ext/" & $i] = newJObject()
   j["capabilities"] = caps
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertGe r.capabilities.len, 1001
 
 testCase sessionLongCapabilityUri:
@@ -60,7 +58,7 @@ testCase sessionLongCapabilityUri:
   caps["urn:ietf:params:jmap:core"] = j["capabilities"]["urn:ietf:params:jmap:core"]
   caps[longUri] = newJObject()
   j["capabilities"] = caps
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionUnicodeAccountName:
   ## Account with Unicode name (Japanese, emoji) -> should succeed.
@@ -78,14 +76,14 @@ testCase sessionUnicodeAccountName:
       "accountCapabilities": {},
     }
   }
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionPrimaryAccountsMissedID:
   ## primaryAccounts pointing to non-existent accountId -> should succeed
   ## (referential integrity not validated at Layer 2).
   var j = validSessionJson()
   j["primaryAccounts"] = %*{"urn:ietf:params:jmap:mail": "nonExistentId"}
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionDuplicateCapabilityUris:
   ## JSON with duplicate "urn:ietf:params:jmap:mail" keys in capabilities.
@@ -96,25 +94,25 @@ testCase sessionDuplicateCapabilityUris:
   caps["urn:ietf:params:jmap:mail"] = %*{"first": true}
   caps["urn:ietf:params:jmap:mail"] = %*{"second": true}
   j["capabilities"] = caps
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionCoreCapabilityAsFloat:
   ## maxSizeUpload as JFloat (3.14) instead of JInt -> assertErr.
   var j = validSessionJson()
   j["capabilities"]["urn:ietf:params:jmap:core"]["maxSizeUpload"] = newJFloat(3.14)
-  assertErr Session.fromJson(j)
+  assertErr Session.fromWire(j)
 
 testCase sessionMissingCoreCapability:
   ## capabilities without ckCore -> assertErr.
   var j = validSessionJson()
   j["capabilities"] = %*{"urn:ietf:params:jmap:mail": {}}
-  assertErr Session.fromJson(j)
+  assertErr Session.fromWire(j)
 
 testCase sessionEmptyApiUrl:
   ## apiUrl is empty string -> assertErr.
   var j = validSessionJson()
   j["apiUrl"] = %""
-  assertErr Session.fromJson(j)
+  assertErr Session.fromWire(j)
 
 # =============================================================================
 # B. Envelope adversarial
@@ -373,7 +371,7 @@ testCase sessionManyAccounts:
     acct["accountCapabilities"] = acctCaps
     accts["acct" & $i] = acct
   j["accounts"] = accts
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertEq r.accounts.len, 100
 
 testCase requestManyInvocations:
@@ -452,10 +450,10 @@ testCase filterBranchingFactor:
 # =============================================================================
 
 testCase nullBytesInStringField:
-  ## Null byte (\x00) in account name — must parse or reject, never crash.
+  ## An escaped U+0000 in a string is kept (spec §5.4).
   var j = validSessionJson()
   j["username"] = %("test\x00evil")
-  discard Session.fromJson(j)
+  assertEq Session.fromWire(j).get().username, "test\x00evil"
 testCase largeMethodName:
   ## 1MB method name — must not crash.
   let longName = 'A'.repeat(1_000_000)
@@ -483,9 +481,9 @@ testCase duplicateJsonObjectKeys:
 testCase emptyObjectForAllTypes:
   ## %*{} passed to every fromJson — must return error, not crash.
   let empty = newJObject()
-  assertErr CoreCapabilities.fromJson(empty)
-  assertErr Account.fromJson(empty)
-  assertErr Session.fromJson(empty)
+  assertErr CoreCapabilities.fromWire(empty)
+  assertErr Account.fromWire(empty)
+  assertErr Session.fromWire(empty)
   assertErr Request.fromJson(empty)
   assertErr Invocation.fromJson(empty)
   assertErr ResultReference.fromWire(empty)
@@ -511,7 +509,7 @@ testCase arcSharedRefMultipleCapabilities:
     "urn:ietf:params:jmap:sieve",
   ]
   for uri in uris:
-    let r = ServerCapability.fromJson(uri, shared).get()
+    let r = ServerCapability.fromWire(uri, shared).get()
     caps.add(r)
   # All should be independent copies
   for cap in caps:
@@ -537,18 +535,17 @@ testCase duplicateCreatedIdsKey:
   doAssert r.createdIds.isSome
 
 testCase duplicateCapabilityUri:
-  ## Build Session JSON with duplicate capability URI key. std/json last-wins
-  ## semantics apply — the second value replaces the first. Verify Session
-  ## deserialisation handles this gracefully.
-  var j = validSessionJson()
-  # Manually build capabilities with a duplicate vendor URI
-  let caps = newJObject()
-  caps["urn:ietf:params:jmap:core"] = j["capabilities"]["urn:ietf:params:jmap:core"]
-  caps["urn:ietf:params:jmap:mail"] = %*{"first": true}
-  caps["urn:ietf:params:jmap:mail"] = %*{"second": true}
-  j["capabilities"] = caps
-  # Last-wins: only one "urn:ietf:params:jmap:mail" entry with {"second": true}
-  assertOk Session.fromJson(j)
+  ## A capability URI sent twice: the last member on the wire wins and keeps
+  ## the first one's position (spec §5.3).
+  let text = ($validSessionJson()).replace(
+    "\"capabilities\":{",
+    """"capabilities":{"https://v.example/x":{"first":true},""" &
+      """"https://v.example/x":{"second":true},""",
+  )
+  let r = Session.fromWireText(text).get()
+  let caps = r.capabilities
+  assertEq caps.len, 2
+  assertEq caps[1].asRawData().get().text, """{"second":true}"""
 
 # =============================================================================
 # N. Numeric precision at JSON boundary (Phase 4B)
@@ -628,7 +625,7 @@ testCase capabilitiesLargeVendorSet:
   for i in 0 ..< 10_000:
     caps["https://vendor.example/ext/" & $i] = newJObject()
   j["capabilities"] = caps
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   # Core + 10,000 vendor capabilities
   assertGe r.capabilities.len, 10_001
 
@@ -812,7 +809,7 @@ testCase extraFieldsIgnoredCoreCapabilities:
     "collationAlgorithms": [],
     "vendorExtension": "test",
   }
-  assertOk CoreCapabilities.fromJson(j)
+  assertOk CoreCapabilities.fromWire(j)
 
 testCase extraFieldsIgnoredAccount:
   ## Account JSON with an extra unknown field must parse successfully.
@@ -823,7 +820,7 @@ testCase extraFieldsIgnoredAccount:
     "accountCapabilities": {},
     "vendorExtension": "test",
   }
-  let r = Account.fromJson(j).get()
+  let r = Account.fromWire(j).get()
   assertEq $r.name, "test@example.com"
 
 testCase extraFieldsIgnoredComparator:
@@ -896,7 +893,7 @@ testCase wrongCasedFieldSessionCapabilities:
       "https://jmap.example.com/eventsource/?types={types}&closeafter={closeafter}&ping={ping}",
     "state": "s1",
   }
-  assertErrContains Session.fromJson(j2), "capabilities"
+  assertErrContains Session.fromWire(j2), "capabilities"
 
 testCase wrongCasedFieldSessionUsername:
   ## "user_name" (snake_case) instead of "username" in Session JSON.
@@ -912,7 +909,7 @@ testCase wrongCasedFieldSessionUsername:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": "s1",
   }
-  assertErrContains Session.fromJson(j2), "username"
+  assertErrContains Session.fromWire(j2), "username"
 
 # =============================================================================
 # Phase 5C: Path injection tests (ResultReference)

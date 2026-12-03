@@ -7,11 +7,11 @@
 import std/json
 import std/random
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
 
@@ -19,7 +19,7 @@ testCase propServerCapabilityRoundTrip:
   checkProperty "ServerCapability round-trip preserves the capability":
     let cap = rng.genServerCapability()
     lastInput = cap.uri
-    let rt = ServerCapability.fromJson(cap.uri, cap.toJson())
+    let rt = ServerCapability.fromWire(cap.uri, cap.toJson())
     doAssert rt.isOk, "fromJson failed for " & cap.uri
     doAssert rt.get() == cap, "round-trip mismatch for " & cap.uri
 
@@ -43,7 +43,7 @@ testCase propServerCapabilityEveryArmExercised:
       "urn:ietf:params:jmap:core", Opt.some(coreCaps), Opt.none(RawJson)
     )
     .get()
-  doAssert coreCap == ServerCapability.fromJson(coreCap.uri, coreCap.toJson()).get()
+  doAssert coreCap == ServerCapability.fromWire(coreCap.uri, coreCap.toJson()).get()
 
   const discardUris = [
     "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission",
@@ -52,7 +52,7 @@ testCase propServerCapabilityEveryArmExercised:
   for uri in discardUris:
     let cap =
       parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.none(RawJson)).get()
-    let rt = ServerCapability.fromJson(uri, cap.toJson()).get()
+    let rt = ServerCapability.fromWire(uri, cap.toJson()).get()
     doAssert rt == cap, "discard-arm round-trip mismatch for " & uri
 
   const rawUris = [
@@ -67,5 +67,5 @@ testCase propServerCapabilityEveryArmExercised:
         uri, Opt.none(CoreCapabilities), Opt.some(toRaw(%*{"key": "value"}))
       )
       .get()
-    let rt = ServerCapability.fromJson(uri, cap.toJson()).get()
+    let rt = ServerCapability.fromWire(uri, cap.toJson()).get()
     doAssert rt == cap, "rawXxxData-arm round-trip mismatch for " & uri

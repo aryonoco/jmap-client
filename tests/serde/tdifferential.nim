@@ -20,11 +20,15 @@ import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/serialisation/serde_primitives
+import jmap_client/internal/serialisation/serde_session
+import jmap_client/internal/types/account_capability_schemas
+import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/errors
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
+import jmap_client/internal/types/session as types_session
 
 import ../mdecode
 import ../mfixtures
@@ -68,6 +72,52 @@ proc agree[T](node: JsonNode, where: string) =
     inc tally.compared
   else:
     inc tally.bothFailed
+
+proc agreeKeyed[T](uri: string, data: JsonNode, where: string) =
+  ## The capability ``uri`` with ``data``, decoded both ways.
+  let tree = T.fromJson(uri, data)
+  let typed = T.fromWire(uri, data)
+  doAssert tree.isOk == typed.isOk,
+    where & ": " & $T & " tree " & $tree.isOk & ", reader " & $typed.isOk
+  if tree.isOk:
+    doAssert tree.get().toJson() == typed.get().toJson(), where & ": " & $T
+    inc tally.compared
+  else:
+    inc tally.bothFailed
+
+proc agreeAccount(node: JsonNode, where: string) =
+  ## An account, each of its capabilities and their typed payloads.
+  agree[Account](node, where)
+  let caps = node{"accountCapabilities"}
+  if caps.isNil or caps.kind != JObject:
+    return
+  for uri, data in caps.pairs:
+    agreeKeyed[AccountCapabilityEntry](uri, data, where & "/" & uri)
+    case parseCapabilityKind(uri)
+    of ckMail:
+      agree[MailAccountCapabilities](data, where & "/" & uri)
+    of ckSubmission:
+      agree[SubmissionAccountCapabilities](data, where & "/" & uri)
+    else:
+      discard
+
+proc agreeSession(node: JsonNode, where: string) =
+  ## A session and every part of it that has a reader.
+  agree[Session](node, where)
+  for uri, data in node{"capabilities"}.pairs:
+    agreeKeyed[ServerCapability](uri, data, where & "/capabilities/" & uri)
+    if parseCapabilityKind(uri) == ckCore:
+      agree[CoreCapabilities](data, where & "/capabilities/" & uri)
+  for id, account in node{"accounts"}.pairs:
+    agreeAccount(account, where & "/accounts/" & id)
+  for key in ["downloadUrl", "uploadUrl", "eventSourceUrl"]:
+    agree[UriTemplate](node{key}, where & "/" & key)
+
+func isSession(node: JsonNode): bool =
+  ## A session document: an object with capabilities and accounts.
+  node.kind == JObject and node{"capabilities"} != nil and
+    node{"capabilities"}.kind == JObject and node{"accounts"} != nil and
+    node{"accounts"}.kind == JObject
 
 const
   stateKeys = [
@@ -144,6 +194,14 @@ block capturedFixturesAgree:
       doAssert tree.isOk and typed.isOk, name
       doAssert tree.get().toJson() == typed.get().toJson(), name
       inc tally.compared
+    if isSession(node):
+      # The reader decodes the server's own octets, the tree its parse.
+      let tree = Session.fromJson(node)
+      let typed = Session.fromWireText(text)
+      doAssert tree.isOk and typed.isOk, name
+      doAssert tree.get().toJson() == typed.get().toJson(), name
+      inc tally.compared
+      agreeSession(node, name)
     visit(node, name)
 
 block fixtureValuesAgree:
@@ -196,7 +254,12 @@ block fixtureValuesAgree:
     makeSetResponseJson(),
     makeQueryResponseJson(),
   ]:
+    if isSession(node):
+      agreeSession(node, "mfixtures")
     visit(node, "mfixtures")
+  for caps in [realisticCoreCaps(), zeroCoreCaps()]:
+    agree[CoreCapabilities](caps.toJson(), "coreCapabilities")
+  agreeSession(parseSessionFromArgs(makeSessionArgs()).toJson(), "sessionArgs")
   let leaf = makeFilterCondition()
   let tree = makeFilterNot(makeFilterAnd(@[leaf, makeFilterOr(@[leaf, leaf])]))
   let typed = Filter[int].fromWire(tree.toJson())
@@ -209,6 +272,19 @@ block byDesign:
   let wrongKind = %*{"property": "subject", "isAscending": "yes"}
   doAssert Comparator.fromJson(wrongKind).isErr
   doAssert Comparator.fromWire(wrongKind).get().direction == sdServerDefault
+  # The same rule on the mail account capability: its three limits and its
+  # list of sort options, of the wrong kind, read as none and as the empty
+  # set where the tree decoder refused them.
+  let mail = %*{
+    "maxMailboxesPerEmail": "x",
+    "maxSizeAttachmentsPerEmail": 1,
+    "emailQuerySortOptions": {},
+    "mayCreateTopLevelMailbox": true,
+  }
+  doAssert MailAccountCapabilities.fromJson(mail).isErr
+  let typedMail = MailAccountCapabilities.fromWire(mail).get()
+  doAssert typedMail.maxMailboxesPerEmail.isNone
+  doAssert typedMail.emailQuerySortOptions.len == 0
 
-doAssert tally.compared > 1_000,
+doAssert tally.compared > 1_300,
   $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

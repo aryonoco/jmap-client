@@ -13,7 +13,6 @@ import std/tables
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/types/primitives
@@ -37,22 +36,22 @@ import ../mtestblock
 
 checkProperty "CoreCapabilities serde round-trip":
   let original = rng.genCoreCapabilities()
-  let rt = CoreCapabilities.fromJson(original.toJson()).get()
+  let rt = CoreCapabilities.fromWire(original.toJson()).get()
   doAssert coreCapEq(rt, original), "CoreCapabilities round-trip values differ"
 
 checkProperty "ServerCapability serde round-trip":
   let original = rng.genServerCapability()
-  let rt = ServerCapability.fromJson(original.uri, original.toJson()).get()
+  let rt = ServerCapability.fromWire(original.uri, original.toJson()).get()
   doAssert capEq(rt, original), "ServerCapability round-trip values differ"
 
 checkProperty "Account serde round-trip":
   let original = rng.genAccount()
-  discard Account.fromJson(original.toJson())
+  discard Account.fromWire(original.toJson())
 
 checkPropertyN "Session serde round-trip", ThoroughTrials:
   let original = rng.genSession()
   let j = original.toJson()
-  let v = Session.fromJson(j).get()
+  let v = Session.fromWire(j).get()
   doAssert v.username == original.username
   doAssert v.apiUrl == original.apiUrl
   doAssert v.state == original.state
@@ -124,20 +123,20 @@ checkProperty "ResultReference serde round-trip":
 
 checkPropertyN "CoreCapabilities.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
-  discard CoreCapabilities.fromJson(node)
+  discard CoreCapabilities.fromWire(node)
 checkPropertyN "ServerCapability.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
   const uris = [
     "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail",
     "https://vendor.example.com/ext", "",
   ]
-  discard ServerCapability.fromJson(rng.oneOf(uris), node)
+  discard ServerCapability.fromWire(rng.oneOf(uris), node)
 checkPropertyN "Account.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
-  discard Account.fromJson(node)
+  discard Account.fromWire(node)
 checkPropertyN "Session.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonObject(2)
-  discard Session.fromJson(node)
+  discard Session.fromWire(node)
 checkPropertyN "Invocation.fromJson never crashes on arbitrary JSON", QuickTrials:
   let node = rng.genArbitraryJsonNode(2)
   discard Invocation.fromJson(node)
@@ -194,8 +193,8 @@ checkPropertyN "UTCDate.fromJson never crashes on arbitrary JSON", QuickTrials:
 checkProperty "CoreCapabilities serialisation idempotence":
   let original = rng.genCoreCapabilities()
   let j1 = original.toJson()
-  let parsed = CoreCapabilities.fromJson(j1).get()
-  let reparsed = CoreCapabilities.fromJson(parsed.toJson()).get()
+  let parsed = CoreCapabilities.fromWire(j1).get()
+  let reparsed = CoreCapabilities.fromWire(parsed.toJson()).get()
   doAssert coreCapEq(parsed, reparsed), "CoreCapabilities idempotence failed"
 
 checkProperty "RequestError serialisation idempotence":
@@ -242,15 +241,15 @@ testCase compositionSessionNestedError:
   ## Invalid UnsignedInt at bottom should propagate to Session.fromJson error.
   var j = validSessionJson()
   j["capabilities"]["urn:ietf:params:jmap:core"]["maxSizeUpload"] = %(-1)
-  assertErr Session.fromJson(j)
-  assertErrType Session.fromJson(j), "UnsignedInt"
+  assertErr Session.fromWire(j)
+  assertErrType Session.fromWire(j), "UnsignedInt"
 
 testCase compositionSessionMissingCoreCaps:
   ## Session without ckCore capability should fail at Session validation.
   var j = validSessionJson()
   j["capabilities"] = %*{"urn:ietf:params:jmap:mail": {}}
-  assertErr Session.fromJson(j)
-  assertErrContains Session.fromJson(j), "capabilities must include"
+  assertErr Session.fromWire(j)
+  assertErrContains Session.fromWire(j), "capabilities must include"
 
 testCase compositionRequestNestedError:
   ## Request -> Invocation -> MethodCallId: invalid mcid should propagate.

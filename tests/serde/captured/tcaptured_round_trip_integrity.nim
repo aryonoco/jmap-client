@@ -46,8 +46,8 @@ template roundtripResponse(name: static string) =
 template roundtripSession(name: static string) =
   ## Round-trip a Session-shape fixture.
   block:
-    let j = loadCapturedFixture(name)
-    let parsed = Session.fromJson(j).expect("Session.fromJson " & name)
+    let text = loadCapturedText(name)
+    let parsed = Session.fromWireText(text).expect("Session.fromWireText " & name)
     discard parsed.toJson()
 
 template roundtripRequestError(name: static string) =

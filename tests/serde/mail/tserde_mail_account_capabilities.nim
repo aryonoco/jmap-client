@@ -7,12 +7,9 @@
 ## minValue invariants (maxMailboxesPerEmail ≥ 1, maxSizeMailboxName ≥ 100).
 
 import std/json
-import std/tables
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
-import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/submission_atoms
 import jmap_client/internal/types/validation
@@ -47,7 +44,7 @@ func validSubmissionCapJson(): JsonNode =
 # =============================================================================
 
 testCase parseMailAccountCapabilitiesValid:
-  let res = MailAccountCapabilities.fromJson(validMailCapJson())
+  let res = MailAccountCapabilities.fromWire(validMailCapJson())
   assertOk res
   let mc = res.get()
   assertSome mc.maxMailboxesPerEmail
@@ -69,7 +66,7 @@ testCase parseMailAccountCapabilitiesValid:
 testCase maxMailboxesPerEmailBoundaryOk:
   var j = validMailCapJson()
   j["maxMailboxesPerEmail"] = %1
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertSome res.get().maxMailboxesPerEmail
   assertEq res.get().maxMailboxesPerEmail.get().toInt64, 1'i64
@@ -77,19 +74,19 @@ testCase maxMailboxesPerEmailBoundaryOk:
 testCase maxMailboxesPerEmailZero:
   var j = validMailCapJson()
   j["maxMailboxesPerEmail"] = %0
-  assertErr MailAccountCapabilities.fromJson(j)
+  assertErr MailAccountCapabilities.fromWire(j)
 
 testCase maxMailboxesPerEmailNull:
   var j = validMailCapJson()
   j["maxMailboxesPerEmail"] = newJNull()
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertNone res.get().maxMailboxesPerEmail
 
 testCase maxMailboxesPerEmailAbsent:
   var j = validMailCapJson()
   j.delete("maxMailboxesPerEmail")
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertNone res.get().maxMailboxesPerEmail
 
@@ -100,12 +97,12 @@ testCase maxMailboxesPerEmailAbsent:
 testCase maxSizeMailboxNameTooLow:
   var j = validMailCapJson()
   j["maxSizeMailboxName"] = %99
-  assertErr MailAccountCapabilities.fromJson(j)
+  assertErr MailAccountCapabilities.fromWire(j)
 
 testCase maxSizeMailboxNameBoundaryOk:
   var j = validMailCapJson()
   j["maxSizeMailboxName"] = %100
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertSome res.get().maxSizeMailboxName
   assertEq res.get().maxSizeMailboxName.get().toInt64, 100'i64
@@ -116,14 +113,14 @@ testCase missingMaxSizeMailboxNameIsOptional:
   ## Postel-receive parser surfaces absence as ``Opt.none``.
   var j = validMailCapJson()
   j.delete("maxSizeMailboxName")
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertNone res.get().maxSizeMailboxName
 
 testCase maxMailboxDepthNull:
   var j = validMailCapJson()
   j["maxMailboxDepth"] = newJNull()
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertNone res.get().maxMailboxDepth
 
@@ -138,14 +135,14 @@ testCase missingEmailQuerySortOptionsDefaultsEmpty:
   ## name (which would be a compatibility shim).
   var j = validMailCapJson()
   j.delete("emailQuerySortOptions")
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertEq res.get().emailQuerySortOptions.len, 0
 
 testCase emptyEmailQuerySortOptions:
   var j = validMailCapJson()
   j["emailQuerySortOptions"] = newJArray()
-  let res = MailAccountCapabilities.fromJson(j)
+  let res = MailAccountCapabilities.fromWire(j)
   assertOk res
   assertEq res.get().emailQuerySortOptions.len, 0
 
@@ -154,14 +151,14 @@ testCase emptyEmailQuerySortOptions:
 # =============================================================================
 
 testCase nonObjectInputRejected:
-  assertErr MailAccountCapabilities.fromJson(newJArray())
+  assertErr MailAccountCapabilities.fromWire(newJArray())
 
 # =============================================================================
 # F. SubmissionAccountCapabilities — valid parsing
 # =============================================================================
 
 testCase parseSubmissionAccountCapabilitiesValid:
-  let res = SubmissionAccountCapabilities.fromJson(validSubmissionCapJson())
+  let res = SubmissionAccountCapabilities.fromWire(validSubmissionCapJson())
   assertOk res
   let sc = res.get()
   assertEq sc.maxDelayedSend.toInt64, 300'i64
@@ -175,7 +172,7 @@ testCase parseSubmissionAccountCapabilitiesValid:
 testCase maxDelayedSendZero:
   var j = validSubmissionCapJson()
   j["maxDelayedSend"] = %0
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertOk res
   assertEq res.get().maxDelayedSend.toInt64, 0'i64
 
@@ -183,7 +180,7 @@ testCase submissionExtensionsMultiple:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] =
     %*{"DELIVERBY": ["240"], "SIZE": ["50000000"], "8BITMIME": []}
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertOk res
   let extensions = res.get().submissionExtensions.toWireMap()
   let kwDeliverby = parseRFC5321Keyword("DELIVERBY").unsafeGet()
@@ -201,12 +198,12 @@ testCase submissionExtensionsMultiple:
 testCase submissionExtensionsNonArray:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] = %*{"DELIVERBY": "not-array"}
-  assertErr SubmissionAccountCapabilities.fromJson(j)
+  assertErr SubmissionAccountCapabilities.fromWire(j)
 
 testCase submissionExtensionsInvalidKeyword:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] = %*{"bad!key": ["x"]}
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertSvKind res, svkFieldParserFailed
   assertSvInner res, "RFC5321Keyword"
   assertSvPath res, "/submissionExtensions/bad!key"
@@ -214,7 +211,7 @@ testCase submissionExtensionsInvalidKeyword:
 testCase submissionExtensionsEmptyKeyword:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] = %*{"": []}
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertSvKind res, svkFieldParserFailed
   assertSvInner res, "RFC5321Keyword"
 
@@ -229,7 +226,7 @@ testCase submissionExtensionMapRoundTripPreservesOrder:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] =
     parseJson("""{"SIZE": ["50000000"], "8BITMIME": [], "DELIVERBY": ["240"]}""")
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertOk res
   let extensions = res.get().submissionExtensions.toWireMap()
   var observed: seq[string] = @[]
@@ -244,7 +241,7 @@ testCase submissionExtensionMapCaseInsensitiveKey:
   let extNode = parseJson("""{"X-FOO": ["a"], "x-foo": ["b"]}""")
   assertEq extNode.len, 2
   j["submissionExtensions"] = extNode
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertOk res
   let extensions = res.get().submissionExtensions.toWireMap()
   assertEq extensions.len, 1
@@ -260,7 +257,7 @@ testCase submissionExtensionMapParsesLegacyWireShape:
   var j = validSubmissionCapJson()
   j["submissionExtensions"] =
     parseJson("""{"8BITMIME": [], "SMTPUTF8": [""], "DELIVERBY": ["240", "RT"]}""")
-  let res = SubmissionAccountCapabilities.fromJson(j)
+  let res = SubmissionAccountCapabilities.fromWire(j)
   assertOk res
   let extensions = res.get().submissionExtensions.toWireMap()
   let kw8bitmime = parseRFC5321Keyword("8BITMIME").unsafeGet()

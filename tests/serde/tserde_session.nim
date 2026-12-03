@@ -8,9 +8,7 @@
 
 import std/json
 import std/strutils
-import std/tables
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/capabilities
@@ -32,7 +30,7 @@ import ../mtestblock
 
 testCase sessionDeserGoldenRfcAndRoundTrip:
   let j = goldenSessionJson()
-  let s = Session.fromJson(j).get()
+  let s = Session.fromWire(j).get()
   # Verify all 8 expected parsed values per section 13.1
   assertEq s.capabilities.len, 4
   assertEq s.core.maxSizeUpload.toInt64, 50000000'i64
@@ -47,12 +45,12 @@ testCase sessionDeserGoldenRfcAndRoundTrip:
   assertEq s.state, parseJmapState("75128aab4b1b").get()
   # Round-trip: parse -> toJson -> parse -> compare
   let j2 = s.toJson()
-  let rt = Session.fromJson(j2).get()
+  let rt = Session.fromWire(j2).get()
   doAssert sessionEq(rt, s), "golden round-trip values differ"
 
 testCase sessionToJsonCapabilityKeys:
   let j = goldenSessionJson()
-  let s = Session.fromJson(j).get()
+  let s = Session.fromWire(j).get()
   let sj = s.toJson()
   let capsObj = sj{"capabilities"}
   doAssert capsObj != nil
@@ -62,7 +60,7 @@ testCase sessionToJsonCapabilityKeys:
 
 testCase sessionToJsonAccountKeys:
   let j = goldenSessionJson()
-  let s = Session.fromJson(j).get()
+  let s = Session.fromWire(j).get()
   let sj = s.toJson()
   let acctsObj = sj{"accounts"}
   doAssert acctsObj != nil
@@ -80,10 +78,10 @@ testCase sessionToJsonUnicodePreserved:
       "accountCapabilities": {},
     }
   }
-  let s = Session.fromJson(j).get()
+  let s = Session.fromWire(j).get()
   assertEq s.username, "noño@example.com"
   # Round-trip preserves Unicode
-  let rt = Session.fromJson(s.toJson()).get()
+  let rt = Session.fromWire(s.toJson()).get()
   assertEq rt.username, "noño@example.com"
 
 # =============================================================================
@@ -103,27 +101,27 @@ testCase sessionDeserMissingCapabilities:
       "https://example.com/es/?types={types}&closeafter={closeafter}&ping={ping}",
     "state": "s1",
   }
-  assertErrContains Session.fromJson(j), "capabilities"
+  assertErrContains Session.fromWire(j), "capabilities"
 
 testCase sessionDeserCapabilitiesNotObject:
   var j = validSessionJson()
   j["capabilities"] = %*[1, 2, 3]
-  assertErr Session.fromJson(j)
+  assertErr Session.fromWire(j)
 
 testCase sessionDeserMissingCoreCapability:
   var j = validSessionJson()
   j["capabilities"] = %*{"urn:ietf:params:jmap:mail": {}}
-  assertErrContains Session.fromJson(j), "capabilities must include"
+  assertErrContains Session.fromWire(j), "capabilities must include"
 
 testCase sessionDeserUnknownCapabilityUris:
   let j = validSessionJson()
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionDeserExtraTopLevelFields:
   var j = validSessionJson()
   j["extraField"] = %"ignored"
   j["anotherExtra"] = %42
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionDeserMissingPrimaryAccounts:
   var j = validSessionJson()
@@ -138,16 +136,16 @@ testCase sessionDeserMissingPrimaryAccounts:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "primaryAccounts"
+  assertErrContains Session.fromWire(j2), "primaryAccounts"
 
 testCase sessionDeserPrimaryAccountsValueIsInt:
   var j = validSessionJson()
   j["primaryAccounts"] = %*{"urn:ietf:params:jmap:mail": 42}
-  assertErrContains Session.fromJson(j), "at /primaryAccounts/"
+  assertErrContains Session.fromWire(j), "at /primaryAccounts/"
 
 testCase sessionDeserEmptyAccounts:
   let j = validSessionJson()
-  assertOk Session.fromJson(j)
+  assertOk Session.fromWire(j)
 
 testCase sessionDeserMissingUsername:
   var j = validSessionJson()
@@ -161,7 +159,7 @@ testCase sessionDeserMissingUsername:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "username"
+  assertErrContains Session.fromWire(j2), "username"
 
 testCase sessionDeserMissingApiUrl:
   var j = validSessionJson()
@@ -175,12 +173,12 @@ testCase sessionDeserMissingApiUrl:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "apiUrl"
+  assertErrContains Session.fromWire(j2), "apiUrl"
 
 testCase sessionDeserEmptyApiUrl:
   var j = validSessionJson()
   j["apiUrl"] = %""
-  assertErrContains Session.fromJson(j), "apiUrl"
+  assertErrContains Session.fromWire(j), "apiUrl"
 
 testCase sessionDeserMissingState:
   var j = validSessionJson()
@@ -194,19 +192,19 @@ testCase sessionDeserMissingState:
     "uploadUrl": j["uploadUrl"],
     "eventSourceUrl": j["eventSourceUrl"],
   }
-  assertErrContains Session.fromJson(j2), "state"
+  assertErrContains Session.fromWire(j2), "state"
 
 testCase sessionDeserNotObjectOrNil:
-  assertErr Session.fromJson(%*[1, 2])
+  assertErr Session.fromWire(%*[1, 2])
   const nilNode: JsonNode = nil
-  assertErr Session.fromJson(nilNode)
+  assertErr Session.fromWire(nilNode)
 
 testCase sessionDeserDeepInvalidValue:
   ## Proves exception propagation through the full 4-level chain:
   ## Session -> ServerCapability -> CoreCapabilities -> UnsignedInt
   var j = validSessionJson()
   j["capabilities"]["urn:ietf:params:jmap:core"]["maxSizeUpload"] = %(-1)
-  assertErrType Session.fromJson(j), "UnsignedInt"
+  assertErrType Session.fromWire(j), "UnsignedInt"
 
 # =============================================================================
 # C. Session fixture round-trip tests
@@ -215,25 +213,25 @@ testCase sessionDeserDeepInvalidValue:
 testCase roundTripSessionDefault:
   let session = parseSessionFromArgs(makeSessionArgs())
   let j = session.toJson()
-  let rt = Session.fromJson(j).get()
+  let rt = Session.fromWire(j).get()
   doAssert sessionEq(rt, session), "default round-trip values differ"
 
 testCase roundTripSessionMinimal:
   let session = parseSessionFromArgs(makeMinimalSession())
   let j = session.toJson()
-  let rt = Session.fromJson(j).get()
+  let rt = Session.fromWire(j).get()
   doAssert sessionEq(rt, session), "minimal round-trip values differ"
 
 testCase roundTripSessionFastmail:
   let session = parseSessionFromArgs(makeFastmailSession())
   let j = session.toJson()
-  let rt = Session.fromJson(j).get()
+  let rt = Session.fromWire(j).get()
   doAssert sessionEq(rt, session), "fastmail round-trip values differ"
 
 testCase roundTripSessionCyrus:
   let session = parseSessionFromArgs(makeCyrusSession())
   let j = session.toJson()
-  let rt = Session.fromJson(j).get()
+  let rt = Session.fromWire(j).get()
   doAssert sessionEq(rt, session), "cyrus round-trip values differ"
 
 # =============================================================================
@@ -300,12 +298,12 @@ testCase sessionMaximalStructureRoundTrip:
       "https://jmap.example.com/eventsource/?types={types}&closeafter={closeafter}&ping={ping}",
     "state": "abc123",
   }
-  let s = Session.fromJson(j).get()
+  let s = Session.fromWire(j).get()
   assertEq s.capabilities.len, 5
   assertEq s.accounts.len, 3
   assertEq s.primaryAccounts.len, 3
   # Round-trip
-  let rt = Session.fromJson(s.toJson()).get()
+  let rt = Session.fromWire(s.toJson()).get()
   assertEq rt.capabilities.len, 5
   assertEq rt.accounts.len, 3
 
@@ -345,7 +343,7 @@ testCase sessionDeserMissingDownloadUrl:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "downloadUrl"
+  assertErrContains Session.fromWire(j2), "downloadUrl"
 
 testCase sessionDeserMissingUploadUrl:
   ## Session JSON missing uploadUrl must raise ValidationError.
@@ -360,7 +358,7 @@ testCase sessionDeserMissingUploadUrl:
     "eventSourceUrl": j["eventSourceUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "uploadUrl"
+  assertErrContains Session.fromWire(j2), "uploadUrl"
 
 testCase sessionDeserMissingEventSourceUrl:
   ## Session JSON missing eventSourceUrl must raise ValidationError.
@@ -375,43 +373,43 @@ testCase sessionDeserMissingEventSourceUrl:
     "uploadUrl": j["uploadUrl"],
     "state": j["state"],
   }
-  assertErrContains Session.fromJson(j2), "eventSourceUrl"
+  assertErrContains Session.fromWire(j2), "eventSourceUrl"
 
 testCase sessionDeserDownloadUrlMissingBlobId:
   ## downloadUrl lacking {blobId} must be rejected by parseSession validation.
   var j = validSessionJson()
   j["downloadUrl"] = %"https://example.com/download/{accountId}/{name}?accept={type}"
-  assertErrContains Session.fromJson(j), "downloadUrl missing {blobId}"
+  assertErrContains Session.fromWire(j), "downloadUrl missing {blobId}"
 
 testCase sessionDeserDownloadUrlMissingAccountId:
   ## downloadUrl lacking {accountId} must be rejected by parseSession validation.
   var j = validSessionJson()
   j["downloadUrl"] = %"https://example.com/download/{blobId}/{name}?accept={type}"
-  assertErrContains Session.fromJson(j), "downloadUrl missing {accountId}"
+  assertErrContains Session.fromWire(j), "downloadUrl missing {accountId}"
 
 testCase sessionDeserUploadUrlMissingAccountId:
   ## uploadUrl lacking {accountId} must be rejected by parseSession validation.
   var j = validSessionJson()
   j["uploadUrl"] = %"https://example.com/upload/"
-  assertErrContains Session.fromJson(j), "uploadUrl missing {accountId}"
+  assertErrContains Session.fromWire(j), "uploadUrl missing {accountId}"
 
 testCase sessionDeserEventSourceUrlMissingTypes:
   ## eventSourceUrl lacking {types} must be rejected by parseSession validation.
   var j = validSessionJson()
   j["eventSourceUrl"] = %"https://example.com/es/?closeafter={closeafter}&ping={ping}"
-  assertErrContains Session.fromJson(j), "eventSourceUrl missing {types}"
+  assertErrContains Session.fromWire(j), "eventSourceUrl missing {types}"
 
 testCase sessionDeserEventSourceUrlMissingCloseafter:
   ## eventSourceUrl lacking {closeafter} must be rejected.
   var j = validSessionJson()
   j["eventSourceUrl"] = %"https://example.com/es/?types={types}&ping={ping}"
-  assertErrContains Session.fromJson(j), "eventSourceUrl missing {closeafter}"
+  assertErrContains Session.fromWire(j), "eventSourceUrl missing {closeafter}"
 
 testCase sessionDeserEventSourceUrlMissingPing:
   ## eventSourceUrl lacking {ping} must be rejected.
   var j = validSessionJson()
   j["eventSourceUrl"] = %"https://example.com/es/?types={types}&closeafter={closeafter}"
-  assertErrContains Session.fromJson(j), "eventSourceUrl missing {ping}"
+  assertErrContains Session.fromWire(j), "eventSourceUrl missing {ping}"
 
 # =============================================================================
 # G. Phase 3J: Capability URI key preservation for all 12 standard URIs

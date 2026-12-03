@@ -187,6 +187,14 @@ func initSubmissionExtensionMap*(
   ## Carries no invariant beyond type identity.
   SubmissionExtensionMap(rawValue: toWireMap(toSeq(t.pairs)))
 
+func submissionExtensionMapFromOwned*(
+    m: sink WireMap[RFC5321Keyword, seq[string]]
+): SubmissionExtensionMap =
+  ## The decoder's constructor: it takes the map the decoder built and
+  ## charged, whose keys its own constructor already validated, so nothing
+  ## passes through an ``OrderedTable`` whose size no budget can state.
+  SubmissionExtensionMap(rawValue: m)
+
 func toWireMap*(
     m: SubmissionExtensionMap
 ): WireMap[RFC5321Keyword, seq[string]] {.inline.} =

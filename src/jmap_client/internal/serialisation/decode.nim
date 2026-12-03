@@ -21,10 +21,11 @@ import ./read_framework
 import ./read_field_echo
 import ./read_errors
 import ./read_envelope
+import ./read_session
 
 export
   read_core, read_primitives, read_framework, read_field_echo, read_errors,
-  read_envelope
+  read_envelope, read_session
 
 const byteOrderMark = "\xEF\xBB\xBF"
 

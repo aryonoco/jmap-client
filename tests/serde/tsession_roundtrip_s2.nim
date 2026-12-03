@@ -10,16 +10,15 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import results
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/session
 
+import ../mdecode
 import ../mtestblock
 import ../mwire_encode
 import ../mwire_shims
@@ -64,7 +63,7 @@ testCase sessionRoundTripS2:
     "state": "s-0001",
   }
 
-  let parsed = Session.fromJson(input)
+  let parsed = Session.fromWire(input)
   doAssert parsed.isOk, "Session.fromJson must accept the representative document"
   let s = parsed.value
 
@@ -81,7 +80,7 @@ testCase sessionRoundTripS2:
 
   # Re-emit and re-parse: the flip must preserve the wire shape end-to-end.
   let reemit = s.toJson()
-  let reparsed = Session.fromJson(reemit)
+  let reparsed = Session.fromWire(reemit)
   doAssert reparsed.isOk, "re-emitted Session must parse"
   let s2 = reparsed.value
 

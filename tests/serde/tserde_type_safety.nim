@@ -10,7 +10,6 @@ import std/json
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -148,25 +147,25 @@ testCase creationIdWrongKindJObject:
 # --- UriTemplate ---
 
 testCase uriTemplateWrongKindNil:
-  assertErr UriTemplate.fromJson(nilNode)
+  assertErr UriTemplate.fromWire(nilNode)
 
 testCase uriTemplateWrongKindJNull:
-  assertErr UriTemplate.fromJson(newJNull())
+  assertErr UriTemplate.fromWire(newJNull())
 
 testCase uriTemplateWrongKindJBool:
-  assertErr UriTemplate.fromJson(newJBool(true))
+  assertErr UriTemplate.fromWire(newJBool(true))
 
 testCase uriTemplateWrongKindJInt:
-  assertErr UriTemplate.fromJson(%42)
+  assertErr UriTemplate.fromWire(%42)
 
 testCase uriTemplateWrongKindJFloat:
-  assertErr UriTemplate.fromJson(newJFloat(3.14))
+  assertErr UriTemplate.fromWire(newJFloat(3.14))
 
 testCase uriTemplateWrongKindJArray:
-  assertErr UriTemplate.fromJson(%*[1, 2])
+  assertErr UriTemplate.fromWire(%*[1, 2])
 
 testCase uriTemplateWrongKindJObject:
-  assertErr UriTemplate.fromJson(%*{"x": 1})
+  assertErr UriTemplate.fromWire(%*{"x": 1})
 
 # --- PropertyName ---
 
@@ -294,48 +293,48 @@ testCase jmapIntWrongKindJObject:
 # --- CoreCapabilities ---
 
 testCase coreCapsWrongKindNil:
-  assertErr CoreCapabilities.fromJson(nilNode)
+  assertErr CoreCapabilities.fromWire(nilNode)
 
 testCase coreCapsWrongKindJNull:
-  assertErr CoreCapabilities.fromJson(newJNull())
+  assertErr CoreCapabilities.fromWire(newJNull())
 
 testCase coreCapsWrongKindJBool:
-  assertErr CoreCapabilities.fromJson(newJBool(true))
+  assertErr CoreCapabilities.fromWire(newJBool(true))
 
 testCase coreCapsWrongKindJInt:
-  assertErr CoreCapabilities.fromJson(%42)
+  assertErr CoreCapabilities.fromWire(%42)
 
 testCase coreCapsWrongKindJFloat:
-  assertErr CoreCapabilities.fromJson(newJFloat(3.14))
+  assertErr CoreCapabilities.fromWire(newJFloat(3.14))
 
 testCase coreCapsWrongKindJString:
-  assertErr CoreCapabilities.fromJson(%"hello")
+  assertErr CoreCapabilities.fromWire(%"hello")
 
 testCase coreCapsWrongKindJArray:
-  assertErr CoreCapabilities.fromJson(%*[1, 2])
+  assertErr CoreCapabilities.fromWire(%*[1, 2])
 
 # --- Account ---
 
 testCase accountWrongKindNil:
-  assertErr Account.fromJson(nilNode)
+  assertErr Account.fromWire(nilNode)
 
 testCase accountWrongKindJNull:
-  assertErr Account.fromJson(newJNull())
+  assertErr Account.fromWire(newJNull())
 
 testCase accountWrongKindJBool:
-  assertErr Account.fromJson(newJBool(true))
+  assertErr Account.fromWire(newJBool(true))
 
 testCase accountWrongKindJInt:
-  assertErr Account.fromJson(%42)
+  assertErr Account.fromWire(%42)
 
 testCase accountWrongKindJFloat:
-  assertErr Account.fromJson(newJFloat(3.14))
+  assertErr Account.fromWire(newJFloat(3.14))
 
 testCase accountWrongKindJString:
-  assertErr Account.fromJson(%"hello")
+  assertErr Account.fromWire(%"hello")
 
 testCase accountWrongKindJArray:
-  assertErr Account.fromJson(%*[1, 2])
+  assertErr Account.fromWire(%*[1, 2])
 
 # --- Request ---
 
@@ -599,48 +598,49 @@ testCase filterOperatorWrongKindJObject:
 # =============================================================================
 
 testCase serverCapCoreWrongKindNil:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", nilNode)
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", nilNode)
 
 testCase serverCapCoreWrongKindJNull:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJNull())
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJNull())
 
 testCase serverCapCoreWrongKindJBool:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJBool(true))
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJBool(true))
 
 testCase serverCapCoreWrongKindJInt:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %42)
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %42)
 
 testCase serverCapCoreWrongKindJFloat:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJFloat(3.14))
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJFloat(3.14))
 
 testCase serverCapCoreWrongKindJString:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %"hello")
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %"hello")
 
 testCase serverCapCoreWrongKindJArray:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %*[1, 2])
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %*[1, 2])
 
 # Non-core capability URIs accept any kind for rawData (pass-through).
 
 testCase serverCapMailAcceptsNil:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", nilNode)
+  # A member with no value has no wire form: the empty body is refused.
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:mail", nilNode)
 
 testCase serverCapMailAcceptsJNull:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJNull())
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJNull())
 
 testCase serverCapMailAcceptsJBool:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJBool(true))
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJBool(true))
 
 testCase serverCapMailAcceptsJInt:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %42)
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %42)
 
 testCase serverCapMailAcceptsJString:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %"hello")
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %"hello")
 
 testCase serverCapMailAcceptsJArray:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %*[1, 2])
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %*[1, 2])
 
 testCase serverCapMailAcceptsJObject:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %*{"x": 1})
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %*{"x": 1})
 
 # =============================================================================
 # G. Nested field wrong kinds (CoreCapabilities per-field replacement)
@@ -665,30 +665,30 @@ proc coreCapsWithField(field: string, value: JsonNode): JsonNode =
   result[field] = value
 
 testCase coreCapsFieldMaxSizeUploadWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxSizeUpload", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxSizeUpload", %"bad"))
 
 testCase coreCapsFieldMaxConcurrentUploadWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxConcurrentUpload", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxConcurrentUpload", %"bad"))
 
 testCase coreCapsFieldMaxSizeRequestWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxSizeRequest", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxSizeRequest", %"bad"))
 
 testCase coreCapsFieldMaxConcurrentRequestsWrongKind:
-  assertErr CoreCapabilities.fromJson(
+  assertErr CoreCapabilities.fromWire(
     coreCapsWithField("maxConcurrentRequests", %"bad")
   )
 
 testCase coreCapsFieldMaxCallsInRequestWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxCallsInRequest", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxCallsInRequest", %"bad"))
 
 testCase coreCapsFieldMaxObjectsInGetWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxObjectsInGet", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxObjectsInGet", %"bad"))
 
 testCase coreCapsFieldMaxObjectsInSetWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxObjectsInSet", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxObjectsInSet", %"bad"))
 
 testCase coreCapsFieldCollationAlgorithmsWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("collationAlgorithms", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("collationAlgorithms", %"bad"))
 
 # =============================================================================
 # F. Cross-type confusion tests

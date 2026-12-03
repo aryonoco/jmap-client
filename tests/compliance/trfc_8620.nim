@@ -20,7 +20,6 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_session
 
 import jmap_client
 
@@ -1256,7 +1255,7 @@ testCase rfc8620_S2_goldenSessionToJson:
   ## Construct a Session matching RFC 8620 section 2.1 example values,
   ## serialise with toJson(), and verify key JSON field values match.
   let j = goldenSessionJson()
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   let session = r
   # Verify structural properties
   assertEq session.username, "john@example.com"

@@ -61,7 +61,7 @@ testCase primitiveRoundTrips:
   assertOkEq CreationId.fromWire(cid.toJson()), cid
 
   let tmpl = makeUriTemplate()
-  assertOkEq UriTemplate.fromJson(tmpl.toJson()), tmpl
+  assertOkEq UriTemplate.fromWire(tmpl.toJson()), tmpl
 
   let pn = makePropertyName()
   assertOkEq PropertyName.fromWire(pn.toJson()), pn
@@ -84,11 +84,11 @@ testCase primitiveRoundTrips:
 
 testCase sessionTypes:
   let caps = zeroCoreCaps()
-  let rtCaps = CoreCapabilities.fromJson(caps.toJson()).get()
+  let rtCaps = CoreCapabilities.fromWire(caps.toJson()).get()
   doAssert coreCapEq(rtCaps, caps), "CoreCapabilities round-trip values differ"
 
   let acct = parseAccount("test", isPersonal = true, isReadOnly = false, @[]).get()
-  assertOkEq Account.fromJson(acct.toJson()), acct
+  assertOkEq Account.fromWire(acct.toJson()), acct
 
 # =============================================================================
 # D. Envelope types (from serde_envelope)
@@ -142,14 +142,14 @@ testCase allTypePairsAccessible:
   ## Every toJson/fromJson pair callable through the serialisation re-export.
   # ServerCapability (requires uri parameter)
   let capData = newJObject()
-  let cap = ServerCapability.fromJson("urn:ietf:params:jmap:mail", capData).get()
+  let cap = ServerCapability.fromWire("urn:ietf:params:jmap:mail", capData).get()
   discard cap.toJson()
   # AccountCapabilityEntry (requires uri parameter). Use a vendor URI
   # so the typed-payload schemas don't gate construction.
   let entry =
-    AccountCapabilityEntry.fromJson("https://vendor.example/ext", newJObject()).get()
+    AccountCapabilityEntry.fromWire("https://vendor.example/ext", newJObject()).get()
   discard entry.toJson()
   # Session (full round-trip via golden JSON)
   let sj = goldenSessionJson()
-  let session = Session.fromJson(sj).get()
+  let session = Session.fromWire(sj).get()
   discard session.toJson()

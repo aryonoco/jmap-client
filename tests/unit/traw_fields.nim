@@ -11,10 +11,10 @@ import std/json
 
 import jmap_client
 import jmap_client/internal/serialisation/serde_errors
+import jmap_client/internal/types/capabilities
 
 import ../mtestblock
 import ../mdecode
-import jmap_client/internal/serialisation/serde_session
 
 testCase fieldTypes:
   doAssert default(MethodError).extras is Opt[RawJson]
@@ -32,12 +32,22 @@ testCase extrasKeepUnknownMembers:
 testCase noExtrasIsNone:
   doAssert MethodError.fromWire(%*{"type": "serverFail"}).get().extras.isNone
 
+testCase vendorCapabilityKeepsItsOctets:
+  let cap = ServerCapability
+    .fromWireText("https://vendor.example/ext", """{ "limit" : 5, }""")
+    .get()
+  doAssert cap.asRawData().get().text == """{ "limit" : 5, }"""
+
 testCase vendorCapabilityKeepsItsData:
   let cap =
-    ServerCapability.fromJson("https://vendor.example/ext", %*{"limit": 5}).get()
+    ServerCapability.fromWire("https://vendor.example/ext", %*{"limit": 5}).get()
   doAssert parseJson(cap.asRawData().get().text) == %*{"limit": 5}
 
 testCase vendorCapabilityWithoutDataIsEmptyObject:
-  const absent: JsonNode = nil
-  let cap = ServerCapability.fromJson("https://vendor.example/ext", absent).get()
+  # No wire form carries a capability without data, so the ``{}`` default is
+  # the constructor's alone.
+  let cap = parseServerCapability(
+      "https://vendor.example/ext", Opt.none(CoreCapabilities), Opt.none(RawJson)
+    )
+    .get()
   doAssert cap.asRawData().get().text == "{}"

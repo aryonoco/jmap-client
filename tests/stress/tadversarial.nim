@@ -21,7 +21,6 @@ import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_session
 
 import ../massertions
 import ../mfixtures
@@ -1323,7 +1322,7 @@ testCase stressSessionAccounts100k:
     acct["accountCapabilities"] = acctCaps
     accts["acct" & $i] = acct
   j["accounts"] = accts
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertEq r.accounts.len, 100_000
 
 testCase stressRequestCreatedIds100k:
@@ -1346,7 +1345,7 @@ testCase stressSessionCapabilities100k:
   for i in 0 ..< 100_000:
     caps["https://vendor.example/ext/" & $i] = newJObject()
   j["capabilities"] = caps
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertGe r.capabilities.len, 100_001
 
 testCase stressSessionAccountCapabilities100k:
@@ -1363,7 +1362,7 @@ testCase stressSessionAccountCapabilities100k:
   acct["accountCapabilities"] = acctCaps
   accts["a1"] = acct
   j["accounts"] = accts
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   let parsedAccounts = r.accounts
   for acctId, account in parsedAccounts:
     assertGe account.accountCapabilities.len, 100_000

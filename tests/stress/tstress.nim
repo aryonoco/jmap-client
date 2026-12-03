@@ -196,7 +196,6 @@ testCase stressFilterExponentialSharing:
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_helpers
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_framework
 # ``toJson*(c: int)`` — the leaf-condition serialiser the ``Filter[int].toJson``
@@ -208,9 +207,9 @@ testCase stressArcSharedRefSessionParse:
   ## Validates Phase 1A ARC safety fix under repeated destruction.
   let sharedData = %*{"limit": 42}
   for i in 0 ..< 100:
-    let cap1 = ServerCapability.fromJson("urn:ietf:params:jmap:mail", sharedData).get()
+    let cap1 = ServerCapability.fromWire("urn:ietf:params:jmap:mail", sharedData).get()
     let cap2 =
-      ServerCapability.fromJson("urn:ietf:params:jmap:contacts", sharedData).get()
+      ServerCapability.fromWire("urn:ietf:params:jmap:contacts", sharedData).get()
     discard cap1
     discard cap2
     # Both destroyed at end of iteration — ARC must not double-free

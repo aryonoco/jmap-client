@@ -118,7 +118,7 @@ testCase roundTripCreationId:
 
 testCase roundTripUriTemplate:
   let original = makeUriTemplate()
-  assertOkEq UriTemplate.fromJson(original.toJson()), original
+  assertOkEq UriTemplate.fromWire(original.toJson()), original
 
 testCase roundTripPropertyName:
   let original = makePropertyName()
@@ -385,7 +385,7 @@ checkProperty "CreationId round-trip":
 checkProperty "UriTemplate round-trip":
   let s = rng.genValidUriTemplateParametric()
   let tmpl = parseUriTemplate(s).get()
-  assertOkEq UriTemplate.fromJson(tmpl.toJson()), tmpl
+  assertOkEq UriTemplate.fromWire(tmpl.toJson()), tmpl
 
 checkProperty "PropertyName round-trip":
   let s = rng.genValidPropertyName(trial)

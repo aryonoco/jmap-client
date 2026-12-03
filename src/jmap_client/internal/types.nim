@@ -41,7 +41,9 @@ export validation except
 export primitives except parseFromString
 export identifiers except initBuilderId
 export collation
-export submission_atoms
+# ``submissionExtensionMapFromOwned`` is the decoder's constructor: it hands
+# over a map it allocated and charged.
+export submission_atoms except submissionExtensionMapFromOwned
 export capabilities except parseServerCapability, parseCoreCapabilities
 export account_capability_schemas except
   parseAccountCapabilityEntry, parseMailAccountCapabilities,

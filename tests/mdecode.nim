@@ -12,6 +12,8 @@ import std/json
 import results
 
 import jmap_client/internal/serialisation/decode
+import jmap_client/internal/types/account_capability_schemas
+import jmap_client/internal/types/capabilities
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/types/limits
@@ -50,6 +52,54 @@ proc fromWireText*[T](
   let decoded = decodeBody[target](text, limits)
   if decoded.isOk:
     let value = decoded.get().value
+    ok(value)
+  else:
+    err(decoded.error())
+
+type UriKeyed[T] = object
+  ## A capability as it travels: the one member of an object, named by its
+  ## URI. It has no reader of its own without that URI.
+  value*: T
+
+proc readValue*[T](
+    r: var JmapReader, v: var UriKeyed[T]
+) {.raises: [IOError, JmapReadError].} =
+  ## The capability in the object's one member.
+  r.forMembers(wireKey):
+    let uri = wireKey
+    r.withMember(uri):
+      r.readCapability(uri, v.value)
+
+proc fromWire*[T: ServerCapability | AccountCapabilityEntry](
+    target: typedesc[T], uri: string, node: JsonNode, path = emptyJsonPath()
+): Result[T, SerdeViolation] =
+  ## The capability ``uri`` whose data is the literal, read as the member it
+  ## is on the wire; a violation's path starts inside the data, after
+  ## ``path``. A nil node, data no wire can carry, renders as an empty body.
+  let text =
+    if node.isNil:
+      ""
+    else:
+      $(%*{uri: node})
+  let decoded = decodeBody[UriKeyed[target]](text, defaultLimits())
+  if decoded.isOk:
+    let value = decoded.get().value.value
+    ok(value)
+  else:
+    var v = decoded.error().violation
+    if v.path.rawValue.len > 0:
+      v.path = JsonPath(rawValue: v.path.rawValue[1 .. ^1])
+    err(prefixed(path, v))
+
+proc fromWireText*[T: ServerCapability | AccountCapabilityEntry](
+    target: typedesc[T], uri: string, data: string
+): Result[T, DecodeError] =
+  ## The capability ``uri`` whose data is ``data``, octet for octet, read as
+  ## the member it is on the wire.
+  let text = "{" & $(%uri) & ":" & data & "}"
+  let decoded = decodeBody[UriKeyed[target]](text, defaultLimits())
+  if decoded.isOk:
+    let value = decoded.get().value.value
     ok(value)
   else:
     err(decoded.error())
