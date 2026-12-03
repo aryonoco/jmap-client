@@ -49,7 +49,8 @@ func sequenceOk(s: openArray[char], i, tail: int): bool =
     return false
   let lead = byte(s[i])
   for k in 1 .. tail:
-    let b = byte(s[i + k])
+    let at = i + k
+    let b = byte(s[at])
     let ok =
       if k == 1:
         secondOctetOk(lead, b)

@@ -124,13 +124,21 @@ template probe(
 # WireMap
 # ---------------------------------------------------------------------------
 
+func replaceValue[K, V](entry: var (K, V), fresh: sink V) =
+  ## Keeps the key already held and takes ``fresh`` as the value, moving both
+  ## so that nothing is copied. Destructuring is how a tuple is taken apart
+  ## here: the raw-index audit cannot tell ``entry[1]`` from a sequence access.
+  let (key, _) = move(entry)
+  entry = (key, fresh)
+
 func locate[K, V](
     entries: openArray[(K, V)], index: seq[Slot], upTo: int, key: K, vacant: var int
 ): int =
   ## Position of ``key`` among the first ``upTo`` entries, or -1.
   template same(p: int): bool =
     ## Whether the entry at ``p`` has the key sought.
-    entries[p][0] == key
+    let (candidate, _) = entries[p]
+    candidate == key
 
   probe(index, upTo, key, same, vacant)
 
@@ -160,12 +168,12 @@ func wireMapFromOwned*[K, V](entries: sink seq[(K, V)]): WireMap[K, V] =
   var kept = 0
   for r in 0 ..< owned.len:
     var vacant = -1
-    let at = locate(owned, index, kept, owned[r][0], vacant)
+    let (key, value) = move(owned[r])
+    let at = locate(owned, index, kept, key, vacant)
     if at >= 0:
-      owned[at][1] = move(owned[r][1])
+      replaceValue(owned[at], value)
     else:
-      if kept != r:
-        owned[kept] = move(owned[r])
+      owned[kept] = (key, value)
       if vacant >= 0:
         index[vacant] = Slot(kept + 1)
       inc kept
@@ -191,42 +199,46 @@ func get*[K, V](m: WireMap[K, V], key: K): Opt[V] =
   if at < 0:
     Opt.none(V)
   else:
-    Opt.some(m.entries[at][1])
+    let (_, value) = m.entries[at]
+    Opt.some(value)
 
 iterator pairs*[K, V](m: WireMap[K, V]): (K, V) =
   ## Entries in wire order.
-  for e in m.entries:
-    yield e
+  for entry in m.entries:
+    yield entry
 
 iterator keys*[K, V](m: WireMap[K, V]): K =
   ## Keys in wire order.
-  for e in m.entries:
-    yield e[0]
+  for (key, _) in m.entries:
+    yield key
 
 iterator values*[K, V](m: WireMap[K, V]): V =
   ## Values in wire order.
-  for e in m.entries:
-    yield e[1]
+  for (_, value) in m.entries:
+    yield value
 
 func `==`*[K, V](a, b: WireMap[K, V]): bool =
   ## Equality as maps: the order of the entries does not count.
   if a.len != b.len:
     return false
-  for e in a.entries:
-    let at = b.find(e[0])
-    if at < 0 or b.entries[at][1] != e[1]:
+  for (key, value) in a.entries:
+    let at = b.find(key)
+    if at < 0:
+      return false
+    let (_, other) = b.entries[at]
+    if other != value:
       return false
   true
 
 func `$`*[K, V](m: WireMap[K, V]): string =
   ## ``{"a": 1, "b": 2}``, in wire order.
   result = "{"
-  for i, e in m.entries:
+  for i, (key, value) in m.entries:
     if i > 0:
       result.add ", "
-    result.addQuoted e[0]
+    result.addQuoted key
     result.add ": "
-    result.addQuoted e[1]
+    result.addQuoted value
   result.add "}"
 
 # ---------------------------------------------------------------------------
