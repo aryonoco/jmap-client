@@ -26,7 +26,9 @@ import ../types/submission_atoms
 export submission_atoms except submissionExtensionMapFromOwned
 
 import ./submission_param
-export submission_param
+# ``submissionParamsFromOwned`` is the decoder's constructor: it hands over
+# parameters it read and charged.
+export submission_param except submissionParamsFromOwned
 
 type
   SubmissionAddress* {.ruleOff: "objects".} = object

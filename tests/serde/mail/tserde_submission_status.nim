@@ -20,6 +20,7 @@ import jmap_client/internal/serialisation/serde
 import jmap_client
 
 import ../../massertions
+import ../../mdecode
 import ../../mfixtures
 import ../../mtestblock
 
@@ -30,7 +31,7 @@ testCase undoStatusPendingRoundTrip:
   ## token both directions: ``fromJson`` recognises the backing string,
   ## ``toJson`` emits it.
   let wire = %"pending"
-  let parsed = UndoStatus.fromJson(wire)
+  let parsed = UndoStatus.fromWire(wire)
   assertOk parsed
   assertEq parsed.unsafeGet(), usPending
   assertEq usPending.toJson(), wire
@@ -38,7 +39,7 @@ testCase undoStatusPendingRoundTrip:
 testCase undoStatusFinalRoundTrip:
   ## ``usFinal`` ↔ ``"final"``.
   let wire = %"final"
-  let parsed = UndoStatus.fromJson(wire)
+  let parsed = UndoStatus.fromWire(wire)
   assertOk parsed
   assertEq parsed.unsafeGet(), usFinal
   assertEq usFinal.toJson(), wire
@@ -48,7 +49,7 @@ testCase undoStatusCanceledRoundTrip:
   ## RFC 8621 §7 — a vendor extension using ``"cancelled"`` would be
   ## rejected by the closed-enum gate below.
   let wire = %"canceled"
-  let parsed = UndoStatus.fromJson(wire)
+  let parsed = UndoStatus.fromWire(wire)
   assertOk parsed
   assertEq parsed.unsafeGet(), usCanceled
   assertEq usCanceled.toJson(), wire
@@ -61,7 +62,7 @@ testCase undoStatusUnknownIsRejected:
   ## requires ``S`` to be one of the three RFC-blessed variants at
   ## compile time).
   let wire = %"deferred"
-  let res = UndoStatus.fromJson(wire)
+  let res = UndoStatus.fromWire(wire)
   assertSvKind res, svkEnumNotRecognised
   assertSvPath res, ""
 
@@ -78,7 +79,7 @@ testCase deliveryStatusRoundTrip:
   ## constructor — ``"250 Queued"`` is a well-formed RFC 5321 §4.2 reply.
   let unknownWire =
     %*{"smtpReply": "250 Queued", "delivered": "deferred", "displayed": "partial"}
-  let parsedUnknown = DeliveryStatus.fromJson(unknownWire)
+  let parsedUnknown = DeliveryStatus.fromWire(unknownWire)
   assertOk parsedUnknown
   let dsUnknown = parsedUnknown.unsafeGet()
   assertEq dsUnknown.smtpReply.raw, "250 Queued"
@@ -88,7 +89,7 @@ testCase deliveryStatusRoundTrip:
   assertEq dsUnknown.displayed.rawBacking, "partial"
 
   let canonicalWire = %*{"smtpReply": "250 OK", "delivered": "yes", "displayed": "yes"}
-  let parsedCanonical = DeliveryStatus.fromJson(canonicalWire)
+  let parsedCanonical = DeliveryStatus.fromWire(canonicalWire)
   assertOk parsedCanonical
   let dsCanonical = parsedCanonical.unsafeGet()
   assertEq dsCanonical.smtpReply.raw, "250 OK"
@@ -116,7 +117,7 @@ testCase deliveryStatusMapRoundTripPreservesOrder:
     "carol@example.net":
       {"smtpReply": "250 Queued", "delivered": "queued", "displayed": "yes"},
   }
-  let parsed = DeliveryStatusMap.fromJson(wire)
+  let parsed = DeliveryStatusMap.fromWire(wire)
   assertOk parsed
 
   let alice = parseRFC5321MailboxFromServer("alice@example.com").unsafeGet()
@@ -153,7 +154,7 @@ testCase deliveryStatusMapRoundTripPreservesOrder:
   assertDeliveryStatusMapEq parsed.unsafeGet(), expected
 
   let emptyWire = %*{}
-  let parsedEmpty = DeliveryStatusMap.fromJson(emptyWire)
+  let parsedEmpty = DeliveryStatusMap.fromWire(emptyWire)
   assertOk parsedEmpty
   let expectedEmpty = makeDeliveryStatusMap(@[])
   assertDeliveryStatusMapEq parsedEmpty.unsafeGet(), expectedEmpty
@@ -167,7 +168,7 @@ testCase deliveryStatusToJsonCanonicalisesSmtpReplyLineEndings:
   ## normalisation on the serde boundary.
   let wire =
     %*{"smtpReply": "250-first\r\n250 final", "delivered": "yes", "displayed": "yes"}
-  let parsed = DeliveryStatus.fromJson(wire)
+  let parsed = DeliveryStatus.fromWire(wire)
   assertOk parsed
   let ds = parsed.unsafeGet()
   assertEq ds.smtpReply.raw, "250-first\r\n250 final"

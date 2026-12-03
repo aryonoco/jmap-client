@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Aryan Ameri
 
-## The sparse projections of RFC 8621 §2, §4 and §6, and the email shapes:
-## on ``PartialMailbox``, ``PartialIdentity``, ``PartialEmail``, ``Email``
-## and ``ParsedEmail`` every member the wire may omit, given each JSON kind
+## The sparse projections of RFC 8621 §2, §4, §6 and §7, and the email
+## shapes: on ``PartialMailbox``, ``PartialIdentity``, ``PartialEmail``,
+## ``Email``, ``ParsedEmail`` and ``PartialEmailSubmission`` every member the wire may omit, given each JSON kind
 ## it does not expect, reads as none (an ``Opt``), absent (a ``FieldEcho``)
 ## or the default the type holds; the right kind reads as a value; and the
 ## members whose ``null`` means something keep absent, ``null`` and a value
@@ -12,6 +12,7 @@
 import results
 
 import jmap_client/internal/mail/email
+import jmap_client/internal/mail/email_submission
 import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/mailbox
 import jmap_client/internal/types/field_echo
@@ -97,6 +98,27 @@ const emailMembers = [
   Member(name: "preview", expected: jkString, valid: "\"p\""),
 ]
 
+const envelopeJson =
+  """{"mailFrom":{"email":"a@b.c","parameters":null},""" &
+  """"rcptTo":[{"email":"b@c.d","parameters":{"RET":"FULL"}}]}"""
+
+const submissionMembers = [
+  Member(name: "id", expected: jkString, valid: "\"s1\""),
+  Member(name: "identityId", expected: jkString, valid: "\"i1\""),
+  Member(name: "emailId", expected: jkString, valid: "\"e1\""),
+  Member(name: "threadId", expected: jkString, valid: "\"t1\""),
+  Member(name: "envelope", expected: jkObject, valid: envelopeJson),
+  Member(name: "sendAt", expected: jkString, valid: "\"2026-01-15T09:00:00Z\""),
+  Member(name: "undoStatus", expected: jkString, valid: "\"final\""),
+  Member(
+    name: "deliveryStatus",
+    expected: jkObject,
+    valid: """{"b@c.d":{"smtpReply":"250 OK","delivered":"yes","displayed":"yes"}}""",
+  ),
+  Member(name: "dsnBlobIds", expected: jkArray, valid: """["b1"]"""),
+  Member(name: "mdnBlobIds", expected: jkArray, valid: """["b2"]"""),
+]
+
 const namedHeaderMaps = 2
   ## ``requestedHeaders`` and ``requestedHeadersAll``, filled from members
   ## named ``header:...`` rather than from one member each.
@@ -180,6 +202,24 @@ testCase emailShapesWrongKindsReadAsNone:
       parsed.add m
   doAssert memberCount(default(ParsedEmail)) == parsed.len + namedHeaderMaps
   wrongKindsReadAsNone[ParsedEmail](parsed)
+
+testCase partialEmailSubmissionWrongKindsReadAsNone:
+  everyMemberListed[PartialEmailSubmission](submissionMembers)
+  wrongKindsReadAsNone[PartialEmailSubmission](submissionMembers)
+
+testCase partialEmailSubmissionKeepsThreeStates:
+  threeStates[PartialEmailSubmission](
+    "envelope",
+    envelopeJson,
+    proc(v: PartialEmailSubmission): FieldEchoKind =
+      v.envelope.kind,
+  )
+  threeStates[PartialEmailSubmission](
+    "deliveryStatus",
+    """{}""",
+    proc(v: PartialEmailSubmission): FieldEchoKind =
+      v.deliveryStatus.kind,
+  )
 
 testCase partialEmailKeepsThreeStates:
   threeStates[PartialEmail](

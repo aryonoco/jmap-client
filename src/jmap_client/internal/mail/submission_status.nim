@@ -539,6 +539,14 @@ func initDeliveryStatusMap*(
   ## ``PartialEmailSubmission``.
   DeliveryStatusMap(rawValue: toWireMap(toSeq(t.pairs)))
 
+func deliveryStatusMapFromOwned*(
+    m: sink WireMap[RFC5321Mailbox, DeliveryStatus]
+): DeliveryStatusMap =
+  ## The decoder's constructor: it takes the map the decoder built and
+  ## charged, in wire order, so nothing passes through a ``Table`` whose
+  ## size no budget can state.
+  DeliveryStatusMap(rawValue: m)
+
 func toWireMap*(
     m: DeliveryStatusMap
 ): WireMap[RFC5321Mailbox, DeliveryStatus] {.inline.} =

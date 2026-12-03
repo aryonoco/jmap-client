@@ -45,6 +45,7 @@ import jmap_client/internal/mail/submission_param
 import jmap_client/internal/mail/submission_status
 
 import ../massertions
+import ../mdecode
 import ../mfixtures
 import ../mtestblock
 
@@ -105,8 +106,8 @@ testCase rfc5321MailboxAdversarialGroup:
 testCase submissionParamAdversarialGroup:
   block paramRetUnknownValue:
     # DsnRetType is a closed enum; "BOTH" is not a variant.
-    let wire = parseJson("""{"RET": "BOTH"}""")
-    let res = SubmissionParams.fromJson(wire)
+    const wire = """{"RET": "BOTH"}"""
+    let res = SubmissionParams.fromWireText(wire)
     assertErr res
 
   block paramNotifyNeverWithOthers:
@@ -126,8 +127,8 @@ testCase submissionParamAdversarialGroup:
     # HOLDFOR is UnsignedInt on the JMAP wire — encoded as a decimal
     # string (RFC 6409 esmtp-param values are always strings). Negative
     # values are rejected by parseUnsignedDecimal.
-    let wire = parseJson("""{"HOLDFOR": "-1"}""")
-    let res = SubmissionParams.fromJson(wire)
+    const wire = """{"HOLDFOR": "-1"}"""
+    let res = SubmissionParams.fromWireText(wire)
     assertErr res
 
   block paramMtPriorityBelowRange:
@@ -144,21 +145,21 @@ testCase submissionParamAdversarialGroup:
   block paramSizeAt2Pow53Boundary:
     # 2^53 - 1 = 9007199254740991 — MaxUnsignedInt per JMAP §1.3. SIZE
     # is wire-encoded as a decimal string (RFC 6409 esmtp-param).
-    let wire = parseJson("""{"SIZE": "9007199254740991"}""")
-    let res = SubmissionParams.fromJson(wire)
+    const wire = """{"SIZE": "9007199254740991"}"""
+    let res = SubmissionParams.fromWireText(wire)
     assertOk res
 
   block paramSizeAbove2Pow53:
     # 2^53 = 9007199254740992 exceeds MaxUnsignedInt; parseUnsignedInt
     # rejects per primitives.nim:93-94.
-    let wire = parseJson("""{"SIZE": "9007199254740992"}""")
-    let res = SubmissionParams.fromJson(wire)
+    const wire = """{"SIZE": "9007199254740992"}"""
+    let res = SubmissionParams.fromWireText(wire)
     assertErr res
 
   block paramEnvidXtextEncoded:
     # ENVID stored verbatim — no xtext decoding per G1 §7.2 resolved note.
-    let wire = parseJson("""{"ENVID": "hello\\x2Bworld"}""")
-    let res = SubmissionParams.fromJson(wire)
+    const wire = """{"ENVID": "hello\\x2Bworld"}"""
+    let res = SubmissionParams.fromWireText(wire)
     assertOk res
 
   block paramDuplicateKey:
@@ -176,56 +177,48 @@ testCase submissionParamAdversarialGroup:
 testCase envelopeCoherenceGroup:
   block envelopeNullMailFromWithParams:
     # G32: null reverse-path (mailFrom.email == "") MAY carry parameters.
-    let wire = parseJson(
-      """
+    const wire = """
       {
         "mailFrom": {"email": "", "parameters": {"ENVID": "id-1"}},
         "rcptTo": [{"email": "a@example.com", "parameters": null}]
       }
     """
-    )
-    let res = Envelope.fromJson(wire)
+    let res = Envelope.fromWireText(wire)
     assertOk res
 
   block envelopeNullMailFromNoParams:
-    let wire = parseJson(
-      """
+    const wire = """
       {
         "mailFrom": {"email": "", "parameters": null},
         "rcptTo": [{"email": "a@example.com", "parameters": null}]
       }
     """
-    )
-    let res = Envelope.fromJson(wire)
+    let res = Envelope.fromWireText(wire)
     assertOk res
 
   block envelopeMalformedMailFrom:
-    # The envelope fromJson uses the lenient server-side mailbox parser
+    # The envelope reader uses the lenient server-side mailbox parser
     # (Postel's law): accepts most structural variations. The only
     # rejections are: empty, >255 octets, control chars, or missing `@`.
     # "noAtSign.example.com" has no `@` → mvNoAtSign.
-    let wire = parseJson(
-      """
+    const wire = """
       {
         "mailFrom": {"email": "noAtSign.example.com", "parameters": null},
         "rcptTo": [{"email": "a@example.com", "parameters": null}]
       }
     """
-    )
-    let res = Envelope.fromJson(wire)
+    let res = Envelope.fromWireText(wire)
     assertErr res
 
   block envelopeEmptyRcptTo:
     # NonEmptyRcptList rejects empty.
-    let wire = parseJson(
-      """
+    const wire = """
       {
         "mailFrom": {"email": "alice@example.com", "parameters": null},
         "rcptTo": []
       }
     """
-    )
-    let res = Envelope.fromJson(wire)
+    let res = Envelope.fromWireText(wire)
     assertErr res
 
   block envelopeDuplicateRcptToLenient:
@@ -262,59 +255,49 @@ testCase envelopeCoherenceGroup:
 
 testCase anyEmailSubmissionDispatchGroup:
   block anyMissingUndoStatus:
-    let wire = parseJson(
-      """
+    const wire = """
       {"id": "es-1", "identityId": "id-1", "emailId": "e-1",
        "threadId": "t-1", "sendAt": "2026-01-01T00:00:00Z"}
     """
-    )
-    let res = AnyEmailSubmission.fromJson(wire)
+    let res = AnyEmailSubmission.fromWireText(wire)
     assertErr res
 
   block anyUndoStatusWrongKindInt:
-    let wire = parseJson(
-      """
+    const wire = """
       {"id": "es-1", "identityId": "id-1", "emailId": "e-1",
        "threadId": "t-1", "sendAt": "2026-01-01T00:00:00Z",
        "undoStatus": 1}
     """
-    )
-    let res = AnyEmailSubmission.fromJson(wire)
+    let res = AnyEmailSubmission.fromWireText(wire)
     assertErr res
 
   block anyUndoStatusWrongKindNull:
-    let wire = parseJson(
-      """
+    const wire = """
       {"id": "es-1", "identityId": "id-1", "emailId": "e-1",
        "threadId": "t-1", "sendAt": "2026-01-01T00:00:00Z",
        "undoStatus": null}
     """
-    )
-    let res = AnyEmailSubmission.fromJson(wire)
+    let res = AnyEmailSubmission.fromWireText(wire)
     assertErr res
 
   block anyUndoStatusUnknownValue:
     # G3 closed-enum commitment: "deferred" is NOT a silent usOther.
-    let wire = parseJson(
-      """
+    const wire = """
       {"id": "es-1", "identityId": "id-1", "emailId": "e-1",
        "threadId": "t-1", "sendAt": "2026-01-01T00:00:00Z",
        "undoStatus": "deferred"}
     """
-    )
-    let res = AnyEmailSubmission.fromJson(wire)
+    let res = AnyEmailSubmission.fromWireText(wire)
     assertErr res
 
   block anyUndoStatusCaseMismatch:
     # Wire tokens are lowercase per G1 §3.1; "PENDING" must reject.
-    let wire = parseJson(
-      """
+    const wire = """
       {"id": "es-1", "identityId": "id-1", "emailId": "e-1",
        "threadId": "t-1", "sendAt": "2026-01-01T00:00:00Z",
        "undoStatus": "PENDING"}
     """
-    )
-    let res = AnyEmailSubmission.fromJson(wire)
+    let res = AnyEmailSubmission.fromWireText(wire)
     assertErr res
 
   block anyDispatchAllThreeVariants:
@@ -339,7 +322,7 @@ testCase anyEmailSubmissionDispatchGroup:
         "dsnBlobIds": [],
         "mdnBlobIds": [],
       }
-      let parsed = AnyEmailSubmission.fromJson(wire)
+      let parsed = AnyEmailSubmission.fromWire(wire)
       assertOk parsed
       doAssert parsed.get().state == state,
         "state arm mismatch: expected " & $state & " got " & $parsed.get().state

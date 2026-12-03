@@ -20,7 +20,11 @@ import ./read_vacation
 import ./read_snippet
 import ./read_body
 import ./read_email
+import ./read_submission_envelope
+import ./read_submission_status
+import ./read_email_submission
 
 export
   decode, read_addresses, read_headers, read_keyword, read_mailbox, read_thread,
-  read_identity, read_vacation, read_snippet, read_body, read_email
+  read_identity, read_vacation, read_snippet, read_body, read_email,
+  read_submission_envelope, read_submission_status, read_email_submission

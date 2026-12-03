@@ -19,6 +19,7 @@ import results
 import jmap_client/internal/mail/addresses
 import jmap_client/internal/mail/body
 import jmap_client/internal/mail/email
+import jmap_client/internal/mail/email_submission
 import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/identity
 import jmap_client/internal/mail/keyword
@@ -26,6 +27,7 @@ import jmap_client/internal/mail/mailbox
 import jmap_client/internal/mail/serde_addresses
 import jmap_client/internal/mail/serde_body
 import jmap_client/internal/mail/serde_email
+import jmap_client/internal/mail/serde_email_submission
 import jmap_client/internal/mail/serde_headers
 import jmap_client/internal/mail/serde_identity
 import jmap_client/internal/mail/serde_keyword
@@ -34,6 +36,8 @@ import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/mail/serde_thread
 import jmap_client/internal/mail/serde_vacation
 import jmap_client/internal/mail/snippet
+import jmap_client/internal/mail/submission_envelope
+import jmap_client/internal/mail/submission_status
 import jmap_client/internal/mail/thread as mail_thread
 import jmap_client/internal/mail/vacation
 import jmap_client/internal/serialisation/serde_envelope
@@ -236,6 +240,9 @@ proc visitMailGet(name: string, list: JsonNode, where: string) =
   of "Email/get":
     agreeEach[Email](list, where)
     agreeEach[PartialEmail](list, where)
+  of "EmailSubmission/get":
+    agreeEach[AnyEmailSubmission](list, where)
+    agreeEach[PartialEmailSubmission](list, where)
   else:
     discard
 
@@ -260,6 +267,9 @@ proc visitInvocation(name: string, args: JsonNode, where: string) =
     agreeValues[EmailCreatedItem](args{"created"}, where & "/created")
   of "Email/parse":
     agreeValues[ParsedEmail](args{"parsed"}, where & "/parsed")
+  of "EmailSubmission/set":
+    agreeValues[EmailSubmissionCreatedItem](args{"created"}, where & "/created")
+    agreeValues[PartialEmailSubmission](args{"updated"}, where & "/updated")
   else:
     discard
 
@@ -280,6 +290,15 @@ proc visitMailObject(key: string, value: JsonNode, where: string) =
     agree[EmailBodyPart](value, where)
   of "bodyValues":
     agreeValues[EmailBodyValue](value, where)
+  of "envelope":
+    agree[Envelope](value, where)
+  of "mailFrom":
+    agree[ReversePath](value, where)
+  of "parameters":
+    agree[SubmissionParams](value, where)
+  of "deliveryStatus":
+    agree[DeliveryStatusMap](value, where)
+    agreeValues[DeliveryStatus](value, where)
   else:
     discard
 
@@ -295,6 +314,9 @@ proc visitMail(key: string, value: JsonNode, where: string) =
     agreeEach[EmailHeader](value, where)
   elif key in partListKeys:
     agreeEach[EmailBodyPart](value, where)
+  elif key == "rcptTo":
+    agree[NonEmptyRcptList](value, where)
+    agreeEach[SubmissionAddress](value, where)
 
 proc visit(node: JsonNode, where: string) =
   ## Every part of ``node`` that is one of the ported types.
@@ -312,6 +334,15 @@ proc visit(node: JsonNode, where: string) =
   of JNull, JBool, JInt, JFloat, JString:
     discard
 
+proc visitSubmissionString(key: string, value: JsonNode, where: string) =
+  ## A submission's string member whose name says which type it is.
+  if key == "undoStatus":
+    agree[UndoStatus](value, where)
+  elif key == "delivered":
+    agree[ParsedDeliveredState](value, where)
+  elif key == "displayed":
+    agree[ParsedDisplayedState](value, where)
+
 proc visitString(key: string, value: JsonNode, where: string) =
   ## A string member whose name says which type it is.
   if key == "accountId":
@@ -326,6 +357,8 @@ proc visitString(key: string, value: JsonNode, where: string) =
     agree[UTCDate](value, where)
   elif key == "sentAt":
     agree[Date](value, where)
+  else:
+    visitSubmissionString(key, value, where)
 
 proc visitContainer(key: string, value: JsonNode, where: string) =
   ## A map of set errors, or a list of added items.
@@ -351,6 +384,49 @@ proc visitMember(key: string, value: JsonNode, where: string) =
   of JNull, JBool, JFloat:
     discard
   visit(value, where)
+
+proc submissionFixtures(): seq[JsonNode] =
+  ## The submission fixtures' wire forms: envelopes with every parameter,
+  ## and a /get and a /set response holding them.
+  let full = makeFullEnvelope().toJson()
+  let plain = makeEnvelope().toJson()
+  let statuses = %*{
+    "a@example.com": makeDeliveryStatus().toJson(),
+    "b@example.com": {
+      "smtpReply": "550-5.1.1 no\r\n550 5.1.1 such user",
+      "delivered": "no",
+      "displayed": "x-vendor",
+    },
+  }
+  var submissions: seq[JsonNode] = @[]
+  for (status, envelope) in [("pending", full), ("final", plain), ("canceled", full)]:
+    submissions.add %*{
+      "id": "es-" & status,
+      "identityId": "i1",
+      "emailId": "e1",
+      "threadId": "t1",
+      "envelope": envelope,
+      "sendAt": "2026-01-15T09:00:00Z",
+      "undoStatus": status,
+      "deliveryStatus": statuses,
+      "dsnBlobIds": ["b1"],
+      "mdnBlobIds": [],
+    }
+  @[
+    full,
+    plain,
+    makeFullSubmissionAddress().toJson(),
+    %*["EmailSubmission/get", {"accountId": "a", "list": submissions}, "c0"],
+    %*[
+      "EmailSubmission/set",
+      {
+        "accountId": "a",
+        "created": {"k0": {"id": "s1", "undoStatus": "final"}},
+        "updated": {"s2": {"undoStatus": "canceled", "envelope": nil}},
+      },
+      "c1",
+    ],
+  ]
 
 block capturedFixturesAgree:
   for (name, text) in captured:
@@ -443,6 +519,8 @@ block fixtureValuesAgree:
     agree[PartialEmail](item, "realistic/" & $i)
     visit(item, "realistic/" & $i)
   agreeSnippet(makeSearchSnippetJson(), "searchSnippet")
+  for (i, node) in submissionFixtures().pairs:
+    visit(node, "submission/" & $i)
   visitInvocation(
     "SearchSnippet/get", makeSearchSnippetGetResponseJson(), "searchSnippetGet"
   )
@@ -512,6 +590,34 @@ block byDesign:
   let bodyValue = %*{"value": "v", "isTruncated": "yes"}
   doAssert EmailBodyValue.fromJson(bodyValue).isErr
   doAssert not EmailBodyValue.fromWire(bodyValue).get().isTruncated
+  # The submission shapes: an address's parameters, a created submission's
+  # optionals and every member of the sparse projection, of the wrong kind,
+  # read as none or absent where the tree decoder refused them.
+  let address = %*{"email": "a@b", "parameters": "x"}
+  doAssert SubmissionAddress.fromJson(address).isErr
+  doAssert SubmissionAddress.fromWire(address).get().parameters.isNone
+  let createdSub = %*{"id": "s1", "threadId": 1, "sendAt": [], "undoStatus": {}}
+  doAssert EmailSubmissionCreatedItem.fromJson(createdSub).isErr
+  let typedCreated = EmailSubmissionCreatedItem.fromWire(createdSub).get()
+  doAssert typedCreated.threadId.isNone and typedCreated.undoStatus.isNone
+  let partialSub = %*{"envelope": [], "deliveryStatus": 1, "dsnBlobIds": {}}
+  doAssert PartialEmailSubmission.fromJson(partialSub).isErr
+  let typedSub = PartialEmailSubmission.fromWire(partialSub).get()
+  doAssert typedSub.envelope.kind == fekAbsent
+  doAssert typedSub.deliveryStatus.kind == fekAbsent and typedSub.dsnBlobIds.isNone
+  let fullSub = %*{
+    "id": "s1",
+    "identityId": "i1",
+    "emailId": "e1",
+    "threadId": "t1",
+    "sendAt": "2026-01-15T09:00:00Z",
+    "undoStatus": "final",
+    "envelope": 1,
+    "deliveryStatus": [],
+  }
+  doAssert AnyEmailSubmission.fromJson(fullSub).isErr
+  let typedFull = AnyEmailSubmission.fromWire(fullSub).get().asFinal().get()
+  doAssert typedFull.envelope.isNone and typedFull.deliveryStatus.isNone
 
-doAssert tally.compared > 13_000,
+doAssert tally.compared > 13_500,
   $tally.compared & " compared, " & $tally.bothFailed & " refused by both"

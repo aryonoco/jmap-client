@@ -50,11 +50,14 @@ export submission_envelope
 # validators are internal parsing primitives projected to ``ValidationError`` by
 # the public ``parseSmtpReply`` constructor; they are filtered from the public
 # surface (tests reach them via direct import per H10).
+# ``deliveryStatusMapFromOwned`` is the decoder's constructor: it hands over
+# a map it built and charged.
 export submission_status except
   SmtpReplyViolation, srEmpty, srControlChars, srLineTooShort, srBadReplyCodeDigit1,
   srBadReplyCodeDigit2, srBadReplyCodeDigit3, srBadSeparator, srMultilineCodeMismatch,
   srMultilineContinuation, srMultilineFinalHyphen, srEnhancedMalformedTriple,
   srEnhancedClassInvalid, srEnhancedSubjectOverflow, srEnhancedDetailOverflow,
   srEnhancedMultilineMismatch, detectReplyCodeGrammar, detectSeparator,
-  detectClassDigit, detectSubjectInRange, detectDetailInRange, detectConsistentItems
+  detectClassDigit, detectSubjectInRange, detectDetailInRange, detectConsistentItems,
+  deliveryStatusMapFromOwned
 export email_submission

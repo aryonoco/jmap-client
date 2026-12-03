@@ -33,7 +33,6 @@ import std/tables
 
 import results
 
-import jmap_client/internal/types/identifiers
 import jmap_client/internal/mail/email_submission
 import jmap_client/internal/mail/serde_email_submission
 import jmap_client/internal/mail/serde_submission_envelope
@@ -44,6 +43,7 @@ import jmap_client/internal/mail/submission_status
 import jmap_client/internal/types/primitives
 
 import ../massertions
+import ../mdecode
 import ../mfixtures
 import ../mproperty
 import ../mtestblock
@@ -184,7 +184,7 @@ testCase propSubmissionParamKeyIdentity: # D
 # =============================================================================
 
 testCase propAnyEmailSubmissionStateDispatch: # E
-  ## Property: ``AnyEmailSubmission.fromJson(wire)`` dispatches to the
+  ## Property: ``AnyEmailSubmission.fromWire(wire)`` dispatches to the
   ## phantom branch named by the wire ``undoStatus`` token, and the
   ## three Pattern-A sealed accessors (``asPending``, ``asFinal``,
   ## ``asCanceled``) produce a mutually-exclusive Some/None triple —
@@ -214,7 +214,7 @@ testCase propAnyEmailSubmissionStateDispatch: # E
       "dsnBlobIds": [],
       "mdnBlobIds": [],
     }
-    let parsed = AnyEmailSubmission.fromJson(wire)
+    let parsed = AnyEmailSubmission.fromWire(wire)
     assertOk parsed
     let back = parsed.unsafeGet()
     doAssert back.state == status,

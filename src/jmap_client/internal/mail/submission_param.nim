@@ -609,3 +609,20 @@ func parseSubmissionParams*(
     for item in items:
       (paramKey(item), item)
   return ok(SubmissionParams(rawValue: toWireMap(entries)))
+
+func submissionParamsFromOwned*(
+    items: sink seq[SubmissionParam]
+): Result[SubmissionParams, NonEmptySeq[ValidationError]] =
+  ## The decoder's constructor: the same refusal of repeated keys as
+  ## ``parseSubmissionParams``, but the parameters the decoder read and
+  ## charged are moved in, never copied, and the map is sized from their
+  ## count, so what it allocates can be stated before the call.
+  let errs = detectDuplicateParamKeys(items)
+  if errs.len > 0:
+    # errs is non-empty here, so parseNonEmptySeq cannot Err.
+    return err(parseNonEmptySeq(errs).get())
+  var owned = items
+  var entries = newSeqOfCap[(SubmissionParamKey, SubmissionParam)](owned.len)
+  for item in owned.mitems:
+    entries.add (paramKey(item), move(item))
+  return ok(SubmissionParams(rawValue: wireMapFromOwned(move(entries))))

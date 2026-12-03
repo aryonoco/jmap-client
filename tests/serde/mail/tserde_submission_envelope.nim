@@ -16,6 +16,7 @@ import jmap_client/internal/serialisation/serde
 import jmap_client
 
 import ../../massertions
+import ../../mdecode
 import ../../mtestblock
 
 # ============= A. Happy-path round-trip =============
@@ -56,7 +57,7 @@ testCase roundTripEnvelopeWithRichParameters:
   let env = Envelope(mailFrom: mailFrom, rcptTo: rcptTo)
 
   let firstJson = env.toJson()
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -101,7 +102,7 @@ testCase nullReversePathWireShape:
   doAssert pf.kind == JNull
 
   # Round-trip preserves the null path.
-  let parsed = Envelope.fromJson(json)
+  let parsed = Envelope.fromWire(json)
   assertOk parsed
   doAssert parsed.unsafeGet().mailFrom.kind == rpkNullPath
   assertNone parsed.unsafeGet().mailFrom.nullPathParams
@@ -114,7 +115,7 @@ testCase emptyRcptToIsRejected:
   ## as ``svkFieldParserFailed`` anchored at ``/rcptTo``.
   let badJson =
     %*{"mailFrom": {"email": "sender@example.com", "parameters": nil}, "rcptTo": []}
-  let res = Envelope.fromJson(badJson)
+  let res = Envelope.fromWire(badJson)
   assertSvKind res, svkFieldParserFailed
   assertSvPath res, "/rcptTo"
 
@@ -139,7 +140,7 @@ testCase paramEnvidAndRetRoundTrip:
   let env = Envelope(mailFrom: mailFrom, rcptTo: rcptTo)
 
   let firstJson = env.toJson()
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -172,7 +173,7 @@ testCase paramHoldForAndHoldUntilRoundTrip:
   let env = Envelope(mailFrom: mailFrom, rcptTo: rcptTo)
 
   let firstJson = env.toJson()
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -211,7 +212,7 @@ testCase paramByAndMtPriorityAndSmtpUtf8RoundTrip:
   let env = Envelope(mailFrom: mailFrom, rcptTo: rcptTo)
 
   let firstJson = env.toJson()
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -250,7 +251,7 @@ testCase reversePathNullWithParamsRoundTrip:
   doAssert mfParams != nil and mfParams.kind == JObject
   assertJsonFieldEq mfParams, "SIZE", %"4096"
 
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -285,7 +286,7 @@ testCase reversePathMailboxWithoutParamsRoundTrip:
   let mfParams = mfNode{"parameters"}
   doAssert mfParams != nil and mfParams.kind == JNull
 
-  let parsed = Envelope.fromJson(firstJson)
+  let parsed = Envelope.fromWire(firstJson)
   assertOk parsed
   let secondJson = parsed.unsafeGet().toJson()
   doAssert firstJson == secondJson, "envelope did not round-trip via JSON"
@@ -320,14 +321,14 @@ testCase parametersOptNoneDistinctFromEmptyObject:
   doAssert pEmpty.len == 0
 
   # Round-trip preserves the distinction.
-  let roundNone = SubmissionAddress.fromJson(jsonNone)
+  let roundNone = SubmissionAddress.fromWire(jsonNone)
   assertOk roundNone
   let jsonNone2 = roundNone.unsafeGet().toJson()
   doAssert jsonNone == jsonNone2, "Opt.none parameters did not round-trip"
   doAssert jsonNone2{"parameters"}.kind == JNull
   assertNone roundNone.unsafeGet().parameters
 
-  let roundEmpty = SubmissionAddress.fromJson(jsonEmpty)
+  let roundEmpty = SubmissionAddress.fromWire(jsonEmpty)
   assertOk roundEmpty
   let jsonEmpty2 = roundEmpty.unsafeGet().toJson()
   doAssert jsonEmpty == jsonEmpty2, "Opt.some(empty) parameters did not round-trip"
