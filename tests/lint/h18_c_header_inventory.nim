@@ -19,6 +19,17 @@
 ## ``raises: []`` goes wrong at run time. That is why they are checked
 ## here.
 ##
+## Fourth, every export's first statement must be the guard,
+## ``guardStarted(…)`` or ``guardStartedVoid()``, which starts the
+## runtime on the first call and refuses once it has been cleaned up. An
+## export without it reads runtime state that does not exist yet, or no
+## longer does, and nothing else notices: the function works in every
+## test that happens to call something else first. The five exports
+## that must never start the runtime are held to the opposite rule: the
+## guard may not appear in them at all. The body is read as text, from
+## the line after the pragma to the next line that starts in column one,
+## skipping doc-comment lines.
+##
 ## What this lint does NOT check is that a declaration's TYPES match the
 ## Nim proc's; ``tests/lint/h20_c_header_types.nim`` does that.
 ##
@@ -42,6 +53,13 @@ const
   ExportcMarker = "exportc: \""
   PragmaEnd = ".}"
   RequiredPragmas = ["dynlib", "cdecl", "raises: []"]
+  GuardMarker = "guardStarted"
+  GuardCall = "guardStarted("
+  GuardVoidCall = "guardStartedVoid()"
+  NonStarting = [
+    "jmap_version", "jmap_strerror", "jmap_global_set_allocator",
+    "jmap_global_set_fatal_handler", "jmap_global_cleanup",
+  ]
 
 proc nimSources(): string =
   ## Every ``.nim`` file under ``src/`` concatenated. The exports all sit
@@ -59,13 +77,47 @@ proc nimSources(): string =
       stderr.writeLine "H18: cannot read " & path
       quit(2)
 
+proc procBody(source: string, pragmaEnd: int): seq[string] =
+  ## The lines of the proc whose pragma ends at ``pragmaEnd``: from the
+  ## line after it up to the next line that starts in column one, with
+  ## doc-comment lines left out.
+  result = @[]
+  let lineEnd = source.find('\n', pragmaEnd)
+  if lineEnd < 0:
+    return
+  for line in source[lineEnd + 1 .. ^1].splitLines():
+    if line.len > 0 and line[0] notin Whitespace:
+      break
+    if not line.strip().startsWith("##"):
+      result.add(line)
+
+proc firstStatement(body: openArray[string]): string =
+  ## The first non-blank line of ``body``, stripped; "" if there is none.
+  for line in body:
+    if line.strip().len > 0:
+      return line.strip()
+  ""
+
+proc guardFinding(name: string, body: openArray[string]): string =
+  ## Why ``name``'s body breaks the guard rule, or "" if it keeps it.
+  if name in NonStarting:
+    if body.anyIt(GuardMarker in it):
+      return name & " must never start the runtime but contains the guard"
+    return ""
+  let first = firstStatement(body)
+  if first.startsWith(GuardCall) or first == GuardVoidCall:
+    return ""
+  name & " does not begin with the guard (first statement: " & first & ")"
+
 proc exportcInventory(
     source: string
-): tuple[names: HashSet[string], violations: seq[string]] =
-  ## Collects every exported C name in ``source`` and reports the pragma
-  ## lists that are missing one of the four mandatory pragmas.
+): tuple[names: HashSet[string], violations, unguarded: seq[string]] =
+  ## Collects every exported C name in ``source``, reports the pragma
+  ## lists that are missing one of the four mandatory pragmas, and the
+  ## exports that break the guard rule.
   var names = initHashSet[string]()
   var violations: seq[string] = @[]
+  var unguarded: seq[string] = @[]
   var idx = source.find(ExportcMarker)
   while idx >= 0:
     let nameStart = idx + ExportcMarker.len
@@ -80,8 +132,11 @@ proc exportcInventory(
     for required in RequiredPragmas:
       if required notin pragma:
         violations.add(name & " is missing " & required)
+    let finding = guardFinding(name, procBody(source, pragmaEnd))
+    if finding.len > 0:
+      unguarded.add(finding)
     idx = source.find(ExportcMarker, pragmaEnd)
-  (names: names, violations: violations)
+  (names: names, violations: violations, unguarded: unguarded)
 
 proc declaredFunctions(): HashSet[string] =
   ## The names of every function ``include/jmap_client.h`` declares.
@@ -101,7 +156,7 @@ proc reportAll(label: string, names: seq[string]) =
 proc main() =
   ## Compares the two inventories in both directions, audits the pragma
   ## lists, and exits non-zero on any divergence.
-  let (exported, violations) = exportcInventory(nimSources())
+  let (exported, violations, unguarded) = exportcInventory(nimSources())
   let declared = declaredFunctions()
   # Two empty inventories agree, and agreeing on nothing is how a gate
   # stops being one: a scan that finds no exportc and a parse that finds
@@ -117,15 +172,18 @@ proc main() =
     quit(2)
   let missing = toSeq(exported - declared)
   let extra = toSeq(declared - exported)
-  if violations.len == 0 and missing.len == 0 and extra.len == 0:
-    echo "H18 C header inventory: ", exported.len, " symbols match the header"
+  if violations.len == 0 and unguarded.len == 0 and missing.len == 0 and extra.len == 0:
+    echo "H18 C header inventory: ",
+      exported.len, " symbols match the header, each guarded as its class requires"
     return
 
   stderr.writeLine "H18 C header inventory mismatch."
   reportAll("PRAGMA (an exportc without the full four-pragma list):", violations)
+  reportAll("GUARD (an export whose first statement breaks the guard rule):", unguarded)
   reportAll("MISSING from include/jmap_client.h (exported, undeclared):", missing)
   reportAll("EXTRA in include/jmap_client.h (declared, not exported):", extra)
   stderr.writeLine ""
+  stderr.writeLine "A GUARD finding is fixed in src/jmap_client.nim. For the rest:"
   stderr.writeLine "The header is hand-written: add, remove or rename the declaration"
   stderr.writeLine "in include/jmap_client.h to match the Nim exports, then run:"
   stderr.writeLine "    just snapshot-c-header   # rewrites tests/wire_contract/c-header.txt"

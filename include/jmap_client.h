@@ -3,8 +3,11 @@
 /*
  * jmap_client is the C API of the jmap-client library.
  *
- * Call jmap_init() once per process. Only jmap_strerror() and
- * jmap_version() work before that call.
+ * There is no initialisation call. The first call into the library
+ * starts it, from any thread, and any number of threads may make their
+ * first call at the same moment. jmap_version() and jmap_strerror()
+ * never start it. jmap_global_cleanup() tears it down at process exit
+ * and is optional.
  *
  * Every function that can fail returns a jmap_status. Results come back
  * through out-parameters. A call that fails leaves its out-parameters
@@ -83,36 +86,61 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  */
 
 /*
- * jmap_init() prepares the library. Call it once per process, before
- * any other function except jmap_strerror() and jmap_version(). It
- * starts the language runtime.
+ * jmap_global_set_allocator() gives the library allocation functions to
+ * use in place of libc's. The table is copied, so it need not outlive
+ * the call. Its userdata may be NULL; its function members may not.
  *
- * It is not thread-safe. Calling it again from the same thread is a
- * no-op.
+ * It can succeed once per process, and only before the library has
+ * started, so call it before any function other than jmap_version()
+ * and jmap_strerror(). It returns JMAP_OK, or JMAP_E_MISUSE and changes
+ * nothing for a NULL table, a NULL function member, a second call, or a
+ * call after the library has started or been cleaned up. If another
+ * thread makes the library's first call at the same moment, either this
+ * call succeeds and the library uses the table from its first
+ * allocation, or it returns JMAP_E_MISUSE and the library never uses
+ * the table. It never starts the library.
  */
-jmap_status jmap_init(void);
+jmap_status jmap_global_set_allocator(const jmap_allocator_t *allocator);
 
 /*
- * jmap_cleanup() tears the library down. It is optional and it belongs
- * at process exit. It is not safe to call while handles are still
- * alive, so free every handle first.
+ * jmap_global_set_fatal_handler() names the function the library calls
+ * on a fatal condition. userdata is passed to it unchanged and may be
+ * NULL.
  *
- * Do not follow a jmap_cleanup() with a jmap_init(). Use the pair once
- * per process, in that order.
+ * It can succeed once per process, before or after the library has
+ * started. It returns JMAP_OK, or JMAP_E_MISUSE and changes nothing for
+ * a NULL handler or a second call. It never starts the library.
  */
-void jmap_cleanup(void);
+jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t handler,
+                                          void *userdata);
+
+/*
+ * jmap_global_cleanup() tears the library down. It is optional and it
+ * belongs at process exit. Free every handle before calling it, and do
+ * not call it while another thread is inside the library. Called before
+ * the library has started, it does not start it. A second call does
+ * nothing.
+ *
+ * Make no call after it except jmap_version() and jmap_strerror(),
+ * which still answer. The library never restarts. A call that breaks
+ * this rule gets a predictable answer rather than a crash: a function
+ * that returns a jmap_status returns JMAP_E_MISUSE, any other function
+ * returns what it returns for a NULL handle without reading the handle
+ * it was given, and a jmap_*_free function does nothing.
+ */
+void jmap_global_cleanup(void);
 
 /*
  * jmap_strerror() returns a fixed description of a status code. The
- * string is never NULL. Do not free it. You may call it before
- * jmap_init().
+ * string is never NULL. Do not free it. It never starts the library,
+ * and it still answers after jmap_global_cleanup().
  */
 const char *jmap_strerror(jmap_status code);
 
 /*
  * jmap_version() returns the library version as "MAJOR.MINOR.PATCH".
- * The string is fixed. Do not free it. You may call it before
- * jmap_init().
+ * The string is fixed. Do not free it. It never starts the library,
+ * and it still answers after jmap_global_cleanup().
  */
 const char *jmap_version(void);
 
@@ -662,7 +690,8 @@ const char *jmap_vacation_text_body(const jmap_vacation *v);
  * Each setter returns JMAP_OK or JMAP_E_MISUSE. You get JMAP_E_MISUSE
  * for a NULL handle, for a state that is neither
  * JMAP_VACATION_DISABLED nor JMAP_VACATION_ENABLED, and for a call
- * made before jmap_init(). A string value is never invalid on its own.
+ * made after jmap_global_cleanup(). A string value is never invalid on
+ * its own.
  * An update has no error slot of its own, so the status a setter
  * returns is the only report you get.
  *

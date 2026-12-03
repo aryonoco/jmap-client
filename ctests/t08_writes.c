@@ -37,7 +37,6 @@ static const char *SET_MIXED_JSON =
     "\"forbidden\"}}},\"c0\"]],\"sessionState\":\"s1\"}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
   /* mark_emails_read, mark_emails_unread and move_emails each drive
    * one Email/set exchange whose "updated" shape SET_UPDATED_JSON
    * already satisfies (its content does not depend on which patch
@@ -141,7 +140,6 @@ int main(void) {
   jmap_client_free(c);
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t08 ok\n");
   return 0;
 }

@@ -163,11 +163,20 @@ jobs:
       - name: Lint (C header types)
         run: just lint-c-header-types
 
+      - name: Lint (runtime define)
+        run: just lint-runtime-define
+
       - name: Run C compliance tests (debug)
         run: just test-c debug
 
       - name: Run C compliance tests (release)
         run: just test-c release
+
+      - name: Run C hygiene tests (debug)
+        run: just test-c-hygiene debug
+
+      - name: Run C hygiene tests (release)
+        run: just test-c-hygiene release
 
       - name: Run C link tests (debug)
         run: just test-c-links debug

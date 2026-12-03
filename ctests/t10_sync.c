@@ -69,7 +69,6 @@ static const char *ERROR_SERVER_FAIL_JSON =
     "\"sessionState\":\"s1\"}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
   const char *bodies[] = {SESSION_JSON, EMPTY_EMAIL_GET_JSON, SYNC_JSON,
                           EMPTY_EMAIL_GET_JSON_2};
   canned_state st = {bodies, 4, 0, NULL, NULL, 0};
@@ -264,7 +263,6 @@ int main(void) {
   free(st5.last_request);
   free(st5.last_url);
 
-  jmap_cleanup();
   printf("t10 ok\n");
   return 0;
 }

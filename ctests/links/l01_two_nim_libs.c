@@ -26,7 +26,6 @@ int main(void) {
 #ifdef OTHER_NEEDS_NIMMAIN
   NimMain();
 #endif
-  assert(jmap_init() == JMAP_OK); /* removed in Task 4 */
   assert(canned_workload() == 0);
   assert(other_answer() == 7);
   assert(canned_workload() == 0);

@@ -71,12 +71,19 @@ lock:
 # -fPIC is needed even for the archive: without it a consumer's plugin
 # that embeds the archive links cleanly and then fails to dlopen.
 #
+# The first call into the library starts its runtime, so nothing may
+# rely on a host calling NimMain: --nimMainPrefix:jmc renames it out of
+# the way of any other Nim library in the process, and -d:jmcRuntime
+# compiles in the C runtime file that calls it once. That file includes
+# the public header, hence the include path; it is absolute so that it
+# does not depend on the directory the C compiler runs in.
+#
 # Every recipe that codegens the library reads these from here.
 # lint-c-header-types compares Nim's emitted prototypes against the
 # hand-written header, so it has to emit under the flags the shipped
 # library is built with: a -d: added to one site and not the other would
 # have it check a configuration nobody ships.
-lib_flags := "--app:staticlib --noMain -d:useMalloc -d:ssl --passC:-fPIC"
+lib_flags := "--app:staticlib --noMain --nimMainPrefix:jmc -d:jmcRuntime -d:useMalloc -d:ssl --passC:-fPIC --passC:-I" + justfile_directory() + "/include"
 
 # Build the debug library into bin/debug
 build: (_build-lib "debug")
@@ -200,6 +207,61 @@ test-c-links flavour="debug": (_build-lib flavour) (build-otherlib flavour)
         done
     done
     echo "All C link tests passed"
+
+# A Nim consumer may wrap import jmap_client in a shared library of its
+# own. That build has no -d:jmcRuntime, so it must link as it always
+# has, with its own NimMain and without the runtime file. And
+# -d:jmcRuntime outside a library build must stop at runtime.nim's
+# error, not compile into something that never starts: the second check
+# greps for that error's text, so an unrelated failure does not pass it.
+lint-runtime-define:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    nim c --hints:off --app:lib -d:ssl --nimcache:"$tmp/nimcache" \
+        -o:"$tmp/consumer.so" src/jmap_client.nim
+    test -s "$tmp/consumer.so"
+    echo "consumer --app:lib build links without the runtime file"
+    if nim check --hints:off -d:jmcRuntime src/jmap_client.nim >"$tmp/check.txt" 2>&1; then
+        echo "nim check -d:jmcRuntime outside a library build succeeded" >&2
+        exit 1
+    fi
+    if ! grep -q -- "-d:jmcRuntime is for the library build alone" "$tmp/check.txt"; then
+        echo "nim check -d:jmcRuntime failed, but not with runtime.nim's error:" >&2
+        cat "$tmp/check.txt" >&2
+        exit 1
+    fi
+    echo "-d:jmcRuntime outside a library build stops at runtime.nim's error"
+
+# Compile and run every ctests/hygiene test against one flavour of the
+# shipped shared library: the lifecycle and the process-wide setters,
+# seen from a host. The race in h01 is not deterministic, so it runs
+# three times; a start that is not once-only fails at least one run.
+test-c-hygiene flavour="debug": (_build-lib flavour)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib="bin/{{ flavour }}"
+    out="$lib/hygiene"
+    mkdir -p "$out"
+    for f in ctests/hygiene/*.c; do
+        name=$(basename "$f" .c)
+        gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -pthread \
+            -Iinclude -Ictests -Ictests/support "$f" \
+            -L"$lib" -ljmap_client -Wl,-rpath,"$PWD/$lib" -o "$out/$name"
+    done
+    for f in ctests/hygiene/*.c; do
+        name=$(basename "$f" .c)
+        runs=1
+        if [ "$name" = h01_first_call_race ]; then
+            runs=3
+        fi
+        for _ in $(seq "$runs"); do
+            "$out/$name"
+        done
+    done
+    echo "All C hygiene tests passed"
 
 # Compile and run the C unit tests of the runtime file on its own, with
 # the Nim entry points stubbed out: everything that must work before
@@ -444,7 +506,7 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
@@ -797,7 +859,7 @@ reuse:
     @echo "REUSE compliance check passed"
 
 # Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types (test-c "debug") (test-c "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"

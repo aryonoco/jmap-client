@@ -112,8 +112,9 @@ enum jmap_message_opt
   JMAP_MSG_BODY = 8
 
 ## functions
-jmap_status jmap_init(void)
-void jmap_cleanup(void)
+jmap_status jmap_global_set_allocator(const jmap_allocator_t *)
+jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t, void *)
+void jmap_global_cleanup(void)
 const char * jmap_strerror(jmap_status)
 const char * jmap_version(void)
 jmap_status jmap_client_new(const char *, const char *, const char *, jmap_transport *, jmap_client **)

@@ -55,7 +55,6 @@ static void on_wire(void *userdata, jmap_wire_direction d, const uint8_t *bytes,
 }
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
   const char *bodies[] = {SESSION_JSON};
   canned_state st = {bodies, 1, 0, NULL, NULL, 0};
   jmap_transport *t = canned_make_transport(&st);
@@ -85,7 +84,6 @@ int main(void) {
   jmap_client_free(c);
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t05 ok\n");
   return 0;
 }

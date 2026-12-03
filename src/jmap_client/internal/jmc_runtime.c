@@ -27,6 +27,12 @@
  * still change, so a reader can never see the one without the other.
  * The table is written only while the state is INSTALLING, by the one
  * thread that won the compare-and-swap into it, and never once sealed.
+ *
+ * The hooks are live from a successful set, before the seal, on the
+ * assumption that nothing allocates before jmc_enter: an allocation
+ * through libc then freed through a hook would hand the host a pointer
+ * it never made. The exports that never start the runtime must
+ * therefore stay allocation-free.
  */
 enum {
   ALLOC_OPEN,          /* no hooks; a set may still succeed */
@@ -222,6 +228,10 @@ int jmc_enter(void) {
   return 1;
 }
 
+/* No other thread may be inside the library: a cleanup racing the
+ * first jmc_enter could read Unstarted, finalise, and then have the
+ * initialiser store Started over Finalised. The header makes this the
+ * caller's rule. */
 void jmc_global_cleanup(void) {
   switch (atomic_load(&life_state)) {
   case LIFE_UNSTARTED:

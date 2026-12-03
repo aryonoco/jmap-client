@@ -34,17 +34,12 @@ _Static_assert(JMAP_CLIENT_VERSION_PATCH == 0, "version macro");
       JMAP_CLIENT_VERSION_PATCH)
 
 int main(void) {
-  /* strerror and version are static and callable BEFORE jmap_init. */
   for (int c = 0; c <= 8; c++) {
     const char *m = jmap_strerror((jmap_status)c);
     assert(m != NULL && strlen(m) > 0);
   }
   assert(strcmp(jmap_strerror((jmap_status)999), "unknown status code") == 0);
   assert(strcmp(jmap_version(), JMAP_EXPECTED_VERSION) == 0);
-
-  assert(jmap_init() == JMAP_OK);
-  assert(jmap_init() == JMAP_OK); /* idempotent */
-  jmap_cleanup();
   printf("t01 ok\n");
   return 0;
 }

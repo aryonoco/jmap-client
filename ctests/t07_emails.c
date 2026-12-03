@@ -43,7 +43,6 @@ static const char *EMAIL_GET_JSON =
     "\"sessionState\":\"s1\"}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
   const char *bodies[] = {SESSION_JSON, EMAIL_GET_JSON};
   canned_state st = {bodies, 2, 0, NULL, NULL, 0};
   jmap_transport *t = canned_make_transport(&st);
@@ -107,7 +106,6 @@ int main(void) {
   jmap_client_free(c);
   free(st.last_request);
   free(st.last_url);
-  jmap_cleanup();
   printf("t07 ok\n");
   return 0;
 }

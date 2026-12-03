@@ -42,8 +42,6 @@ static const char *SESSION_JSON_NO_MAIL =
     "\"primaryAccounts\":{}}";
 
 int main(void) {
-  assert(jmap_init() == JMAP_OK);
-
   /* Happy path: one session fetch feeds all three accessors. Two
    * accounts, deliberately not advertised in ascending order on the
    * wire, so the ordering assertion below actually exercises the
@@ -114,7 +112,6 @@ int main(void) {
   free(st.last_url);
   free(st2.last_request);
   free(st2.last_url);
-  jmap_cleanup();
   printf("t04 ok\n");
   return 0;
 }

@@ -43,15 +43,18 @@ export websocket
 # H18 gate. Handles are L5-owned wrapper objects; per-handle error state
 # follows the SQLite model (status returns + jmap_errmsg borrows).
 #
-# The library is built --app:lib --noMain: module globals are
-# uninitialised until jmap_init runs NimMain(). Every proc below that
-# allocates GC'd memory or returns a status therefore checks the init
-# latch first. Pure reads through a live handle and the *_free family
-# are exempt: a non-nil handle proves a constructor already ran the
-# latch. jmap_strerror and jmap_version take no handle and are the only
-# pre-init entry points.
+# There is no init call: the library is built --noMain, and the first
+# call into it starts the runtime. So every export begins with the
+# guard, which starts the runtime on that first call and answers as for
+# misuse once jmap_global_cleanup has run, without reading the handle it
+# was given: after cleanup a handle points into a torn-down runtime.
+# Five exports touch no Nim runtime state and never start it:
+# jmap_version, jmap_strerror, the two global setters and
+# jmap_global_cleanup. The H18 gate holds every other export to the
+# guard as its first statement.
 
 import std/[algorithm, strutils, tables]
+import jmap_client/internal/runtime
 
 type JmapStatus {.size: sizeof(cint).} = enum
   jsOk = 0
@@ -81,43 +84,36 @@ func asCint(s: JmapStatus): cint =
   ## The wire-stable ordinal a C caller's switch statement matches on.
   cint(ord(s))
 
-# The single process-wide latch: written once by
-# jmap_init, read to answer misuse when a consumer skips it. A bool in
-# BSS is zero (false) before NimMain runs, so reading it pre-init is
-# safe — which is the entire point.
-var l5Initialised = false
+template guardStarted(absent: untyped) =
+  ## The first statement of every export that may start the runtime.
+  ## ``absent`` is what the export answers after cleanup: ``JMAP_E_MISUSE``
+  ## for a status, otherwise what it answers for a NULL handle.
+  if enterLibrary() == rsFinalised:
+    return absent
 
-proc NimMain() {.importc, cdecl.}
-  ## The runtime's own initialiser; only jmap_init may call it, and once.
+template guardStartedVoid() =
+  ## ``guardStarted`` for an export that returns nothing.
+  if enterLibrary() == rsFinalised:
+    return
 
-# The compiler only emits a standalone NimDestroyGlobals when the target
-# is a static/dynamic library (see "Backend code calling Nim" in the Nim
-# manual) — for an ordinary `nim c` executable the same cleanup is
-# inlined straight into that program's own `main`. src/jmap_client.nim
-# is compiled both ways: as this library's --app:lib --noMain shared
-# object, and, unmodified, as the entry point every test module imports
-# as a plain executable. `--app:lib` and `--app:staticlib` both define
-# the `library` symbol (no other app type does), so guarding on
-# ``defined(library)`` keeps the latter linkable while matching exactly
-# the build shapes that actually emit the symbol.
-when defined(library):
-  proc NimDestroyGlobals() {.importc, cdecl.}
-    ## Undoes NimMain; only jmap_cleanup may call it.
+proc jmapGlobalSetAllocator(
+    allocator: pointer
+): cint {.exportc: "jmap_global_set_allocator", dynlib, cdecl, raises: [].} =
+  ## Never starts the runtime: the table can only be set while nothing
+  ## has been allocated yet.
+  setAllocator(allocator)
 
-proc jmapInit(): cint {.exportc: "jmap_init", dynlib, cdecl, raises: [].} =
-  ## Runs the Nim runtime's module initialisers exactly once. Everything
-  ## else in this section refuses to run before this has happened.
-  if not l5Initialised:
-    NimMain()
-    l5Initialised = true
-  asCint(jsOk)
+proc jmapGlobalSetFatalHandler(
+    handler: FatalHandler, userdata: pointer
+): cint {.exportc: "jmap_global_set_fatal_handler", dynlib, cdecl, raises: [].} =
+  ## Never starts the runtime, so a host can name its handler before
+  ## anything else and have it cover the start itself.
+  setFatalHandler(handler, userdata)
 
-proc jmapCleanup() {.exportc: "jmap_cleanup", dynlib, cdecl, raises: [].} =
-  ## Idempotent: a caller that never initialised finds this a no-op.
-  if l5Initialised:
-    when defined(library):
-      NimDestroyGlobals()
-    l5Initialised = false
+proc jmapGlobalCleanup() {.exportc: "jmap_global_cleanup", dynlib, cdecl, raises: [].} =
+  ## Never starts the runtime: cleanup before first use only closes the
+  ## library for good.
+  globalCleanup()
 
 func statusText(s: JmapStatus): cstring =
   ## cstring literals live in static storage — never freed, callable
@@ -153,7 +149,7 @@ proc jmapStrerror(
   cstring"unknown status code"
 
 proc jmapVersion(): cstring {.exportc: "jmap_version", dynlib, cdecl, raises: [].} =
-  ## A static literal, so callable before jmap_init unlike GC-touching exports.
+  ## A static literal, so it never needs the runtime started.
   cstring"0.2.0"
 
 type ErrorSlot {.ruleOff: "objects".} = object
@@ -389,8 +385,7 @@ proc jmapTransportNew(
 ): cint {.exportc: "jmap_transport_new", dynlib, cdecl, raises: [].} =
   ## Function-pointer validation only; newCTransport owns the vtable
   ## adaptation, so neither half carries the other's branches.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if outTransport.isNil or send.isNil:
     return asCint(jsMisuse)
   let built = newCTransport(send, close, userdata)
@@ -411,6 +406,7 @@ proc jmapTransportFree(
   ## fires the registered close callback exactly when the reference it
   ## drops here is the last one, even when close was registered with a
   ## NULL userdata.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -444,8 +440,7 @@ proc jmapClientNew(
 ): cint {.exportc: "jmap_client_new", dynlib, cdecl, raises: [].} =
   ## Pre-handle failures answer the bare status: there is no handle yet
   ## to carry a message; that is the accepted trade.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if outClient.isNil or sessionUrl.isNil or username.isNil or password.isNil:
     return asCint(jsMisuse)
   let connected = connectViaTransportGuard(sessionUrl, username, password, transport)
@@ -468,18 +463,24 @@ proc jmapClientFree(
 ) {.exportc: "jmap_client_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference; `=destroy` fires any attached transport's
   ## close.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
   deallocShared(handle)
+
+const NullClientMessage = cstring"null client handle"
+  ## jmap_errmsg's answer when it has no client to read, NULL or after
+  ## cleanup alike.
 
 proc jmapErrmsg(
     client: ptr JmapClientHandle
 ): cstring {.exportc: "jmap_errmsg", dynlib, cdecl, raises: [].} =
   ## Reports the most recently completed call's outcome, mirroring
   ## sqlite3_errmsg.
+  guardStarted(NullClientMessage)
   if client.isNil:
-    return cstring"null client handle"
+    return NullClientMessage
   if client[].err.status == jsOk:
     return cstring"no error"
   client[].err.message.cstring
@@ -495,6 +496,7 @@ proc jmapErrtype(
   ## the last outcome carried neither (no client, no error, or a failure
   ## of any other JmapError kind); never empty otherwise, so the two
   ## cannot be confused.
+  guardStarted(nil)
   if client.isNil:
     return nil
   if client[].err.wireErrorType.len == 0:
@@ -533,8 +535,7 @@ proc jmapClientPrimaryAccount(
 ): cint {.exportc: "jmap_client_primary_account", dynlib, cdecl, raises: [].} =
   ## A mail-less session has no primary account; that failure is
   ## reported here rather than at cache time, so enumeration still works.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outAccount.isNil:
@@ -554,8 +555,7 @@ proc jmapClientAccountCount(
 ): cint {.exportc: "jmap_client_account_count", dynlib, cdecl, raises: [].} =
   ## Triggers the lazy session fetch on first call; every later call
   ## reads the frozen cache.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outCount.isNil:
@@ -575,8 +575,8 @@ proc jmapClientAccountAt(
   ## still ``csize_t`` (unsigned), so a caller's ``SIZE_MAX`` underflow
   ## (e.g. ``n - 1`` on an empty cache) answers NULL instead of narrowing
   ## an out-of-``int64``-range value to ``int`` and raising a RangeDefect
-  ## across this ``raises: []`` boundary. No latch check: the handle came
-  ## from a constructor that ran one.
+  ## across this ``raises: []`` boundary.
+  guardStarted(nil)
   if client.isNil:
     return nil
   if client[].cacheState != scsReady:
@@ -624,7 +624,7 @@ proc newDebugTrampoline(fn: JmapDebugFn, userdata: pointer): DebugCallback =
   ## Builds the closure the substrate installs. Kept in its own proc
   ## so the closure environment's allocation is a call site the
   ## caller controls: it is reached only from the branch below that
-  ## already passed the latch and nil checks, never hoisted ahead of
+  ## already passed the guard and nil checks, never hoisted ahead of
   ## them the way an inline closure literal can be by the destructor
   ## injection pass.
   proc(
@@ -642,8 +642,7 @@ proc jmapSetDebugCallback(
 ): cint {.exportc: "jmap_set_debug_callback", dynlib, cdecl, raises: [].} =
   ## fn == NULL detaches; userdata threads through the trampoline
   ## unchanged, since the substrate's callback carries none of its own.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if fn.isNil:
@@ -831,8 +830,7 @@ proc jmapGetMailboxes(
 ): cint {.exportc: "jmap_get_mailboxes", dynlib, cdecl, raises: [].} =
   ## Fetches synchronously; the returned handle is a frozen snapshot,
   ## unaffected by any server state change after this call returns.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outMailboxes.isNil:
@@ -855,6 +853,7 @@ proc jmapMailboxesFree(
     handle: ptr JmapMailboxesHandle
 ) {.exportc: "jmap_mailboxes_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the fetched snapshot.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -864,6 +863,7 @@ proc jmapMailboxesCount(
     handle: ptr JmapMailboxesHandle
 ): csize_t {.exportc: "jmap_mailboxes_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if handle.isNil:
     return 0
   csize_t(handle[].items.len)
@@ -876,6 +876,7 @@ proc jmapMailboxesAt(
   ## the count while both are still ``csize_t`` (unsigned), so a caller's
   ## ``SIZE_MAX`` answers NULL instead of narrowing to ``int`` first and
   ## raising a RangeDefect across this ``raises: []`` boundary.
+  guardStarted(nil)
   if handle.isNil:
     return nil
   if i >= csize_t(handle[].items.len):
@@ -886,18 +887,21 @@ proc jmapMailboxId(
     mb: ptr MailboxItem
 ): cstring {.exportc: "jmap_mailbox_id", dynlib, cdecl, raises: [].} =
   ## Always populated: JMAP mints an id for every returned mailbox.
+  guardStarted(nil)
   if mb.isNil: nil else: mb[].id.cstring
 
 proc jmapMailboxName(
     mb: ptr MailboxItem
 ): cstring {.exportc: "jmap_mailbox_name", dynlib, cdecl, raises: [].} =
   ## Always populated: RFC 8621 §2 requires a non-empty name.
+  guardStarted(nil)
   if mb.isNil: nil else: mb[].name.cstring
 
 proc jmapMailboxRoleGet(
     mb: ptr MailboxItem
 ): cint {.exportc: "jmap_mailbox_role_get", dynlib, cdecl, raises: [].} =
   ## crNone is the absent state, not a tenth well-known role.
+  guardStarted(cint(ord(crNone)))
   if mb.isNil:
     cint(ord(crNone))
   else:
@@ -911,12 +915,14 @@ proc jmapMailboxRoleIdentifier(
   ## role's identifier can never collide with this absent sentinel. (A
   ## NULL ``mb`` still answers NULL, as with every getter in this
   ## section — that is a handle-nil guard, not a role-presence signal.)
+  guardStarted(nil)
   if mb.isNil: nil else: mb[].roleIdentifier.cstring
 
 proc jmapMailboxParentId(
     mb: ptr MailboxItem
 ): cstring {.exportc: "jmap_mailbox_parent_id", dynlib, cdecl, raises: [].} =
   ## NULL marks a top-level mailbox, not an unset field.
+  guardStarted(nil)
   if mb.isNil or mfParentId notin mb[].present:
     return nil
   mb[].parentId.cstring
@@ -925,18 +931,21 @@ proc jmapMailboxTotalEmails(
     mb: ptr MailboxItem
 ): int64 {.exportc: "jmap_mailbox_total_emails", dynlib, cdecl, raises: [].} =
   ## Always populated: a mailbox always carries a total count.
+  guardStarted(0'i64)
   if mb.isNil: 0'i64 else: mb[].totalEmails
 
 proc jmapMailboxUnreadEmails(
     mb: ptr MailboxItem
 ): int64 {.exportc: "jmap_mailbox_unread_emails", dynlib, cdecl, raises: [].} =
   ## Always populated: a mailbox always carries an unread count.
+  guardStarted(0'i64)
   if mb.isNil: 0'i64 else: mb[].unreadEmails
 
 proc jmapMailboxIsSubscribed(
     mb: ptr MailboxItem
 ): cint {.exportc: "jmap_mailbox_is_subscribed", dynlib, cdecl, raises: [].} =
   ## Always populated: subscription defaults false, never absent.
+  guardStarted(0)
   if mb.isNil: 0 else: mb[].subscribed
 
 proc jmapMailboxHasRight(
@@ -944,6 +953,7 @@ proc jmapMailboxHasRight(
 ): cint {.exportc: "jmap_mailbox_has_right", dynlib, cdecl, raises: [].} =
   ## Ordinal-matched like jmap_strerror: an out-of-range right answers
   ## 0, never a conversion defect.
+  guardStarted(0)
   if mb.isNil:
     return 0
   for r in CMailboxRight:
@@ -1052,8 +1062,7 @@ proc jmapGetEmails(
 ): cint {.exportc: "jmap_get_emails", dynlib, cdecl, raises: [].} =
   ## Fetches text bodies eagerly; there is no lazy body fetch on the
   ## returned handle.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outEmails.isNil:
@@ -1083,6 +1092,7 @@ proc jmapEmailsFree(
     handle: ptr JmapEmailsHandle
 ) {.exportc: "jmap_emails_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the fetched snapshot.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1092,6 +1102,7 @@ proc jmapEmailsCount(
     handle: ptr JmapEmailsHandle
 ): csize_t {.exportc: "jmap_emails_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if handle.isNil:
     0
   else:
@@ -1105,6 +1116,7 @@ proc jmapEmailsAt(
   ## (unsigned), so a caller's ``SIZE_MAX`` answers NULL instead of
   ## narrowing to ``int`` first and raising a RangeDefect across this
   ## ``raises: []`` boundary.
+  guardStarted(nil)
   if handle.isNil or i >= csize_t(handle[].items.len):
     return nil
   addr handle[].items[int(i)]
@@ -1113,6 +1125,7 @@ proc jmapEmailsNotfoundCount(
     handle: ptr JmapEmailsHandle
 ): csize_t {.exportc: "jmap_emails_notfound_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle has no missing ids, not a defect.
+  guardStarted(0)
   if handle.isNil:
     0
   else:
@@ -1125,6 +1138,7 @@ proc jmapEmailsNotfoundAt(
   ## unsigned-domain compare as ``jmapEmailsAt`` — narrowing ``i`` before
   ## the bounds check would raise a RangeDefect across this ``raises: []``
   ## boundary for a caller's ``SIZE_MAX``.
+  guardStarted(nil)
   if handle.isNil or i >= csize_t(handle[].notFound.len):
     return nil
   handle[].notFound[int(i)].cstring
@@ -1151,6 +1165,7 @@ proc jmapEmailId(
   ## future property-filtered path would answer NULL correctly rather
   ## than mis-borrow, instead of relying on a guarantee this proc cannot
   ## itself enforce.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1160,6 +1175,7 @@ proc jmapEmailThreadId(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_thread_id", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted threadId, not an empty string.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1169,6 +1185,7 @@ proc jmapEmailSubject(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_subject", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted subject, not an empty string.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1178,6 +1195,7 @@ proc jmapEmailFromEmail(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_from_email", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted the from address, not an empty string.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1188,6 +1206,7 @@ proc jmapEmailFromName(
 ): cstring {.exportc: "jmap_email_from_name", dynlib, cdecl, raises: [].} =
   ## NULL both when from is absent and when the address carries no
   ## display name.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1197,12 +1216,14 @@ proc jmapEmailPreview(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_preview", dynlib, cdecl, raises: [].} =
   ## Always populated: preview defaults to empty, never absent.
+  guardStarted(nil)
   if e.isNil: nil else: e[].preview.cstring
 
 proc jmapEmailReceivedAt(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_received_at", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted receivedAt, not an empty string.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1212,6 +1233,7 @@ proc jmapEmailTextBody(
     e: ptr EmailItem
 ): cstring {.exportc: "jmap_email_text_body", dynlib, cdecl, raises: [].} =
   ## NULL unless a text body was actually decoded from bodyValues.
+  guardStarted(nil)
   if e.isNil:
     nil
   else:
@@ -1221,6 +1243,7 @@ proc jmapEmailHasAttachment(
     e: ptr EmailItem
 ): cint {.exportc: "jmap_email_has_attachment", dynlib, cdecl, raises: [].} =
   ## Always populated: hasAttachment defaults false, never absent.
+  guardStarted(0)
   if e.isNil: 0 else: e[].hasAttachment
 
 type ThreadItem {.ruleOff: "objects".} = object
@@ -1240,8 +1263,7 @@ proc jmapGetThreads(
     outThreads: ptr ptr JmapThreadsHandle,
 ): cint {.exportc: "jmap_get_threads", dynlib, cdecl, raises: [].} =
   ## Fetches synchronously; the returned handle is a frozen snapshot.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outThreads.isNil:
@@ -1271,6 +1293,7 @@ proc jmapThreadsFree(
     handle: ptr JmapThreadsHandle
 ) {.exportc: "jmap_threads_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the fetched snapshot.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1280,6 +1303,7 @@ proc jmapThreadsCount(
     handle: ptr JmapThreadsHandle
 ): csize_t {.exportc: "jmap_threads_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if handle.isNil:
     0
   else:
@@ -1289,6 +1313,7 @@ proc jmapThreadsAt(
     handle: ptr JmapThreadsHandle, i: csize_t
 ): ptr ThreadItem {.exportc: "jmap_threads_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if handle.isNil or i >= csize_t(handle[].items.len):
     return nil
   addr handle[].items[int(i)]
@@ -1297,12 +1322,14 @@ proc jmapThreadId(
     th: ptr ThreadItem
 ): cstring {.exportc: "jmap_thread_id", dynlib, cdecl, raises: [].} =
   ## Always populated: JMAP mints an id for every returned thread.
+  guardStarted(nil)
   if th.isNil: nil else: th[].id.cstring
 
 proc jmapThreadEmailCount(
     th: ptr ThreadItem
 ): csize_t {.exportc: "jmap_thread_email_count", dynlib, cdecl, raises: [].} =
   ## A NULL thread is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if th.isNil:
     0
   else:
@@ -1312,6 +1339,7 @@ proc jmapThreadEmailAt(
     th: ptr ThreadItem, i: csize_t
 ): cstring {.exportc: "jmap_thread_email_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if th.isNil or i >= csize_t(th[].emailIds.len):
     return nil
   th[].emailIds[int(i)].cstring
@@ -1332,8 +1360,7 @@ proc jmapGetIdentities(
     outIdentities: ptr ptr JmapIdentitiesHandle,
 ): cint {.exportc: "jmap_get_identities", dynlib, cdecl, raises: [].} =
   ## Fetches synchronously; the returned handle is a frozen snapshot.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outIdentities.isNil:
@@ -1356,6 +1383,7 @@ proc jmapIdentitiesFree(
     handle: ptr JmapIdentitiesHandle
 ) {.exportc: "jmap_identities_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the fetched snapshot.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1365,6 +1393,7 @@ proc jmapIdentitiesCount(
     handle: ptr JmapIdentitiesHandle
 ): csize_t {.exportc: "jmap_identities_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if handle.isNil:
     0
   else:
@@ -1374,6 +1403,7 @@ proc jmapIdentitiesAt(
     handle: ptr JmapIdentitiesHandle, i: csize_t
 ): ptr IdentityItem {.exportc: "jmap_identities_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if handle.isNil or i >= csize_t(handle[].items.len):
     return nil
   addr handle[].items[int(i)]
@@ -1382,18 +1412,21 @@ proc jmapIdentityId(
     ident: ptr IdentityItem
 ): cstring {.exportc: "jmap_identity_id", dynlib, cdecl, raises: [].} =
   ## Always populated: JMAP mints an id for every returned identity.
+  guardStarted(nil)
   if ident.isNil: nil else: ident[].id.cstring
 
 proc jmapIdentityName(
     ident: ptr IdentityItem
 ): cstring {.exportc: "jmap_identity_name", dynlib, cdecl, raises: [].} =
   ## Always populated: name defaults to empty, never absent.
+  guardStarted(nil)
   if ident.isNil: nil else: ident[].name.cstring
 
 proc jmapIdentityEmail(
     ident: ptr IdentityItem
 ): cstring {.exportc: "jmap_identity_email", dynlib, cdecl, raises: [].} =
   ## Always populated and immutable after the identity was created.
+  guardStarted(nil)
   if ident.isNil: nil else: ident[].email.cstring
 
 type VacationField = enum
@@ -1426,8 +1459,7 @@ proc jmapGetVacation(
   ## list length is reported as JMAP_E_PROTOCOL rather than guessed at —
   ## reading just the first entry of a wrongly-shaped list would risk
   ## silently pairing fields from unrelated records into one view.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outVacation.isNil:
@@ -1459,6 +1491,7 @@ proc jmapVacationFree(
     handle: ptr JmapVacationHandle
 ) {.exportc: "jmap_vacation_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the fetched snapshot.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1468,12 +1501,14 @@ proc jmapVacationIsEnabled(
     v: ptr JmapVacationHandle
 ): cint {.exportc: "jmap_vacation_is_enabled", dynlib, cdecl, raises: [].} =
   ## Always populated: isEnabled defaults false, never absent.
+  guardStarted(0)
   if v.isNil: 0 else: v[].enabled
 
 proc jmapVacationSubject(
     v: ptr JmapVacationHandle
 ): cstring {.exportc: "jmap_vacation_subject", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted subject, not an empty string.
+  guardStarted(nil)
   if v.isNil or vfSubject notin v[].present:
     return nil
   v[].subject.cstring
@@ -1482,6 +1517,7 @@ proc jmapVacationTextBody(
     v: ptr JmapVacationHandle
 ): cstring {.exportc: "jmap_vacation_text_body", dynlib, cdecl, raises: [].} =
   ## NULL when the server omitted textBody, not an empty string.
+  guardStarted(nil)
   if v.isNil or vfTextBody notin v[].present:
     return nil
   v[].textBody.cstring
@@ -1537,8 +1573,6 @@ proc runEmailWrite(
 ): cint =
   ## Shared body of the three unary write entry points; move carries an
   ## extra argument and gets its own proc below.
-  if not l5Initialised:
-    return asCint(jsMisuse)
   if client.isNil:
     return asCint(jsMisuse)
   if outResult.isNil:
@@ -1576,6 +1610,7 @@ proc jmapMarkEmailsRead(
 ): cint {.exportc: "jmap_mark_emails_read", dynlib, cdecl, raises: [].} =
   ## A thin op-selecting wrapper; runEmailWrite carries the boundary
   ## checks shared by every unary email write.
+  guardStarted(asCint(jsMisuse))
   runEmailWrite(client, accountId, ids, n, ewMarkRead, outResult)
 
 proc jmapMarkEmailsUnread(
@@ -1587,6 +1622,7 @@ proc jmapMarkEmailsUnread(
 ): cint {.exportc: "jmap_mark_emails_unread", dynlib, cdecl, raises: [].} =
   ## A thin op-selecting wrapper; runEmailWrite carries the boundary
   ## checks shared by every unary email write.
+  guardStarted(asCint(jsMisuse))
   runEmailWrite(client, accountId, ids, n, ewMarkUnread, outResult)
 
 proc jmapMoveEmails(
@@ -1599,8 +1635,7 @@ proc jmapMoveEmails(
 ): cint {.exportc: "jmap_move_emails", dynlib, cdecl, raises: [].} =
   ## Not routed through runEmailWrite: the extra mailbox_id argument
   ## needs its own NULL check and its own parse.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outResult.isNil:
@@ -1636,12 +1671,14 @@ proc jmapDestroyEmails(
 ): cint {.exportc: "jmap_destroy_emails", dynlib, cdecl, raises: [].} =
   ## A thin op-selecting wrapper; runEmailWrite carries the boundary
   ## checks shared by every unary email write.
+  guardStarted(asCint(jsMisuse))
   runEmailWrite(client, accountId, ids, n, ewDestroy, outResult)
 
 proc jmapSetResultFree(
     handle: ptr JmapSetResultHandle
 ) {.exportc: "jmap_set_result_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the set outcome.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1651,6 +1688,7 @@ proc jmapSetResultUpdatedCount(
     r: ptr JmapSetResultHandle
 ): csize_t {.exportc: "jmap_set_result_updated_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if r.isNil:
     0
   else:
@@ -1660,6 +1698,7 @@ proc jmapSetResultUpdatedAt(
     r: ptr JmapSetResultHandle, i: csize_t
 ): cstring {.exportc: "jmap_set_result_updated_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if r.isNil or i >= csize_t(r[].updated.len):
     return nil
   r[].updated[int(i)].cstring
@@ -1668,6 +1707,7 @@ proc jmapSetResultDestroyedCount(
     r: ptr JmapSetResultHandle
 ): csize_t {.exportc: "jmap_set_result_destroyed_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if r.isNil:
     0
   else:
@@ -1677,6 +1717,7 @@ proc jmapSetResultDestroyedAt(
     r: ptr JmapSetResultHandle, i: csize_t
 ): cstring {.exportc: "jmap_set_result_destroyed_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if r.isNil or i >= csize_t(r[].destroyed.len):
     return nil
   r[].destroyed[int(i)].cstring
@@ -1685,6 +1726,7 @@ proc jmapSetResultFailureCount(
     r: ptr JmapSetResultHandle
 ): csize_t {.exportc: "jmap_set_result_failure_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if r.isNil:
     0
   else:
@@ -1694,6 +1736,7 @@ proc jmapSetResultFailureIdAt(
     r: ptr JmapSetResultHandle, i: csize_t
 ): cstring {.exportc: "jmap_set_result_failure_id_at", dynlib, cdecl, raises: [].} =
   ## Out-of-range is NULL, not a defect: pure reads never fail.
+  guardStarted(nil)
   if r.isNil or i >= csize_t(r[].failures.len):
     return nil
   r[].failures[int(i)].id.cstring
@@ -1702,6 +1745,7 @@ proc jmapSetResultFailureTypeAt(
     r: ptr JmapSetResultHandle, i: csize_t
 ): cstring {.exportc: "jmap_set_result_failure_type_at", dynlib, cdecl, raises: [].} =
   ## The lossless wire error type string, not a translated message.
+  guardStarted(nil)
   if r.isNil or i >= csize_t(r[].failures.len):
     return nil
   r[].failures[int(i)].errorType.cstring
@@ -1747,8 +1791,7 @@ proc jmapVacationUpdateNew(
 ): cint {.exportc: "jmap_vacation_update_new", dynlib, cdecl, raises: [].} =
   ## Starts with every property untouched, so a patch never carries a
   ## property the caller did not name.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if outUpdate.isNil:
     return asCint(jsMisuse)
   outUpdate[] = createShared(JmapVacationUpdateHandle)
@@ -1760,7 +1803,8 @@ proc jmapVacationUpdateSetEnabled(
   ## The two-arm enum is the whole domain: RFC 8621 section 8 types
   ## isEnabled as a Boolean, so there is no clear-to-null arm here and
   ## an ordinal outside the enum is a caller bug, not a value.
-  if not l5Initialised or update.isNil:
+  guardStarted(asCint(jsMisuse))
+  if update.isNil:
     return asCint(jsMisuse)
   if state notin [cint(0), cint(1)]:
     return asCint(jsMisuse)
@@ -1774,7 +1818,8 @@ proc jmapVacationUpdateSetSubject(
   ## the C surface unable to ask for something the wire type allows.
   ## The update carries no error slot, so the status is the whole
   ## diagnosis.
-  if not l5Initialised or update.isNil:
+  guardStarted(asCint(jsMisuse))
+  if update.isNil:
     return asCint(jsMisuse)
   update[].subject = Opt.some(clearableString(subject))
   asCint(jsOk)
@@ -1786,7 +1831,8 @@ proc jmapVacationUpdateSetTextBody(
   ## the C surface unable to ask for something the wire type allows.
   ## The update carries no error slot, so the status is the whole
   ## diagnosis.
-  if not l5Initialised or update.isNil:
+  guardStarted(asCint(jsMisuse))
+  if update.isNil:
     return asCint(jsMisuse)
   update[].textBody = Opt.some(clearableString(textBody))
   asCint(jsOk)
@@ -1796,6 +1842,7 @@ proc jmapVacationUpdateFree(
 ) {.exportc: "jmap_vacation_update_free", dynlib, cdecl, raises: [].} =
   ## Drops the patch; safe either before or after a set call has
   ## consumed it, since that call copies what it needs.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1814,8 +1861,7 @@ proc jmapSetVacation(
   ## before the call rather than travelling as an empty patch — the
   ## substrate's seal refuses it too, and answering here keeps the C
   ## contract true whatever the substrate later chooses.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outResult.isNil:
@@ -1844,8 +1890,7 @@ proc jmapGetEmailState(
   ## The current Email state string; hand it back unchanged as
   ## since_state on the next sync call. Bootstraps with an empty-ids
   ## Email/get, so a first cursor costs no email payload.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outState.isNil:
@@ -1878,8 +1923,7 @@ proc jmapSyncEmails(
 ): cint {.exportc: "jmap_sync_emails", dynlib, cdecl, raises: [].} =
   ## Changes plus the two Email/get fetches in one round trip, so a
   ## caller never juggles three calls for a single sync step.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outSync.isNil:
@@ -1916,6 +1960,7 @@ proc jmapSyncFree(
 ) {.exportc: "jmap_sync_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the sync outcome, including its two
   ## nested email handles.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -1927,6 +1972,7 @@ proc jmapSyncOldState(
   ## Always populated: every sync response echoes the state it started
   ## from. Owned by the sync handle, not the client — unaffected by any
   ## later call on the client that produced it.
+  guardStarted(nil)
   if s.isNil: nil else: s[].oldState.cstring
 
 proc jmapSyncNewState(
@@ -1935,6 +1981,7 @@ proc jmapSyncNewState(
   ## Always populated: every sync response echoes the state it now
   ## sits at. Owned by the sync handle, not the client — unaffected by
   ## any later call on the client that produced it.
+  guardStarted(nil)
   if s.isNil: nil else: s[].newState.cstring
 
 proc jmapSyncHasMore(
@@ -1942,12 +1989,14 @@ proc jmapSyncHasMore(
 ): cint {.exportc: "jmap_sync_has_more", dynlib, cdecl, raises: [].} =
   ## Always populated: signals whether another sync call is needed to
   ## catch up.
+  guardStarted(0)
   if s.isNil: 0 else: s[].hasMore
 
 proc jmapSyncDestroyedCount(
     s: ptr JmapSyncHandle
 ): csize_t {.exportc: "jmap_sync_destroyed_count", dynlib, cdecl, raises: [].} =
   ## A NULL handle is empty, not a defect: pure reads never fail.
+  guardStarted(0)
   if s.isNil:
     0
   else:
@@ -1961,6 +2010,7 @@ proc jmapSyncDestroyedAt(
   ## (unsigned), so a caller's ``SIZE_MAX`` answers NULL instead of
   ## narrowing to ``int`` first and raising a RangeDefect across this
   ## ``raises: []`` boundary.
+  guardStarted(nil)
   if s.isNil or i >= csize_t(s[].destroyed.len):
     return nil
   s[].destroyed[int(i)].cstring
@@ -1970,6 +2020,7 @@ proc jmapSyncCreated(
 ): ptr JmapEmailsHandle {.exportc: "jmap_sync_created", dynlib, cdecl, raises: [].} =
   ## A borrow into the sync handle's own storage, freed only when the
   ## sync handle is.
+  guardStarted(nil)
   if s.isNil:
     nil
   else:
@@ -1980,6 +2031,7 @@ proc jmapSyncUpdated(
 ): ptr JmapEmailsHandle {.exportc: "jmap_sync_updated", dynlib, cdecl, raises: [].} =
   ## A borrow into the sync handle's own storage, freed only when the
   ## sync handle is.
+  guardStarted(nil)
   if s.isNil:
     nil
   else:
@@ -1999,8 +2051,7 @@ proc jmapQueryNew(
     outQuery: ptr ptr JmapQueryHandle
 ): cint {.exportc: "jmap_query_new", dynlib, cdecl, raises: [].} =
   ## Starts with no filter or sort selected; every set call is opt-in.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if outQuery.isNil:
     return asCint(jsMisuse)
   outQuery[] = createShared(JmapQueryHandle)
@@ -2013,6 +2064,7 @@ proc jmapQueryFree(
   ## call has consumed it. Declared before ``querySpec``, not after: see
   ## that func's docstring for why moving this destroy call below the
   ## copy it currently precedes reintroduces a spurious raises error.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -2116,7 +2168,8 @@ proc jmapQuerySetStr(
   ## here rather than carried as a string to the call site. The query
   ## handle has no error slot (it is a transient spec), so the status is
   ## the whole diagnosis.
-  if not l5Initialised or query.isNil or value.isNil:
+  guardStarted(asCint(jsMisuse))
+  if query.isNil or value.isNil:
     return asCint(jsMisuse)
   var cond = accumulated(query)
   case opt
@@ -2137,7 +2190,8 @@ proc jmapQuerySetU32(
 ): cint {.exportc: "jmap_query_set_u32", dynlib, cdecl, raises: [].} =
   ## A dispatch table over the three u32 options; each helper owns its
   ## own boundary construction, so no ordinal nest lives here.
-  if not l5Initialised or query.isNil:
+  guardStarted(asCint(jsMisuse))
+  if query.isNil:
     return asCint(jsMisuse)
   case opt
   of cint(2): # JMAP_Q_LIMIT
@@ -2159,8 +2213,7 @@ proc jmapQueryEmails(
   ## parsed and validated by its setters, so nothing is lowered here; an
   ## absent query pointer runs an unfiltered, unsorted, unbounded query —
   ## permitted, not a defect.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outEmails.isNil:
@@ -2221,11 +2274,10 @@ proc jmapMessageNew(
     outMessage: ptr ptr JmapMessageHandle
 ): cint {.exportc: "jmap_message_new", dynlib, cdecl, raises: [].} =
   ## Every slot starts unset; a send names what it needs and nothing is
-  ## assumed on the caller's behalf. The latch is checked before the
+  ## assumed on the caller's behalf. The guard runs before the
   ## allocation, not after: with --noMain the allocator's globals are
-  ## not up until jmap_init has run NimMain.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  ## not up until the guard has started the runtime.
+  guardStarted(asCint(jsMisuse))
   if outMessage.isNil:
     return asCint(jsMisuse)
   outMessage[] = createShared(JmapMessageHandle)
@@ -2237,6 +2289,7 @@ proc jmapMessageFree(
   ## Drops the message; safe to free either before or after a send has
   ## consumed it, since the send copies what it needs into the
   ## substrate's own records.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -2355,10 +2408,11 @@ proc jmapMessageSetStr(
 ): cint {.exportc: "jmap_message_set_str", dynlib, cdecl, raises: [].} =
   ## Two families, split by how the value is validated rather than by
   ## how it is spelled in C: an id is parsed here, a free-text value is
-  ## not. The latch is checked before ``$value`` allocates. Neither
+  ## not. The guard runs before ``$value`` allocates. Neither
   ## helper recognises the other's ordinals, so an option outside the
   ## enum falls out of whichever it reaches as misuse.
-  if not l5Initialised or message.isNil or value.isNil:
+  guardStarted(asCint(jsMisuse))
+  if message.isNil or value.isNil:
     return asCint(jsMisuse)
   if opt <= cint(2):
     setMessageId(message, opt, value)
@@ -2388,9 +2442,10 @@ proc jmapMessageAddStr(
 ): cint {.exportc: "jmap_message_add_str", dynlib, cdecl, raises: [].} =
   ## Append is a verb of its own so that neither verb's meaning depends
   ## on which ordinal it was handed: set replaces a role outright, add
-  ## extends one. Same guard order as the setter, and the latch is
-  ## checked before ``$value`` allocates.
-  if not l5Initialised or message.isNil or value.isNil:
+  ## extends one. Same guard order as the setter, so the runtime is
+  ## started before ``$value`` allocates.
+  guardStarted(asCint(jsMisuse))
+  if message.isNil or value.isNil:
     return asCint(jsMisuse)
   addMessageRecipient(message, opt, value)
 
@@ -2412,8 +2467,7 @@ proc jmapSend(
   ## An incomplete message is refused here, before any request is built,
   ## and the client's error slot carries the name the message handle has
   ## nowhere to put.
-  if not l5Initialised:
-    return asCint(jsMisuse)
+  guardStarted(asCint(jsMisuse))
   if client.isNil:
     return asCint(jsMisuse)
   if outResult.isNil:
@@ -2444,6 +2498,7 @@ proc jmapSendResultFree(
     handle: ptr JmapSendResultHandle
 ) {.exportc: "jmap_send_result_free", dynlib, cdecl, raises: [].} =
   ## Drops the last reference to the send outcome.
+  guardStartedVoid()
   if handle.isNil:
     return
   `=destroy`(handle[])
@@ -2453,10 +2508,12 @@ proc jmapSendResultEmailId(
     r: ptr JmapSendResultHandle
 ): cstring {.exportc: "jmap_send_result_email_id", dynlib, cdecl, raises: [].} =
   ## Always populated: the id of the drafted email that was submitted.
+  guardStarted(nil)
   if r.isNil: nil else: r[].emailId.cstring
 
 proc jmapSendResultSubmissionId(
     r: ptr JmapSendResultHandle
 ): cstring {.exportc: "jmap_send_result_submission_id", dynlib, cdecl, raises: [].} =
   ## Always populated: the id of the EmailSubmission this send created.
+  guardStarted(nil)
   if r.isNil: nil else: r[].submissionId.cstring
