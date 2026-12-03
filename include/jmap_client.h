@@ -5,9 +5,9 @@
  *
  * There is no initialisation call. The first call into the library
  * starts it, from any thread, and any number of threads may make their
- * first call at the same moment. jmap_version() and jmap_strerror()
- * never start it. jmap_global_cleanup() tears it down at process exit
- * and is optional.
+ * first call at the same moment. jmap_version(), jmap_strerror() and
+ * the three jmap_global_*() functions never start it.
+ * jmap_global_cleanup() tears it down at process exit and is optional.
  *
  * Every function that can fail returns a jmap_status. Results come back
  * through out-parameters. A call that fails leaves its out-parameters
@@ -91,10 +91,10 @@ typedef void (*jmap_fatal_fn_t)(void *userdata, const char *reason);
  * the call. Its userdata may be NULL; its function members may not.
  *
  * It can succeed once per process, and only before the library has
- * started, so call it before any function other than jmap_version()
- * and jmap_strerror(). It returns JMAP_OK, or JMAP_E_MISUSE and changes
- * nothing for a NULL table, a NULL function member, a second call, or a
- * call after the library has started or been cleaned up. If another
+ * started, so call it before any function that starts the library. It
+ * returns JMAP_OK, or JMAP_E_MISUSE and changes nothing for a NULL
+ * table, a NULL function member, a second call, or a call after the
+ * library has started or been cleaned up. If another
  * thread makes the library's first call at the same moment, either this
  * call succeeds and the library uses the table from its first
  * allocation, or it returns JMAP_E_MISUSE and the library never uses
@@ -108,8 +108,9 @@ jmap_status jmap_global_set_allocator(const jmap_allocator_t *allocator);
  * NULL.
  *
  * It can succeed once per process, before or after the library has
- * started. It returns JMAP_OK, or JMAP_E_MISUSE and changes nothing for
- * a NULL handler or a second call. It never starts the library.
+ * started, and also after jmap_global_cleanup(). It returns JMAP_OK,
+ * or JMAP_E_MISUSE and changes nothing for a NULL handler or a second
+ * call. It never starts the library.
  */
 jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t handler,
                                           void *userdata);
@@ -121,10 +122,12 @@ jmap_status jmap_global_set_fatal_handler(jmap_fatal_fn_t handler,
  * the library has started, it does not start it. A second call does
  * nothing.
  *
- * Make no call after it except jmap_version() and jmap_strerror(),
- * which still answer. The library never restarts. A call that breaks
- * this rule gets a predictable answer rather than a crash: a function
- * that returns a jmap_status returns JMAP_E_MISUSE, any other function
+ * After it, call only jmap_version(), jmap_strerror(),
+ * jmap_global_set_fatal_handler() and jmap_global_cleanup(), which
+ * behave as they always do; jmap_global_set_allocator() returns
+ * JMAP_E_MISUSE. The library never restarts. Any other function called
+ * after it gets a predictable answer rather than a crash: one that
+ * returns a jmap_status returns JMAP_E_MISUSE, one that reads a handle
  * returns what it returns for a NULL handle without reading the handle
  * it was given, and a jmap_*_free function does nothing.
  */

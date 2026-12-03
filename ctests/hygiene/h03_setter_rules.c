@@ -139,6 +139,19 @@ static int fatal_after_first_use(void) {
   return clean_child(body_fatal_after_first_use);
 }
 
+/* Cleanup closes the allocator table for good, but a fatal handler can
+ * still be named afterwards: it has nothing to tear down. */
+static void body_fatal_after_cleanup(int marker_fd) {
+  (void)marker_fd;
+  EXPECT(canned_workload() == 0);
+  jmap_global_cleanup();
+  EXPECT(jmap_global_set_fatal_handler(quiet_handler, NULL) == JMAP_OK);
+  EXPECT(jmap_global_set_fatal_handler(quiet_handler, NULL) == JMAP_E_MISUSE);
+}
+static int fatal_after_cleanup(void) {
+  return clean_child(body_fatal_after_cleanup);
+}
+
 /* ---- two threads racing the same setter ---- */
 
 static pthread_barrier_t pair_barrier;
@@ -205,6 +218,7 @@ int main(void) {
       CASE(fatal_null),
       CASE(fatal_twice),
       CASE(fatal_after_first_use),
+      CASE(fatal_after_cleanup),
       CASE(setters_race),
   };
   int failed = 0;
