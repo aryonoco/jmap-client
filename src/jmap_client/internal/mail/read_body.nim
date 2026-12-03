@@ -251,15 +251,16 @@ proc requireLeaf(
     r.failMissing("blobId")
 
 proc charsetOf(
-    r: var JmapReader, wire: var PartWire
-): Opt[string] {.raises: [JmapReadError].} =
+    r: var JmapReader, wire: var PartWire, v: var Opt[string]
+) {.raises: [JmapReadError].} =
   ## The charset sent, or the implicit one of a ``text/*`` part. The
   ## implicit one is charged as a copy, though a literal may share its
   ## octets.
   if wire.charset.isSome or not startsWithFolded(wire.`type`, textPrefix):
-    return move(wire.charset)
+    v = move(wire.charset)
+    return
   r.charge(stringOctets(implicitCharset.len))
-  Opt.some(implicitCharset)
+  v = Opt.some(implicitCharset)
 
 func orEmpty[T](o: sink Opt[seq[T]]): seq[T] =
   ## The list held, moved out, or the empty list.
@@ -281,6 +282,9 @@ proc build(
   ## found; the ``type`` the lexer read names it too, as both keep the last
   ## of a repeated member.
   var pieces = wire
+  # No input is known to reach this: both read the last ``type`` the same
+  # way. Were they ever to differ, the input is at fault, not the library,
+  # so it is refused as a violation rather than ending the host as a Defect.
   if startsWithFolded(pieces.`type`, multipartPrefix) != container:
     r.failAt(
       "type",
@@ -288,13 +292,14 @@ proc build(
         kind: svkSyntax, syntaxDetail: "the scanner and the lexer read the type apart"
       ),
     )
-  let charset = r.charsetOf(pieces)
+  var charset = Opt.none(string)
+  r.charsetOf(pieces, charset)
   if container:
     v = EmailBodyPart(
       headers: orEmpty(move(pieces.headers)),
       name: move(pieces.name),
       contentType: move(pieces.`type`),
-      charset: charset,
+      charset: move(charset),
       disposition: move(pieces.disposition),
       cid: move(pieces.cid),
       language: move(pieces.language),
@@ -308,7 +313,7 @@ proc build(
       headers: orEmpty(move(pieces.headers)),
       name: move(pieces.name),
       contentType: move(pieces.`type`),
-      charset: charset,
+      charset: move(charset),
       disposition: move(pieces.disposition),
       cid: move(pieces.cid),
       language: move(pieces.language),

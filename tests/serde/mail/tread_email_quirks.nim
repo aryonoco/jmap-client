@@ -165,7 +165,7 @@ testCase headersAskedForByName:
   let email = Email
     .fromWireText(
       """{"header:Subject:asText":"s","header:From:asAddresses:all":null,""" &
-        """"header:To:asAddresses:all":"x","header:X-A:asText":5}"""
+        """"header:X-A:asText":5}"""
     )
     .get()
   let single = email.requestedHeaders.get()
@@ -175,13 +175,16 @@ testCase headersAskedForByName:
   # Task 12: a single value of the wrong kind reads as its form's none.
   let other = single.get(parseHeaderPropertyName("header:X-A:asText").get()).get()
   doAssert other.textValue.isNone
-  # ``:all`` is always a list on the wire (RFC 8621 §4.1.3); ``null`` and
-  # another kind read as the empty list, as any member the wire may omit
-  # reads as its default.
+  # ``:all`` is always a list on the wire (RFC 8621 §4.1.3). ``null`` reads
+  # as the empty list, as the tree decoder read it; another kind is refused,
+  # since only the map is optional and an entry's list is not.
   let all = email.requestedHeadersAll.get()
-  doAssert all.len == 2
+  doAssert all.len == 1
   for values in all.values:
     doAssert values.len == 0
+  let notList = Email.fromWireText("""{"header:To:asAddresses:all":"x"}""").error()
+  doAssert notList.violation.kind == svkWrongKind
+  doAssert $notList.violation.path == "/header:To:asAddresses:all"
   # Not asked for is none, apart from asked for and empty.
   doAssert Email.fromWireText("{}").get().requestedHeaders.isNone
   # The same header named twice, in any case, is one entry: the last.

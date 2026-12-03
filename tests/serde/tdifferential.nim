@@ -496,20 +496,12 @@ block byDesign:
   doAssert parseHeaderValue(hfAddresses, %"x").isErr
   doAssert HeaderValue.fromWire(hfAddresses, %"x").get().addresses.isNone
   # The email shapes: metadata, convenience headers and body members of the
-  # wrong kind read as none, absent or their default; a header asked for
-  # with ``:all`` reads as the empty list.
-  let email = %*{
-    "size": "1",
-    "headers": {},
-    "hasAttachment": "no",
-    "header:From:asAddresses:all": "x",
-  }
+  # wrong kind read as none, absent or their default.
+  let email = %*{"size": "1", "headers": {}, "hasAttachment": "no"}
   doAssert Email.fromJson(email).isErr
   let typedEmail = Email.fromWire(email).get()
   doAssert typedEmail.size.isNone and typedEmail.headers.isNone
   doAssert not typedEmail.hasAttachment
-  for values in typedEmail.requestedHeadersAll.get().values:
-    doAssert values.len == 0
   let partialEmail = %*{"id": 1, "subject": 2, "bodyStructure": []}
   doAssert PartialEmail.fromJson(partialEmail).isErr
   let typedPartialEmail = PartialEmail.fromWire(partialEmail).get()

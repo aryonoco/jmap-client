@@ -109,13 +109,15 @@ proc readAllInstances(
     r: var JmapReader, form: HeaderForm, v: var seq[HeaderValue]
 ) {.rd.} =
   ## Every instance of a header, in ``form``. RFC 8621 §4.1.3 sends an
-  ## empty list for a header the message lacks; ``null`` or another kind
-  ## reads as that empty list too, as any member the wire may omit reads as
-  ## its default.
-  if r.kind() != jkArray:
+  ## empty list for a header the message lacks. ``null`` reads as that
+  ## empty list, as the tree decoder read it; another kind is refused, as
+  ## only the map of headers is optional, not the list a requested header
+  ## maps to.
+  if r.kind() == jkNull:
     r.skipValue()
     v = @[]
     return
+  r.expectKind(jkArray)
   let count = r.countAhead()
   r.charge(seqOctets(count, sizeof(HeaderValue)))
   var items = newSeqOfCap[HeaderValue](count)
