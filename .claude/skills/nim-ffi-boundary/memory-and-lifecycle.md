@@ -313,7 +313,9 @@ what the export answers for a NULL handle for an accessor -- before
 reading the handle it was given, which points into a torn-down runtime.
 `guardStartedVoid()` is the same for an export that returns nothing. H18
 (`just lint-c-header`) fails an export that does not begin with one of
-them and is not one of the five. Do not add a new `{.exportc.}` that
+them and is not one of the five, and an export the header declares as
+returning `jmap_status` whose guard is anything but
+`guardStarted(asCint(jsMisuse))`. Do not add a new `{.exportc.}` that
 starts with anything else.
 
 **Lifecycle**, process-wide: Unstarted (allocator table open) -> Started

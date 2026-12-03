@@ -26,9 +26,13 @@
 ## longer does, and nothing else notices: the function works in every
 ## test that happens to call something else first. The five exports
 ## that must never start the runtime are held to the opposite rule: the
-## guard may not appear in them at all. The body is read as text, from
-## the line after the pragma to the next line that starts in column one,
-## skipping doc-comment lines.
+## guard may not appear in them at all. An export the header declares
+## as returning ``jmap_status`` must hand the guard exactly
+## ``asCint(jsMisuse)``: after cleanup a status call reports misuse, and
+## any other absent value would read to the caller as some unrelated
+## status, ``0`` as ``JMAP_OK``. The body is read as text, from the line
+## after the pragma to the next line that starts in column one, skipping
+## doc-comment lines.
 ##
 ## What this lint does NOT check is that a declaration's TYPES match the
 ## Nim proc's; ``tests/lint/h20_c_header_types.nim`` does that.
@@ -56,6 +60,8 @@ const
   GuardMarker = "guardStarted"
   GuardCall = "guardStarted("
   GuardVoidCall = "guardStartedVoid()"
+  StatusType = "jmap_status"
+  StatusGuardCall = "guardStarted(asCint(jsMisuse))"
   NonStarting = [
     "jmap_version", "jmap_strerror", "jmap_global_set_allocator",
     "jmap_global_set_fatal_handler", "jmap_global_cleanup",
@@ -98,23 +104,32 @@ proc firstStatement(body: openArray[string]): string =
       return line.strip()
   ""
 
-proc guardFinding(name: string, body: openArray[string]): string =
+proc guardFinding(
+    name: string, body: openArray[string], statusReturning: HashSet[string]
+): string =
   ## Why ``name``'s body breaks the guard rule, or "" if it keeps it.
   if name in NonStarting:
     if body.anyIt(GuardMarker in it):
       return name & " must never start the runtime but contains the guard"
     return ""
   let first = firstStatement(body)
+  if name in statusReturning:
+    if first == StatusGuardCall:
+      return ""
+    return
+      name & " returns " & StatusType & " but does not begin with " & StatusGuardCall &
+      " (first statement: " & first & ")"
   if first.startsWith(GuardCall) or first == GuardVoidCall:
     return ""
   name & " does not begin with the guard (first statement: " & first & ")"
 
 proc exportcInventory(
-    source: string
+    source: string, statusReturning: HashSet[string]
 ): tuple[names: HashSet[string], violations, unguarded: seq[string]] =
   ## Collects every exported C name in ``source``, reports the pragma
   ## lists that are missing one of the four mandatory pragmas, and the
-  ## exports that break the guard rule.
+  ## exports that break the guard rule. ``statusReturning`` names the
+  ## functions the header declares as returning ``jmap_status``.
   var names = initHashSet[string]()
   var violations: seq[string] = @[]
   var unguarded: seq[string] = @[]
@@ -132,17 +147,26 @@ proc exportcInventory(
     for required in RequiredPragmas:
       if required notin pragma:
         violations.add(name & " is missing " & required)
-    let finding = guardFinding(name, procBody(source, pragmaEnd))
+    let finding = guardFinding(name, procBody(source, pragmaEnd), statusReturning)
     if finding.len > 0:
       unguarded.add(finding)
     idx = source.find(ExportcMarker, pragmaEnd)
   (names: names, violations: violations, unguarded: unguarded)
 
-proc declaredFunctions(): HashSet[string] =
-  ## The names of every function ``include/jmap_client.h`` declares.
-  parseHeader(readHeaderSource(RepoRoot))
-    .filterIt(it.section == secFunctions)
-    .mapIt(it.name).toHashSet
+proc declaredFunctions(): tuple[names, statusReturning: HashSet[string]] =
+  ## The names of every function ``include/jmap_client.h`` declares, and
+  ## of those among them that return ``jmap_status``.
+  var names = initHashSet[string]()
+  var statusReturning = initHashSet[string]()
+  for decl in parseHeader(readHeaderSource(RepoRoot)):
+    case decl.section
+    of secFunctions:
+      names.incl(decl.name)
+      if decl.returnType == StatusType:
+        statusReturning.incl(decl.name)
+    of secMacros, secTypes, secEnums:
+      discard
+  (names: names, statusReturning: statusReturning)
 
 proc reportAll(label: string, names: seq[string]) =
   ## Prints one classified group of names, sorted for a stable report.
@@ -156,8 +180,9 @@ proc reportAll(label: string, names: seq[string]) =
 proc main() =
   ## Compares the two inventories in both directions, audits the pragma
   ## lists, and exits non-zero on any divergence.
-  let (exported, violations, unguarded) = exportcInventory(nimSources())
-  let declared = declaredFunctions()
+  let (declared, statusReturning) = declaredFunctions()
+  let (exported, violations, unguarded) =
+    exportcInventory(nimSources(), statusReturning)
   # Two empty inventories agree, and agreeing on nothing is how a gate
   # stops being one: a scan that finds no exportc and a parse that finds
   # no declaration would report a clean match. Neither side is ever
