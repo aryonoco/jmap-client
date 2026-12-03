@@ -1669,3 +1669,7 @@
 ## WireDirection [jmap_client/internal/client]
   wdSend
   wdReceive
+
+## WireMap [jmap_client/internal/types/wire_containers]
+
+## WireSet [jmap_client/internal/types/wire_containers]

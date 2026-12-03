@@ -1739,6 +1739,25 @@ func toInt (i: Idx): int
 func toNatural (i: Idx): Natural
 template validateUniqueByIt (s: untyped, keyExpr: untyped, typeName, emptyMsg, dupMsg: string): seq[ValidationError]
 
+## jmap_client/internal/types/wire_containers
+func $ [K; V](m: WireMap[K, V]): string
+func $ [T](s: WireSet[T]): string
+func == [K; V](a, b: WireMap[K, V]): bool
+func == [T](a, b: WireSet[T]): bool
+type WireMap [K; V]
+type WireSet [T]
+func contains [K; V](m: WireMap[K, V], key: K): bool
+func contains [T](s: WireSet[T], item: T): bool
+func get [K; V](m: WireMap[K, V], key: K): Opt[V]
+iterator items [T](s: WireSet[T]): T
+iterator keys [K; V](m: WireMap[K, V]): K
+func len [K; V](m: WireMap[K, V]): int
+func len [T](s: WireSet[T]): int
+iterator pairs [K; V](m: WireMap[K, V]): (K, V)
+func toWireMap [K; V](pairs: openArray[(K, V)]): WireMap[K, V]
+func toWireSet [T](items: openArray[T]): WireSet[T]
+iterator values [K; V](m: WireMap[K, V]): V
+
 ## jmap_client/internal/websocket
 type WebSocketChannel
 
