@@ -789,9 +789,10 @@ proc readInt64OrNone*(r: var JmapReader, v: var Opt[int64]) {.rd.} =
     readValue(r, n)
     v = Opt.some(n)
 
-proc readValue*(r: var JmapReader, v: var Span) {.rd.} =
-  ## Where the value sits in the whole body; nothing is copied.
-  discard r.kind()
+proc readValue*(r: var JmapReader, v: var Span) {.raises: [JmapReadError].} =
+  ## Where the value sits in the whole body; nothing is copied, and nothing
+  ## is checked but its bounds: the lexer is not asked, so text that is not
+  ## JSON fails only where the value is read from its span.
   let here = r.offset
   let token = r.spanAhead()
   r.lex.stream.advance(token.b)

@@ -376,41 +376,27 @@ func keyOf[K](
       )
     )
 
-func placeOf(v: Span): Opt[Span] =
-  ## A record that is any JSON value.
-  Opt.some(v)
-
-func placeOf(v: Opt[ObjectSpan]): Opt[Span] =
-  ## An echo that is an object; ``null`` or any other kind holds no record.
-  case v.isOk
-  of true:
-    Opt.some(v.unsafeValue.span)
-  of false:
-    Opt.none(Span)
-
-func keyedSpans*[K, V](
-    records: Opt[WireMap[string, V]],
+func keyedSpans*[K](
+    records: Opt[WireMap[string, Span]],
     parse: KeyParser[K],
     at: JsonPath,
     limits: Limits,
     budget: var int,
 ): Result[seq[KeyedSpan], DecodeError] =
   ## Where each record of the map sits, beside a copy of its key; every key
-  ## is checked by its constructor first. ``V`` is a ``Span``, or an
-  ## ``Opt[ObjectSpan]`` whose none holds no record.
+  ## is checked by its constructor first.
   var spans: seq[KeyedSpan] = @[]
   for m in records:
-    for k, _ in m.pairs:
+    for k in m.keys:
       discard ?keyOf(k, parse, at, limits, budget)
       budget.giveBack(stringOctets(k.len))
     if not budget.take(seqOctets(m.len, sizeof(KeyedSpan))):
       return err(memoryError(limits, at, -1))
     spans = newSeqOfCap[KeyedSpan](m.len)
-    for k, v in m.pairs:
-      for place in placeOf(v):
-        if not budget.take(stringOctets(k.len)):
-          return err(memoryError(limits, at, place.a))
-        spans.add KeyedSpan(key: k, span: place)
+    for k, place in m.pairs:
+      if not budget.take(stringOctets(k.len)):
+        return err(memoryError(limits, at, place.a))
+      spans.add KeyedSpan(key: k, span: place)
   ok(spans)
 
 func spansOctets(spans: openArray[KeyedSpan]): int =
@@ -425,12 +411,6 @@ func decodedOctets[T](decoded: openArray[KeyedRecord[T]]): int =
   result = seqOctets(decoded.len, sizeof(KeyedRecord[T]))
   for d in decoded:
     result = plusSaturating(result, stringOctets(d.key.len))
-
-func recordCount[V](records: Opt[WireMap[string, V]]): int =
-  ## Entries of a map that may be absent.
-  result = 0
-  for m in records:
-    result = m.len
 
 func mergeCreated*[K, T](
     body: string,
@@ -483,36 +463,27 @@ func decodeRecordMap*[K, T](
 
 func mergeUpdated[U](
     body: string,
-    updated: Opt[WireMap[string, Opt[ObjectSpan]]],
+    updated: Opt[WireMap[string, Span]],
     notUpdated: sink Opt[KeyedEntries[Id, SetError]],
     at: JsonPath,
     limits: Limits,
     budget: var int,
     failures: var seq[ItemFailure],
 ): Result[WireMap[Id, Result[Opt[U], SetError]], DecodeError] =
-  ## ``updated`` record by record, then ``notUpdated``. An echo that is
-  ## ``null`` or not an object is "confirmed, no echo".
+  ## ``updated`` record by record, then ``notUpdated``. Each echo is read
+  ## from its own slice by the optional rule: ``null`` or JSON of another
+  ## kind is "confirmed, no echo", and text that is not JSON fails as the
+  ## record, like any other fault inside it (RFC 8620 §5.3).
   let spans = ?keyedSpans(updated, parseIdFromServer, at, limits, budget)
-  var decoded = ?decodeEntityMap[U](body, spans, at, limits, budget, failures)
+  var decoded = ?decodeEntityMap[Opt[U]](body, spans, at, limits, budget, failures)
   var refused = taken(notUpdated).entries
-  let count = recordCount(updated) + refused.len
+  let count = decoded.len + refused.len
   if not budget.take(wireMapOctets(Id, Result[Opt[U], SetError], count)):
     return err(memoryError(limits, at, -1))
   var entries = newSeqOfCap[(Id, Result[Opt[U], SetError])](count)
-  var next = 0
-  for m in updated:
-    for k, echo in m.pairs:
-      var key = ?keyOf(k, parseIdFromServer, at, limits, budget)
-      if echo.isNone:
-        entries.add (move(key), Result[Opt[U], SetError].ok(Opt.none(U)))
-      elif next < decoded.len and decoded[next].key == k:
-        entries.add (
-          move(key), Result[Opt[U], SetError].ok(Opt.some(move(decoded[next].value)))
-        )
-        inc next
-      else:
-        # The echo failed and is reported among the failures alone.
-        budget.giveBack(stringOctets(k.len))
+  for d in decoded.mitems:
+    var key = ?keyOf(d.key, parseIdFromServer, at, limits, budget)
+    entries.add (move(key), Result[Opt[U], SetError].ok(move(d.value)))
   for e in refused.mitems:
     entries.add (move(e.key), Result[Opt[U], SetError].err(move(e.value)))
   budget.giveBack(spansOctets(spans) + decodedOctets(decoded))

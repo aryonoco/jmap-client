@@ -39,11 +39,6 @@ type
     ## decoder read a refusal as none, and so does the reader.
     value*: Opt[T]
 
-  ObjectSpan* = object
-    ## Where an object value sits in the body; any other kind reads as none
-    ## through ``Opt``.
-    span*: Span
-
   KeyedEntries*[K, V] = object
     ## An object's members in wire order, repeats kept, so that the values
     ## can be moved out rather than copied.
@@ -70,7 +65,7 @@ type
     newState*: Opt[Forgiven[JmapState]]
     created*: Opt[WireMap[string, Span]]
     notCreated*: Opt[KeyedEntries[CreationId, SetError]]
-    updated*: Opt[WireMap[string, Opt[ObjectSpan]]]
+    updated*: Opt[WireMap[string, Span]]
     notUpdated*: Opt[KeyedEntries[Id, SetError]]
     destroyed*: Opt[seq[Id]]
     notDestroyed*: Opt[KeyedEntries[Id, SetError]]
@@ -161,15 +156,6 @@ template expectedKind*(T: type Forgiven[UnsignedInt]): JsonKind =
 # =============================================================================
 # Where things sit
 # =============================================================================
-
-proc readValue*(r: var JmapReader, v: var ObjectSpan) {.rd.} =
-  ## The object's place in the body; nothing inside it is read.
-  readValue(r, v.span)
-
-template expectedKind*(T: type ObjectSpan): JsonKind =
-  ## An object.
-  discard $T
-  jkObject
 
 proc readValue*[K, V](r: var JmapReader, v: var KeyedEntries[K, V]) {.rd.} =
   ## Counted, charged and allocated once, like a map but without its index.

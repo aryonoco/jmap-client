@@ -126,6 +126,29 @@ testCase limitInsideAMethodResult:
   doAssert e.kind == jeLimit
   doAssert e.limit.limit == lkListLength and e.limit.configured == 5
 
+testCase limitInsideAnErrorInvocation:
+  # A limit that ends a call is ``jeLimit`` wherever it is met, the
+  # arguments of an ``"error"`` invocation included: the caller's own limit
+  # fired, and the server sent nothing malformed.
+  let id = makeBuilderId()
+  let (_, queryHandle) = initRequestBuilder(id).addMailboxQuery(makeAccountId("a"))
+  let limits = parseLimits(
+      maxResponseBytes = 50_000_000,
+      maxDepth = 300,
+      maxListLength = 1_000,
+      maxStringBytes = Opt.some(16),
+    )
+    .get()
+  let body =
+    """{"methodResponses":[["error",{"type":"serverFail",""" &
+    """"description":"far longer than sixteen octets"},"c0"]],""" &
+    """"sessionState":"ss"}"""
+  let dr = dispatched(body, id, limits)
+  let e = dr.get(queryHandle).error()
+  doAssert e.kind == jeLimit, $e.kind
+  doAssert e.limit.limit == lkStringBytes and e.limit.configured == 16
+  doAssert $e.limit.path == "/description", $e.limit.path
+
 proc cannedClient(response: string): JmapClient =
   ## A client whose transport answers the session, then ``response`` with
   ## status 200 and ``application/json``.

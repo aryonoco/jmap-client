@@ -256,7 +256,8 @@ func classifyInvocation[T](
   ##   * no invocation for the call id           → err(jeProtocol pfMissingCall)
   ##   * an "error" invocation that decodes      → ok(mokMethodError) — the
   ##     server ran the method and reported a domain error, which is DATA
-  ##   * an "error" invocation that does not     → err(jeProtocol pfMalformedError)
+  ##   * an "error" invocation that does not     → err(jeLimit) for a limit,
+  ##     else err(jeProtocol pfMalformedError)
   ##   * a normal invocation that decodes        → ok(mokValue)
   ##   * a normal invocation that does not       → err, by ``toJmapError``:
   ##     ``jeLimit`` for a limit, else ``jeProtocol`` pfDecode at this call
@@ -266,7 +267,15 @@ func classifyInvocation[T](
     let me = decodeSlice[MethodError](
       dr.rawResponse.body, inv.argumentsSpan, dr.rawLimits
     ).valueOr:
-      return err(jmapProtocol(protocolMalformedError(callId)))
+      # A limit met here is the caller's own and says nothing of the server,
+      # so it ends the call as a limit; any other fault is the server's.
+      case error.violation.kind
+      of svkLimit:
+        return err(toJmapError(error, callId))
+      of svkWrongKind, svkMissingField, svkEmptyRequired, svkArrayLength,
+          svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised,
+          svkInvalidUtf8, svkSyntax, svkTrailingData:
+        return err(jmapProtocol(protocolMalformedError(callId)))
     return ok(methodFailure[T](me.value))
   let value = decoder(dr.rawResponse.body, inv.argumentsSpan, dr.rawLimits).valueOr:
     return err(toJmapError(error, callId))

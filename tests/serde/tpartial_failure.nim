@@ -17,6 +17,7 @@ import std/strutils
 import results
 
 import jmap_client/internal/mail/body
+import jmap_client/internal/mail/email
 import jmap_client/internal/mail/mailbox
 import jmap_client/internal/protocol/methods
 import jmap_client/internal/serialisation/serde
@@ -223,6 +224,66 @@ testCase textThatIsNotJson:
     defaultLimits(),
     expected(svkSyntax),
   )
+
+testCase textThatIsNotJsonAtItsFirstOctet:
+  # Garbage where the record starts costs the record alone, in a map as in a
+  # list: the first read only finds where each record sits.
+  for garbage in ["@@@", " @@@ "]:
+    assertRow(garbage, garbage, defaultLimits(), expected(svkSyntax))
+  # Its first octet starts ``null``, so the record's reader meets the wrong
+  # kind before it meets the rest.
+  assertRow("nul", "nul", defaultLimits(), expected(svkWrongKind))
+
+proc assertOneFailureUnder(failures: seq[ItemFailure], key, prefix: string) =
+  ## The one failure is the record under ``key``, at a path under ``prefix``.
+  doAssert failures.len == 1, $failures.len
+  doAssert failures[0].positionKind == ipKey and failures[0].key == key
+  doAssert ($failures[0].violation.path).startsWith(prefix), $failures[0].violation.path
+  doAssert failures[0].violation.kind == svkSyntax, $failures[0].violation.kind
+
+testCase updatedEchoThatIsNotJson:
+  # An ``updated`` echo that is not JSON is an item failure, not "confirmed,
+  # no echo": only a value that is JSON of another kind carries no echo.
+  for garbage in ["@@@", "nul"]:
+    let r = SetResponse[MailboxCreatedItem, PartialMailbox].fromWireText(
+      "{\"accountId\":\"a\",\"updated\":{\"m1\":{\"name\":\"A\"},\"m2\":" & garbage &
+        ",\"m3\":null}}"
+    )
+    doAssert r.isOk, garbage & ": " & $r.error().violation.kind
+    let s = r.get()
+    doAssert s.updateResults.len == 2, $s.updateResults.len
+    doAssert s.updateResults.get(parseIdFromServer("m1").get()).get().get().isSome
+    doAssert s.updateResults.get(parseIdFromServer("m3").get()).get().get().isNone
+    doAssert s.updateResults.get(parseIdFromServer("m2").get()).isNone
+    assertOneFailureUnder(s.failures, "m2", "/updated/m2")
+
+testCase copyCreatedThatIsNotJson:
+  let r = CopyResponse[MailboxCreatedItem].fromWireText(
+    "{\"fromAccountId\":\"f\",\"accountId\":\"a\",\"created\":" &
+      "{\"c1\":{\"id\":\"m1\"},\"c2\":@@@,\"c3\":{\"id\":\"m3\"}}}"
+  )
+  doAssert r.isOk, $r.error().violation.kind
+  doAssert r.get().createResults.len == 2
+  assertOneFailureUnder(r.get().failures, "c2", "/created/c2")
+
+testCase importCreatedThatIsNotJson:
+  const created = "{\"id\":\"e1\",\"blobId\":\"b1\",\"threadId\":\"t1\",\"size\":1}"
+  let r = EmailImportResponse.fromWireText(
+    "{\"accountId\":\"a\",\"created\":{\"c1\":" & created & ",\"c2\":@@@,\"c3\":" &
+      created & "}}"
+  )
+  doAssert r.isOk, $r.error().violation.kind
+  doAssert r.get().createResults.len == 2
+  assertOneFailureUnder(r.get().failures, "c2", "/created/c2")
+
+testCase parsedThatIsNotJson:
+  let r = EmailParseResponse.fromWireText(
+    "{\"accountId\":\"a\",\"parsed\":{\"b1\":{},\"b2\":@@@,\"b3\":{}}," &
+      "\"notParsable\":[],\"notFound\":[]}"
+  )
+  doAssert r.isOk, $r.error().violation.kind
+  doAssert r.get().parsed.len == 2, $r.get().parsed.len
+  assertOneFailureUnder(r.get().failures, "b2", "/parsed/b2")
 
 testCase bodyEndsInsideARecord:
   let get = getBody(mailbox("mb2"))
