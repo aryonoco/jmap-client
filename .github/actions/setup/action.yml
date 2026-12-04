@@ -84,10 +84,13 @@ runs:
     # nph is built from source via nimble: upstream's GitHub release for
     # aarch64 contains the x86_64 binary, so mise cannot reliably provide
     # it. The version is mise.toml's NPH_VERSION, which mise-action
-    # exports, as `just setup` reads it in the devcontainer.
+    # exports, as `just setup` reads it in the devcontainer. Run outside
+    # the checkout: inside it nimble also resolves jmap_client's own
+    # requirements, and the forks pinned by URL and commit fail that solve.
     - name: Install nph
       if: inputs.nph == 'true'
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: nimble install "nph@${NPH_VERSION:?}" --accept
 
     - name: Verify toolchain
@@ -121,7 +124,9 @@ runs:
     # Pinned (mise.toml's NIMALYZER_VERSION) because src/ carries
     # {.ruleOff.} pragmas placed around specific 0.12.2 rule bugs, and
     # CLAUDE.md forbids relaxing rules to suit the analyser.
+    # Outside the checkout, for the same reason as nph.
     - name: Install nimalyzer
       if: inputs.nimalyzer == 'true'
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: nimble install "nimalyzer@${NIMALYZER_VERSION:?}" --accept

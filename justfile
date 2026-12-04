@@ -39,8 +39,11 @@ setup:
     nimble setup
     @# Versions come from mise.toml [env]; the guard turns a shell without
     @# mise's environment into a clear error instead of an unpinned install.
-    nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
-    nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    @# The tools install from an empty directory: inside the checkout nimble
+    @# also resolves jmap_client's requirements, and the forks pinned by URL
+    @# and commit fail that solve.
+    cd "$(mktemp -d)" && nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    cd "$(mktemp -d)" && nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
     bash .devcontainer/scripts/setup-agents.sh
     @echo "Dependencies installed"
 
