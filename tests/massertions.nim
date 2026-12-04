@@ -23,6 +23,12 @@ import jmap_client/internal/mail/serde_email_submission
 import ./mfixtures
 import ./m_l2_serde
 export m_l2_serde
+import ./mwire_shims
+export mwire_shims
+import ./mwire_encode
+export mwire_encode
+import ./mdecode
+export mdecode
 
 {.push ruleOff: "hasDoc".}
 

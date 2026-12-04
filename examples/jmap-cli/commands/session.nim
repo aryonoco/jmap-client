@@ -16,6 +16,7 @@
 
 import std/os
 import jmap_client
+from ./cli_session import reportFailures
 
 proc connectAndProbe(sessionUrl, user, pass: string): JmapResult[int] =
   # 2. The connect one-shot folds endpoint + credential + initJmapClient onto
@@ -49,7 +50,8 @@ proc connectAndProbe(sessionUrl, user, pass: string): JmapResult[int] =
   #    run*); the full GetResponse keeps `state`/`notFound` if needed.
   let mailboxes = ?client.getMailboxes(mailAccount)
   echo "mailboxes visible: ", $mailboxes.list.len
-  ok(0)
+  # The count above leaves out any mailbox that would not decode.
+  ok(reportFailures(mailboxes.failures))
 
 proc run*(args: seq[string]): int =
   # 1. Read connection params (no config-file loader exists in the API).

@@ -10,7 +10,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/types/envelope
@@ -19,18 +18,18 @@ import ../../mtestblock
 
 testCase tcapturedMailboxSetHasChild:
   let j = loadCapturedFixture("mailbox-set-has-child-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Mailbox/set", "expected Mailbox/set, got " & inv.rawName
 
-  let notDestroyedNode = inv.arguments{"notDestroyed"}
+  let notDestroyedNode = resp.argumentsNode(0){"notDestroyed"}
   doAssert not notDestroyedNode.isNil and notDestroyedNode.kind == JObject,
     "notDestroyed must be a JObject when destroy was rejected"
   doAssert notDestroyedNode.len == 1,
     "exactly one destroy outcome expected (got " & $notDestroyedNode.len & ")"
   for id, errNode in notDestroyedNode.pairs:
-    let setErr = SetError.fromJson(errNode).expect("SetError.fromJson")
+    let setErr = SetError.fromWire(errNode).expect("SetError.fromJson")
     doAssert setErr.kind == setMailboxHasChild,
       "errorType must project as setMailboxHasChild (got " & $setErr.kind & ", rawType=" &
         setErr.rawType & ")"

@@ -45,10 +45,43 @@ static:
     {.error: "svkEnumNotRecognised reachable through hub".}
   when declared(svkDepthExceeded):
     {.error: "svkDepthExceeded reachable through hub".}
+  when declared(svkInvalidUtf8):
+    {.error: "svkInvalidUtf8 reachable through hub".}
+  when declared(svkSyntax):
+    {.error: "svkSyntax reachable through hub".}
+  when declared(svkTrailingData):
+    {.error: "svkTrailingData reachable through hub".}
+  when declared(svkLimit):
+    {.error: "svkLimit reachable through hub".}
+  when declared(JsonKind):
+    {.error: "JsonKind reachable through hub".}
+  when declared(jkInteger):
+    {.error: "jkInteger reachable through hub".}
+  # ``ItemFailure``, ``ItemPositionKind`` and its ``message`` are public:
+  # a result's failure lists are public fields. The protocol hub audit
+  # asserts their presence.
+  when declared(DecodeError):
+    {.error: "DecodeError reachable through hub".}
   when declared(jpeKey):
     {.error: "jpeKey reachable through hub".}
   when declared(jpeIndex):
     {.error: "jpeIndex reachable through hub".}
+
+  # ---- Absence: the typed reader and its doors ----
+  when declared(readValue):
+    {.error: "readValue reachable through hub".}
+  when declared(JmapReader):
+    {.error: "JmapReader reachable through hub".}
+  when declared(decodeBody):
+    {.error: "decodeBody reachable through hub".}
+  when declared(decodeSlice):
+    {.error: "decodeSlice reachable through hub".}
+  when declared(decodeMethod):
+    {.error: "decodeMethod reachable through hub".}
+  when declared(decodeResponse):
+    {.error: "decodeResponse reachable through hub".}
+  when declared(SliceDecoder):
+    {.error: "SliceDecoder reachable through hub".}
 
   # ---- Absence: serde_diagnostics ----
   # ``toValidationError`` is NOT probed here: the same name is a public L1
@@ -63,6 +96,8 @@ static:
     {.error: "jsonPointerEscape reachable through hub".}
 
   # ---- Absence: serde_helpers ----
+  when declared(toJsonKind):
+    {.error: "toJsonKind reachable through hub".}
   when declared(expectKind):
     {.error: "expectKind reachable through hub".}
   when declared(fieldOfKind):

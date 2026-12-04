@@ -19,7 +19,7 @@ import ../../mtestblock
 
 testCase tcapturedCoreEcho:
   forEachCapturedServer("core-echo", j):
-    let respRes = envelope.Response.fromJson(j)
+    let respRes = envelope.Response.fromWire(j)
     doAssert respRes.isOk, "envelope.Response.fromJson must succeed"
     let resp = respRes.unsafeValue
     doAssert resp.methodResponses.len == 1,
@@ -30,8 +30,8 @@ testCase tcapturedCoreEcho:
     doAssert $inv.methodCallId == "c0",
       "callId must be c0 (got " & $inv.methodCallId & ")"
     doAssert ($resp.sessionState).len > 0, "sessionState must be non-empty"
-    doAssert inv.arguments.kind == JObject, "arguments must be a JObject"
-    doAssert inv.arguments{"hello"}.getBool(false), "echo args carry hello=true"
-    doAssert inv.arguments{"n"}.getInt() == 42, "echo args carry n=42"
-    doAssert inv.arguments{"msg"}.getStr() == "phase-1 step-3",
+    doAssert resp.argumentsNode(0).kind == JObject, "arguments must be a JObject"
+    doAssert resp.argumentsNode(0){"hello"}.getBool(false), "echo args carry hello=true"
+    doAssert resp.argumentsNode(0){"n"}.getInt() == 42, "echo args carry n=42"
+    doAssert resp.argumentsNode(0){"msg"}.getStr() == "phase-1 step-3",
       "echo args carry msg=phase-1 step-3"

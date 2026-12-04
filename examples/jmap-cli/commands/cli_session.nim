@@ -43,3 +43,22 @@ proc connect*(): JmapResult[CliContext] =
   let session = ?client.fetchSession()
   let mailAccount = ?session.requireMail()
   ok(CliContext(client: client, mailAccount: mailAccount))
+
+proc reportFailures*(failures: openArray[ItemFailure]): int =
+  ## The library sets aside a record it cannot decode and keeps its
+  ## siblings, so a listing alone would hide the loss. Each one is named on
+  ## standard error, and the exit code (1 when any) says the listing above
+  ## is incomplete.
+  for f in failures:
+    let position =
+      case f.positionKind
+      of ipIndex:
+        "index " & $f.index
+      of ipKey:
+        "key " & f.key
+    var id = "unknown"
+    for known in f.id:
+      id = $known
+    stderr.writeLine "could not decode the record at " & position & " (id " & id &
+      "): " & f.message
+  if failures.len == 0: 0 else: 1

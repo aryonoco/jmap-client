@@ -25,6 +25,10 @@ import ./types, ./errors    # local imports last
   must be side-effect free.
 - **L4** (IO/transport) and **L5** (C ABI exports): `{.push raises: [].}` —
   only totality enforced; side effects are legitimate for IO and FFI.
+- **Reader modules** (`read_*.nim` in L2 and L3): `{.push raises: [].}`,
+  the one exception to L1–L3 purity. See "Readers" below.
+- Every module under `src/` follows its push with
+  `{.experimental: "strictCaseObjects".}`.
 
 Error handling uses `Result[T, E]` from nim-results throughout.
 
@@ -44,17 +48,21 @@ ValidationError* = object
   message*: string      # the failure reason
   value*: string        # the rejected input
 
-# Transport/request errors (Layer 4):
+# Transport/request/protocol/limit failures — one flat rail:
+JmapError* = object          # case object, 9 arms (jeValidation … jeLimit)
 TransportError* = object     # case object with kind discriminator
 RequestError* = object       # RFC 7807 problem details
-ClientError* = object        # wraps TransportError or RequestError
 
-# Per-invocation and per-item errors — DATA in responses:
+# A decode call that failed as a whole (L2; lifted to JmapError):
+DecodeError* = object        # SerdeViolation plus the body offset
+
+# Per-invocation and per-item outcomes — DATA in responses:
 MethodError* = object        # plain object
 SetError* = object           # plain object
+ItemFailure* = object        # one entity record that did not decode
 
 # Railway aliases:
-JmapResult*[T] = Result[T, ClientError]   # outer railway
+JmapResult*[T] = Result[T, JmapError]     # outer railway
 ```
 
 ### Smart Constructors
@@ -73,8 +81,16 @@ func parseAccountId*(raw: string): Result[AccountId, ValidationError] =
 
 ### Serde Conventions
 
-- **Lenient fromJson for server data** — All `fromJson` for distinct types
-  use the lenient `*FromServer` parser variant (e.g., `parseIdFromServer`,
+- **Encoders are `toJson` over `std/json`**, pure `func`s in the
+  `serde_*.nim` modules, for what the client sends. Nothing under `src/`
+  parses JSON into a tree or parses JSON text, so the received types
+  that hold raw JSON text have their encoders in test support
+  (`tests/mwire_encode.nim`).
+- **Decoders are `readValue` overloads** in the `read_*.nim` reader
+  module beside each `serde_*.nim`, reached only through the three decode
+  doors. See "Readers" below.
+- **Lenient readers for server data** — A reader of a distinct type calls
+  the lenient `*FromServer` parser variant (e.g., `parseIdFromServer`,
   `parseKeywordFromServer`). Strict parsers (e.g., `parseId`,
   `parseKeyword`) are for client-constructed values only. Postel's law:
   be lenient on receive.
@@ -86,7 +102,86 @@ func parseAccountId*(raw: string): Result[AccountId, ValidationError] =
 - **Creation types and filter conditions are toJson-only** — Types that
   flow client → server (creation models like `IdentityCreate`,
   `MailboxCreate`; query specifications like `MailboxFilterCondition`) have
-  `toJson` but no `fromJson`. The server never sends these back.
+  `toJson` but no reader. The server never sends these back.
+
+### Readers
+
+The response decoder is a nim-serialization format of our own
+(`JmapJson`, reader `JmapReader`) over the forked json-serialization
+lexer. Its readers cannot be `func`: faststreams' stream procs are not
+`noSideEffect`. So they are `proc` under `{.push raises: [].}`, confined
+to `read_*.nim` modules, and reached only through the pure doors
+`serialisation/decode.nim`, `protocol/decode_methods.nim` and
+`mail/decode_mail.nim`. H23 (`just lint-reader-modules`) holds this.
+
+```nim
+{.push raises: [].}
+{.experimental: "strictCaseObjects".}
+
+import ../types/primitives
+import ../serialisation/read_core
+import ../serialisation/read_primitives
+import ./thread
+
+{.pragma: rd, raises: [IOError, JmapReadError].}
+
+type ThreadWire = object ## the members as sent; names are wire names
+  id*: Id
+  emailIds*: seq[Id]
+
+proc readValue*(r: var JmapReader, v: var thread.Thread) {.rd.} =
+  let before = r.heldOctets
+  var wire = default(ThreadWire)
+  r.readRecord(wire)                 # Opt members optional, the rest required
+  let wireOctets = r.heldOctets - before
+  r.charge(wireOctets)               # the constructor copies: charge first
+  var outcome = parseThread(wire.id, wire.emailIds)
+  case outcome.isOk
+  of true:
+    v = move(outcome.unsafeValue)    # through the var, never `result`
+  of false:
+    r.failInner(move(outcome.unsafeError))
+  r.refund(wireOctets)
+
+template expectedKind*(T: type thread.Thread): JsonKind =
+  discard $T
+  jkObject                           # lets Opt[Thread] read a wrong kind as none
+```
+
+- **One `readValue(r: var JmapReader, v: var T)` overload per type.**
+  Plain records whose member names are their wire names share
+  `readRecord`. A type with its own wire shape walks it with
+  `r.forMembers(key): …` (objects) or `r.forElements(index): …` (arrays);
+  `key` is valid only until the body reads a value, and the body must
+  read or `skipValue` every value. Unknown members are skipped, never
+  refused.
+- **Return through `var`, never `result`.** Nim 2.2.14 leaks a raising
+  call's `result` (Nim #25919, #26094). A door binds the decoded value
+  with `let` before `ok(…)`.
+- **The optional rule.** An `Opt[T]` member that is absent, `null` or of
+  the wrong JSON kind reads as none, silently; a member held with a
+  default reads as its default. Only the JSON kind is forgiven: a value
+  of the right kind that is wrong inside is a violation. Each type an
+  `Opt` holds needs an `expectedKind` template in scope. Where RFC 8620
+  or RFC 8621 give `null` a meaning, use `FieldEcho[T]`.
+- **Charge before allocating, by capacity.** Count a container first
+  (`r.countAhead()`), `r.charge(...)` its exact size (`seqOctets`,
+  `stringOctets`, `wireMapOctets`, `wireSetOctets`), then allocate once
+  (`newSeqOfCap`, `wireMapFromOwned`). Charge for whatever a smart
+  constructor will copy, refusals included, before calling it;
+  `refund` what is freed. Never let a container grow.
+- **Smart constructors keep their privilege.** Read the wire pieces, then
+  call the type's constructor; `r.failInner(err)` turns a refusal into a
+  violation at the current path.
+- **Maps and sets the decoder fills are `WireMap` and `WireSet`**, built
+  once from a counted run; `std/tables` stays for what the application
+  builds to send.
+- **Scope.** A generic finds a reader where it is instantiated, and Nim
+  reuses an instance made earlier elsewhere. A reader module imports and
+  `export`s every reader module whose readers it reaches only through a
+  generic; a door re-exports the readers of its layer.
+- **No casts.** Never cast `noSideEffect` or `raises` in a reader, a door
+  or the scanner, and never import `std/json` there.
 
 ### Builder Conventions
 
@@ -136,8 +231,9 @@ to `Opt[T]` (discards error details).
   `func` it is a no-op, so any symbol a monomorphic body calls must
   already be in scope at the definition site. Builders return
   `(RequestBuilder, ResponseHandle[T])` tuples — no `var` mutation.
-  `proc` only for: IO (L4 transport) and L5 C ABI exports, which use
-  `{.push raises: [].}` without `noSideEffect`.
+  `proc` only for: IO (L4 transport), L5 C ABI exports and the reader
+  modules (see "Readers"), which use `{.push raises: [].}` without
+  `noSideEffect`.
 - **Parse, don't validate** — smart constructors produce `Result` values.
   Invariants enforced at construction time, not checked later.
 - **Template combinators preserve purity** — `mapIt`, `filterIt`, `collect`,

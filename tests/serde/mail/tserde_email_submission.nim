@@ -20,7 +20,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client/internal/mail/email_submission
 import jmap_client/internal/mail/serde_email_submission
@@ -35,6 +34,7 @@ import jmap_client/internal/serialisation/serde
 import jmap_client
 
 import ../../massertions
+import ../../mdecode
 import ../../mfixtures
 import ../../mtestblock
 
@@ -55,7 +55,7 @@ testCase anyEmailSubmissionPendingRoundTrip:
     "dsnBlobIds": [],
     "mdnBlobIds": [],
   }
-  let res = AnyEmailSubmission.fromJson(wire)
+  let res = AnyEmailSubmission.fromWire(wire)
   assertOk res
   let parsed = res.unsafeGet()
   assertEq parsed.state, usPending
@@ -89,7 +89,7 @@ testCase anyEmailSubmissionFinalRoundTrip:
     "dsnBlobIds": [],
     "mdnBlobIds": [],
   }
-  let res = AnyEmailSubmission.fromJson(wire)
+  let res = AnyEmailSubmission.fromWire(wire)
   assertOk res
   let parsed = res.unsafeGet()
   assertEq parsed.state, usFinal
@@ -119,7 +119,7 @@ testCase anyEmailSubmissionCanceledRoundTrip:
     "dsnBlobIds": [],
     "mdnBlobIds": [],
   }
-  let res = AnyEmailSubmission.fromJson(wire)
+  let res = AnyEmailSubmission.fromWire(wire)
   assertOk res
   let parsed = res.unsafeGet()
   assertEq parsed.state, usCanceled
@@ -343,7 +343,7 @@ testCase emailSubmissionSetResponseEntityRoundTrip:
     "notDestroyed": {"sub5": {"type": "serverFail"}},
   }
   let res =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node)
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node)
   assertOk res
   let r = res.get()
   assertEq r.accountId, makeAccountId("acct1")
@@ -385,7 +385,7 @@ testCase emailSubmissionCreatedItemUndoStatusAbsent:
   ## Stalwart-shape create response: ``{"id": "<id>"}`` only.
   ## ``undoStatus`` is absent → must project as ``Opt.none(UndoStatus)``.
   let node = %*{"id": "sub1"}
-  let res = EmailSubmissionCreatedItem.fromJson(node)
+  let res = EmailSubmissionCreatedItem.fromWire(node)
   assertOk res
   let item = res.get()
   assertEq item.id, makeId("sub1")
@@ -398,7 +398,7 @@ testCase emailSubmissionCreatedItemUndoStatusPending:
   ## HOLDFOR-style submissions return ``undoStatus: pending`` in the
   ## create response. The parser captures it.
   let node = %*{"id": "sub2", "sendAt": "2026-04-01T12:00:00Z", "undoStatus": "pending"}
-  let res = EmailSubmissionCreatedItem.fromJson(node)
+  let res = EmailSubmissionCreatedItem.fromWire(node)
   assertOk res
   let item = res.get()
   doAssert item.undoStatus.isSome and item.undoStatus.unsafeGet == usPending

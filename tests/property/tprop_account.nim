@@ -9,15 +9,13 @@
 
 import std/json
 import std/random
-import std/sets
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
-import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/session
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
 
@@ -26,7 +24,7 @@ testCase propAccountRoundTrip:
     let acct = rng.genAccount()
     lastInput = $acct.name
     # Round-trip succeeds; equality holds at the type level (==).
-    let rt = Account.fromJson(acct.toJson())
+    let rt = Account.fromWire(acct.toJson())
     doAssert rt.isOk, "fromJson failed: " & $rt.error
 
 testCase propAccountCapabilitiesPreservedRegardlessOfReadOnly:
@@ -41,7 +39,7 @@ testCase propAccountCapabilitiesPreservedRegardlessOfReadOnly:
       Opt.none(UnsignedInt),
       Opt.none(UnsignedInt),
       parseUnsignedInt(0).get(),
-      initHashSet[string](),
+      default(WireSet[string]),
       true,
     )
     .get()
@@ -49,7 +47,7 @@ testCase propAccountCapabilitiesPreservedRegardlessOfReadOnly:
       "urn:ietf:params:jmap:mail",
       Opt.some(mailCaps),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
     .get()
 

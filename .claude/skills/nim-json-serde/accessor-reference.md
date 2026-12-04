@@ -1,9 +1,17 @@
 # std/json Accessor Reference
 
-## Idiomatic Accessors (preferred for required fields)
+**Scope.** `std/json` is used only on the send side (encoders building a
+request) and in test support (`%*` literals, the encoders of received
+types, `tests/mdecode.nim`). Nothing under `src/` reads a `JsonNode`
+that came from a server: responses decode through `JmapReader` (see
+[serde-patterns.md](serde-patterns.md)). Use this page when building
+JSON, or when a test inspects JSON it built.
 
-These accessors raise on missing or wrong-type data. Exceptions propagate
-naturally through Layers 1–4 and are caught at the Layer 5 C ABI boundary.
+## Raising Accessors (avoid under `src/`)
+
+These accessors raise on missing or wrong-type data. Under
+`{.push raises: [].}` a call that can raise does not compile, so they are
+for test code only.
 
 | Accessor | Raises | Use case |
 |----------|--------|----------|

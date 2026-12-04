@@ -15,9 +15,9 @@ import jmap_client
 
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/errors
-import jmap_client/internal/serialisation/serde_session
 
 import ./mfixtures
+import ./mwire_encode
 
 type RecordingTransportState* = ref object
   ## Observer state captured by ``newRecordingTransport``. Counts

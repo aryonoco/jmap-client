@@ -23,7 +23,7 @@ import ../../mtestblock
 
 testCase tcapturedResultReferenceDeepPath:
   forEachCapturedServer("result-reference-deep-path", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 3,
       "envelope must carry the three-leg chain; got " & $resp.methodResponses.len
 
@@ -31,15 +31,15 @@ testCase tcapturedResultReferenceDeepPath:
     doAssert resp.methodResponses[1].rawName == "Email/get"
     doAssert resp.methodResponses[2].rawName == "Thread/get"
 
-    let queryResp = QueryResponse[Email]
-      .fromJson(resp.methodResponses[0].arguments)
-      .expect("QueryResponse[Email].fromJson")
-    let getResp = GetResponse[Email].fromJson(resp.methodResponses[1].arguments).expect(
+    let queryResp = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
+        "QueryResponse[Email].fromJson"
+      )
+    let getResp = GetResponse[Email].fromWire(resp.argumentsNode(1)).expect(
         "GetResponse[Email].fromJson"
       )
-    let threadResp = GetResponse[jthread.Thread]
-      .fromJson(resp.methodResponses[2].arguments)
-      .expect("GetResponse[Thread].fromJson")
+    let threadResp = GetResponse[jthread.Thread].fromWire(resp.argumentsNode(2)).expect(
+        "GetResponse[Thread].fromJson"
+      )
 
     doAssert queryResp.ids.len >= 1, "Email/query must surface ids"
     doAssert getResp.list.len == queryResp.ids.len,

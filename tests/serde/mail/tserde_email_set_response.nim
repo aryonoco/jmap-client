@@ -43,7 +43,7 @@ testCase setResponseEmailEnvelopeShape:
     "notUpdated": {"e4": {"type": "serverFail"}},
     "notDestroyed": {"e5": {"type": "serverFail"}},
   }
-  let res = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node)
+  let res = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node)
   assertOk res
   let r = res.get()
   assertEq r.accountId, makeAccountId("acct1")
@@ -71,7 +71,7 @@ testCase setResponseEmailMergeCreateResults:
     "created": {"k0": {"id": "e1", "blobId": "b1", "threadId": "t1", "size": 100}},
     "notCreated": {"k1": {"type": "invalidProperties"}},
   }
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.createResults, 2
   let kOk = makeCreationId("k0")
   let kErr = makeCreationId("k1")
@@ -85,7 +85,7 @@ testCase setResponseEmailMergeCreateResults:
 
 testCase emailCreatedItemMinimalConstruction:
   let node = %*{"id": "e1", "blobId": "b1", "threadId": "t1", "size": 42}
-  let res = EmailCreatedItem.fromJson(node)
+  let res = EmailCreatedItem.fromWire(node)
   assertOk res
   let item = res.get()
   assertEq item.id, makeId("e1")
@@ -98,14 +98,14 @@ testCase emailCreatedItemMissingSizeRejected:
   ## successful create; a server omitting ``size`` has produced a malformed
   ## response and we reject at the parser rather than defaulting silently.
   let node = %*{"id": "e1", "blobId": "b1", "threadId": "t1"}
-  assertSvKind EmailCreatedItem.fromJson(node), svkMissingField
+  assertSvKind EmailCreatedItem.fromWire(node), svkMissingField
 
 # ============= C. ``updated`` three-state inside the merged map =============
 
 testCase updatedTopLevelAbsentProducesEmpty:
   ## Wire ``updated`` absent → empty ``updateResults`` table.
   let node = %*{"accountId": "acct1", "newState": "s1"}
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.updateResults, 0
 
 testCase updatedTopLevelEmptyObjectProducesEmpty:
@@ -113,7 +113,7 @@ testCase updatedTopLevelEmptyObjectProducesEmpty:
   ## representation does not distinguish absent from empty-object at the
   ## map level (RFC 8620 §5.3 ``Id[Foo|null]|null`` outer Opt).
   let node = %*{"accountId": "acct1", "newState": "s1", "updated": {}}
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.updateResults, 0
 
 testCase updatedEntryNullVsEmptyObjectDistinct:
@@ -125,8 +125,8 @@ testCase updatedEntryNullVsEmptyObjectDistinct:
   ## two encodings stay distinct on the Ok rail (A4 D2).
   let nullNode = %*{"accountId": "acct1", "newState": "s1", "updated": {"e2": nil}}
   let emptyNode = %*{"accountId": "acct1", "newState": "s1", "updated": {"e2": {}}}
-  let rNull = SetResponse[EmailCreatedItem, PartialEmail].fromJson(nullNode).get()
-  let rEmpty = SetResponse[EmailCreatedItem, PartialEmail].fromJson(emptyNode).get()
+  let rNull = SetResponse[EmailCreatedItem, PartialEmail].fromWire(nullNode).get()
+  let rEmpty = SetResponse[EmailCreatedItem, PartialEmail].fromWire(emptyNode).get()
   let id = makeId("e2")
   doAssert rNull.updateResults[id].isOk
   doAssert rNull.updateResults[id].get().isNone
@@ -142,17 +142,17 @@ testCase updatedEntryNullVsEmptyObjectDistinct:
 
 testCase destroyedAbsentProducesEmpty:
   let node = %*{"accountId": "acct1", "newState": "s1"}
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.destroyResults, 0
 
 testCase destroyedEmptyArrayProducesEmpty:
   let node = %*{"accountId": "acct1", "newState": "s1", "destroyed": []}
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.destroyResults, 0
 
 testCase destroyedTwoElementProducesTwoOks:
   let node = %*{"accountId": "acct1", "newState": "s1", "destroyed": ["id1", "id2"]}
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertLen r.destroyResults, 2
   doAssert r.destroyResults[makeId("id1")].isOk
   doAssert r.destroyResults[makeId("id2")].isOk
@@ -174,7 +174,7 @@ testCase setResponseEmailRoundTrip:
     createResults = cr,
   )
   let node = original.toJson()
-  let reparsed = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let reparsed = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertEq reparsed.accountId, original.accountId
   assertEq reparsed.newState, original.newState
   assertEq reparsed.oldState, original.oldState

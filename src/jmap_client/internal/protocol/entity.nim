@@ -55,10 +55,10 @@
 ##    ``/query``). Resolved via ``mixin`` at the builder's call site.
 ## 7. ``registerJmapEntity(Entity)`` at module scope.
 ## 8. ``registerExtractableEntity(Entity)`` at module scope (if supports
-##    ``/get`` — verifies the ``fromJson`` parser ``dispatch.get`` relies on).
+##    ``/get`` — verifies the ``decodeMethod`` ``dispatch.get`` relies on).
 ## 9. ``registerQueryableEntity(Entity)`` at module scope (if supports
 ##    ``/query``).
-## 10. ``toJson``/``fromJson`` for the entity type itself (entity-specific,
+## 10. ``toJson`` and a reader for the entity type itself (entity-specific,
 ##     not Layer 3 Core).
 ##
 ## 11. ``func setMethodName*(T: typedesc[Entity]): MethodName`` (if supports
@@ -165,36 +165,33 @@ template registerSettableEntity*(T: typedesc) =
       .}
 
 template registerExtractableEntity*(T: typedesc) =
-  ## Compile-time check: verifies the full read-model entity ``T`` provides the
-  ## ``fromJson`` parser that the ``/get`` extraction path ultimately relies on.
-  ## Call after ``registerJmapEntity`` for every readable entity (the ``/get``
-  ## full-record path).
+  ## Compile-time check: verifies the full read-model entity ``T`` can be
+  ## decoded from a ``/get`` result's slice, by the ``decodeMethod`` that
+  ## ``dispatch.get`` ultimately relies on. Call after ``registerJmapEntity``
+  ## for every readable entity (the ``/get`` full-record path).
   ##
-  ## Post-A1c, ``dispatch.get`` invokes the resolver closure captured on the
-  ## handle by ``initResponseHandle`` (``dispatch.nim``); the resolver body is
-  ## ``T.fromJson(args)``. So ``fromJson`` is still the checkpoint — this
-  ## template moves the resolution failure from the builder's
-  ## ``initResponseHandle[GetResponse[T]]`` expansion (a distant
-  ## generic-instantiation site inside ``addGet``) to the registration call,
-  ## with a domain-specific message naming the entity.
+  ## ``dispatch.get`` invokes the slice decoder captured on the handle by
+  ## ``initResponseHandle`` (``dispatch.nim``); its body is
+  ## ``decodeMethod(T, body, span, limits)``, which resolves the reader of
+  ## ``T`` where the builder is instantiated. This template moves a missing
+  ## reader from the builder's ``initResponseHandle[GetResponse[T]]``
+  ## expansion (a distant generic-instantiation site inside ``addGet``) to
+  ## the registration call, with a domain-specific message naming the entity.
   ##
-  ## Mirrors ``registerQueryableEntity``'s ``toJson(default(filterType(T)))``
-  ## probe: ``fromJson`` and ``JsonNode`` are left open and resolve at the
-  ## caller's scope.
+  ## ``decodeMethod``, ``GetResponse``, ``Span`` and ``defaultLimits`` are
+  ## left open and resolve at the caller's scope, which must import a door
+  ## that re-exports the readers of ``T``.
   ##
   ## **Scope — full read-model entities only.** The getter-only ``Partial*``
-  ## projections (A3.6) are deliberately *not* gated here: their ``fromJson``
-  ## carries ``FieldEcho``/``Opt`` fields, and the ``compiles`` probe spuriously
-  ## drags in the generic ``FieldEcho.fromJson`` candidate, yielding a
-  ## false-negative for a parser that demonstrably resolves at the real
-  ## ``GetResponse[Partial*]`` builder instantiation. The same reasoning excludes
-  ## bespoke non-entity responses (``EmailParse``, ``SearchSnippet/get``) and the
-  ## singleton ``VacationResponse`` — all checked locally where their builders
-  ## live.
+  ## projections (A3.6), the bespoke non-entity responses (``EmailParse``,
+  ## ``SearchSnippet/get``) and the singleton ``VacationResponse`` are
+  ## checked where their builders live, by the builders' own expansion.
   static:
-    when not compiles(fromJson(T, default(JsonNode))):
+    when not compiles(
+      decodeMethod(GetResponse[T], "", Span(a: 0, b: 0), defaultLimits())
+    ):
       {.
         error:
-          "registerExtractableEntity: " & $T & " is missing `func fromJson*(_: typedesc[" &
-          $T & "], JsonNode): Result[" & $T & ", SerdeViolation]`"
+          "registerExtractableEntity: " & $T & " has no reader reachable from " &
+          "`decodeMethod(GetResponse[" & $T & "], body, span, limits)`"
       .}

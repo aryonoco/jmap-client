@@ -372,6 +372,51 @@ testCase oneShotSendPlainTextAbsentDraftCreate:
   doAssert r.error.protocol.kind == pfMissingCall,
     "the absent create maps to pfMissingCall"
 
+proc malformedDraftEchoEnvelope(): string =
+  ## Email/set (c0) reports the draft created, but its echo carries an ``id``
+  ## of the wrong kind; EmailSubmission/set (c1) parses validly.
+  envelope(
+    %*[
+      [
+        "Email/set",
+        {
+          "accountId": "a1",
+          "newState": "s2",
+          "created": {"draft": {"id": 5, "blobId": "B1", "threadId": "T1", "size": 42}},
+        },
+        "c0",
+      ],
+      [
+        "EmailSubmission/set",
+        {"accountId": "a1", "newState": "s3", "created": {"sub": {"id": "S1"}}},
+        "c1",
+      ],
+    ]
+  )
+
+testCase oneShotSendPlainTextMalformedDraftEcho:
+  ## A draft the server created but whose echo does not decode is a malformed
+  ## response carrying that violation (RFC 8620 §5.3), never a missing
+  ## creation: the failed echo is reported, not dropped.
+  let client = cannedClient(malformedDraftEchoEnvelope())
+  let r = client.sendPlainText(
+    accountId = makeAccountId("a1"),
+    identityId = makeId("ident-1"),
+    mailboxes = SendMailboxes(drafts: makeId("mb-drafts"), sent: makeId("mb-sent")),
+    message = PlainTextMessage(
+      fromAddr: "alice@example.com",
+      to: @["bob@example.com"],
+      subject: "Hi",
+      body: "Hello, Bob.",
+    ),
+  )
+  doAssert r.isErr, "a malformed draft echo must surface on the rail"
+  doAssert r.error.kind == jeProtocol, "a malformed echo is a protocol fault"
+  doAssert r.error.protocol.kind == pfDecode,
+    "the malformed echo carries its violation, not pfMissingCall"
+  doAssert r.error.protocol.violation.kind == svkWrongKind
+  doAssert $r.error.protocol.violation.path == "/created/draft/id"
+
 # -----------------------------------------------------------------------------
 # getEmailState
 # -----------------------------------------------------------------------------

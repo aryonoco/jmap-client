@@ -24,24 +24,24 @@ import ../mtestblock
 # =============================================================================
 
 testCase roundTripFilterOperatorAnd:
-  assertOkEq FilterOperator.fromJson(foAnd.toJson()), foAnd
+  assertOkEq FilterOperator.fromWire(foAnd.toJson()), foAnd
 
 testCase roundTripFilterOperatorOr:
-  assertOkEq FilterOperator.fromJson(foOr.toJson()), foOr
+  assertOkEq FilterOperator.fromWire(foOr.toJson()), foOr
 
 testCase roundTripFilterOperatorNot:
-  assertOkEq FilterOperator.fromJson(foNot.toJson()), foNot
+  assertOkEq FilterOperator.fromWire(foNot.toJson()), foNot
 
 testCase roundTripComparatorBasic:
   let original = makeComparator()
-  let v = Comparator.fromJson(original.toJson()).get()
+  let v = Comparator.fromWire(original.toJson()).get()
   doAssert v.property == original.property
   doAssert v.direction == original.direction
   doAssert v.collation.isNone == original.collation.isNone
 
 testCase roundTripComparatorWithCollation:
   let original = makeComparatorWithCollation()
-  let v = Comparator.fromJson(original.toJson()).get()
+  let v = Comparator.fromWire(original.toJson()).get()
   doAssert v.property == original.property
   doAssert v.direction == original.direction
   doAssert v.collation.isSome
@@ -49,28 +49,28 @@ testCase roundTripComparatorWithCollation:
 
 testCase roundTripComparatorDescending:
   let original = makeComparator(direction = sdDescending)
-  let v = Comparator.fromJson(original.toJson()).get()
+  let v = Comparator.fromWire(original.toJson()).get()
   doAssert v.direction == sdDescending
 
 testCase roundTripFilterCondition:
   let original = makeFilterCondition(42)
-  let v = Filter[int].fromJson(original.toJson(), fromIntCondition).get()
+  let v = Filter[int].fromWire(original.toJson()).get()
   doAssert filterEq(v, original)
 
 testCase roundTripFilterOperatorSingle:
   let original = makeFilterAnd(@[makeFilterCondition(1), makeFilterCondition(2)])
-  let v = Filter[int].fromJson(original.toJson(), fromIntCondition).get()
+  let v = Filter[int].fromWire(original.toJson()).get()
   doAssert filterEq(v, original)
 
 testCase roundTripFilterNestedDepth2:
   let inner = makeFilterOr(@[makeFilterCondition(10), makeFilterCondition(20)])
   let original = makeFilterAnd(@[makeFilterCondition(1), inner, makeFilterCondition(3)])
-  let v = Filter[int].fromJson(original.toJson(), fromIntCondition).get()
+  let v = Filter[int].fromWire(original.toJson()).get()
   doAssert filterEq(v, original)
 
 testCase roundTripAddedItem:
   let original = makeAddedItem()
-  let v = AddedItem.fromJson(original.toJson()).get()
+  let v = AddedItem.fromWire(original.toJson()).get()
   doAssert v.id == original.id
   doAssert v.index == original.index
 
@@ -147,38 +147,38 @@ testCase addedItemToJsonFieldNames:
 # --- FilterOperator ---
 
 testCase filterOperatorDeserCustom:
-  assertErrContains FilterOperator.fromJson(%"CUSTOM"), "unknown FilterOperator"
+  assertErrContains FilterOperator.fromWire(%"CUSTOM"), "unknown FilterOperator"
 
 testCase filterOperatorDeserEmpty:
-  assertErrContains FilterOperator.fromJson(%""), "unknown FilterOperator"
+  assertErrContains FilterOperator.fromWire(%""), "unknown FilterOperator"
 
 testCase filterOperatorDeserCaseSensitiveLower:
-  assertErr FilterOperator.fromJson(%"and")
+  assertErr FilterOperator.fromWire(%"and")
 
 testCase filterOperatorDeserCaseSensitiveMixed:
-  assertErr FilterOperator.fromJson(%"And")
+  assertErr FilterOperator.fromWire(%"And")
 
 testCase filterOperatorDeserNil:
   const nilNode: JsonNode = nil
-  assertErr FilterOperator.fromJson(nilNode)
+  assertErr FilterOperator.fromWire(nilNode)
 
 testCase filterOperatorDeserJNull:
-  assertErr FilterOperator.fromJson(newJNull())
+  assertErr FilterOperator.fromWire(newJNull())
 
 testCase filterOperatorDeserWrongKind:
-  assertErr FilterOperator.fromJson(%42)
+  assertErr FilterOperator.fromWire(%42)
 
 testCase filterOperatorDeserEmptyString:
   ## Empty string falls into the else branch of the case statement,
   ## raising ValidationError with "unknown FilterOperator".
-  assertErrContains FilterOperator.fromJson(%""), "unknown FilterOperator"
+  assertErrContains FilterOperator.fromWire(%""), "unknown FilterOperator"
 
 # --- Comparator ---
 
 testCase comparatorDeserAllFieldsPresent:
   let j =
     %*{"property": "subject", "isAscending": false, "collation": "i;unicode-casemap"}
-  let v = Comparator.fromJson(j).get()
+  let v = Comparator.fromWire(j).get()
   assertEq $v.property, "subject"
   doAssert v.direction == sdDescending
   doAssert v.collation.isSome
@@ -186,37 +186,39 @@ testCase comparatorDeserAllFieldsPresent:
 
 testCase comparatorDeserMissingIsAscending:
   let j = %*{"property": "subject"}
-  let v = Comparator.fromJson(j).get()
+  let v = Comparator.fromWire(j).get()
   doAssert v.direction == sdServerDefault,
     "an absent isAscending must yield sdServerDefault (server applies RFC ascending)"
 
 testCase comparatorDeserMissingProperty:
   let j = %*{"isAscending": true}
-  assertErrContains Comparator.fromJson(j), "property"
+  assertErrContains Comparator.fromWire(j), "property"
 
 testCase comparatorDeserPropertyWrongKind:
   let j = %*{"property": 42, "isAscending": true}
-  assertErr Comparator.fromJson(j)
+  assertErr Comparator.fromWire(j)
 
 testCase comparatorDeserIsAscendingWrongKind:
+  ## Spec §5.4: a member the wire may omit reads as absent when it is of the
+  ## wrong kind, so the server's default direction applies.
   let j = %*{"property": "subject", "isAscending": "yes"}
-  assertErrContains Comparator.fromJson(j), "at /isAscending"
+  assertEq Comparator.fromWire(j).get().direction, sdServerDefault
 
 testCase comparatorDeserNotObject:
-  assertErr Comparator.fromJson(%*[1, 2, 3])
+  assertErr Comparator.fromWire(%*[1, 2, 3])
 
 testCase comparatorDeserNil:
   const nilNode: JsonNode = nil
-  assertErr Comparator.fromJson(nilNode)
+  assertErr Comparator.fromWire(nilNode)
 
 testCase comparatorDeserCollationWrongKindLenient:
   let j = %*{"property": "subject", "collation": 42}
-  let v = Comparator.fromJson(j).get()
+  let v = Comparator.fromWire(j).get()
   doAssert v.collation.isNone, "wrong kind collation should be treated as none"
 
 testCase comparatorRoundTripNoCollation:
   let j = %*{"property": "subject", "isAscending": true}
-  let c1 = Comparator.fromJson(j).get()
+  let c1 = Comparator.fromWire(j).get()
   doAssert c1.collation.isNone
   let j2 = c1.toJson()
   doAssert j2{"collation"}.isNil, "round-trip must preserve key omission"
@@ -226,16 +228,16 @@ testCase comparatorRoundTripNoCollation:
 testCase filterDeserCondition:
   # A JObject without "operator" key is a condition leaf
   let j = %*{"value": 42}
-  let v = Filter[int].fromJson(j, fromIntCondition).get()
+  let v = Filter[int].fromWire(j).get()
   doAssert v.kind == fkCondition
 
 testCase filterDeserConditionNotObject:
   # Non-JObject input rejected by expectKind
-  assertErr Filter[int].fromJson(%42, fromIntCondition)
+  assertErr Filter[int].fromWire(%42)
 
 testCase filterDeserOperatorWithConditions:
   let j = %*{"operator": "AND", "conditions": [{"value": 42}, {"value": 99}]}
-  let v = Filter[int].fromJson(j, fromIntCondition).get()
+  let v = Filter[int].fromWire(j).get()
   doAssert v.kind == fkOperator
   doAssert v.operator == foAnd
   assertEq v.operands.len, 2
@@ -248,7 +250,7 @@ testCase filterDeserNestedDepth2:
       {"operator": "NOT", "conditions": [{"value": 3}]},
     ],
   }
-  let v = Filter[int].fromJson(j, fromIntCondition).get()
+  let v = Filter[int].fromWire(j).get()
   doAssert v.kind == fkOperator
   doAssert v.operator == foOr
   assertEq v.operands.len, 2
@@ -257,76 +259,76 @@ testCase filterDeserEmptyConditionsRejected:
   ## AND/OR with an empty conditions array is rejected on receive (RFC 8620
   ## §5.5 "one or more"; B3 arity tightening).
   let j = %*{"operator": "AND", "conditions": []}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterDeserNotMultipleChildrenRejected:
   ## NOT with more than one child is rejected (RFC 8620 §5.5: exactly one).
   let j = %*{"operator": "NOT", "conditions": [{"value": 1}, {"value": 2}]}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterDeserNotZeroChildrenRejected:
   ## NOT with zero children is rejected.
   let j = %*{"operator": "NOT", "conditions": []}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterDeserMissingConditions:
   let j = %*{"operator": "AND"}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterOperatorMissingConditionsArray:
   ## JSON with "operator" present but no "conditions" key must return err.
   ## Exercises the ``fieldJArray`` guard on the conditions array.
   let j = %*{"operator": "AND"}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterDeserCallbackError:
   # Callback receives a string (not JObject), should propagate error
   let j = %*{"operator": "AND", "conditions": ["not-an-object"]}
-  assertErr Filter[int].fromJson(j, fromIntCondition)
+  assertErr Filter[int].fromWire(j)
 
 testCase filterDeserNotObject:
-  assertErr Filter[int].fromJson(%*[1, 2, 3], fromIntCondition)
+  assertErr Filter[int].fromWire(%*[1, 2, 3])
 
 testCase filterDeserNil:
   const nilNode: JsonNode = nil
-  assertErr Filter[int].fromJson(nilNode, fromIntCondition)
+  assertErr Filter[int].fromWire(nilNode)
 
 # --- AddedItem ---
 
 testCase addedItemDeserValid:
-  let v = AddedItem.fromJson(%*{"id": "x", "index": 5}).get()
+  let v = AddedItem.fromWire(%*{"id": "x", "index": 5}).get()
   assertEq $v.id, "x"
 
 testCase addedItemDeserIndexZero:
   let j = %*{"id": "x", "index": 0}
-  discard AddedItem.fromJson(j)
+  discard AddedItem.fromWire(j)
 
 testCase addedItemDeserIndexMax:
   let j = %*{"id": "x", "index": 9007199254740991}
-  discard AddedItem.fromJson(j)
+  discard AddedItem.fromWire(j)
 
 testCase addedItemDeserIndexNegative:
   let j = %*{"id": "x", "index": -1}
-  assertErr AddedItem.fromJson(j)
+  assertErr AddedItem.fromWire(j)
 
 testCase addedItemDeserInvalidId:
   let j = %*{"id": "", "index": 5}
-  assertErr AddedItem.fromJson(j)
+  assertErr AddedItem.fromWire(j)
 
 testCase addedItemDeserMissingId:
   let j = %*{"index": 5}
-  assertErr AddedItem.fromJson(j)
+  assertErr AddedItem.fromWire(j)
 
 testCase addedItemDeserMissingIndex:
   let j = %*{"id": "x"}
-  assertErr AddedItem.fromJson(j)
+  assertErr AddedItem.fromWire(j)
 
 testCase addedItemDeserNotObject:
-  assertErr AddedItem.fromJson(%*[1, 2, 3])
+  assertErr AddedItem.fromWire(%*[1, 2, 3])
 
 testCase addedItemDeserNil:
   const nilNode: JsonNode = nil
-  assertErr AddedItem.fromJson(nilNode)
+  assertErr AddedItem.fromWire(nilNode)
 
 # =============================================================================
 # C2. Additional edge-case and boundary tests
@@ -343,7 +345,7 @@ testCase filterDeserNestedDepth3:
       }
     ],
   }
-  let f = Filter[int].fromJson(j, fromIntCondition).get()
+  let f = Filter[int].fromWire(j).get()
   doAssert f.kind == fkOperator
   doAssert f.operator == foAnd
   assertLen f.operands, 1
@@ -361,7 +363,7 @@ testCase comparatorAllFieldsRoundTrip:
   let c = parseComparator(
     makePropertyName("receivedAt"), sdDescending, Opt.some(CollationUnicodeCasemap)
   )
-  let v = Comparator.fromJson(c.toJson()).get()
+  let v = Comparator.fromWire(c.toJson()).get()
   assertEq $v.property, "receivedAt"
   doAssert v.direction == sdDescending
   assertSomeEq v.collation, CollationUnicodeCasemap
@@ -369,19 +371,19 @@ testCase comparatorAllFieldsRoundTrip:
 testCase addedItemDeserIndexZeroBoundary:
   ## Boundary: index = 0 is valid.
   let j = %*{"id": "item1", "index": 0}
-  let v = AddedItem.fromJson(j).get()
+  let v = AddedItem.fromWire(j).get()
   assertEq v.index.toInt64, 0'i64
 
 testCase addedItemDeserIndexMaxBoundary:
   ## Boundary: index = 2^53-1 is valid.
   let j = %*{"id": "item1", "index": 9007199254740991}
-  let v = AddedItem.fromJson(j).get()
+  let v = AddedItem.fromWire(j).get()
   assertEq v.index.toInt64, 9007199254740991'i64
 
 testCase filterOperatorDeserLowercaseRejected:
   ## "and" (lowercase) must return error — operators are case-sensitive.
   let j = %"and"
-  assertErr FilterOperator.fromJson(j)
+  assertErr FilterOperator.fromWire(j)
 
 testCase filterDeserDepth3RoundTrip:
   ## Round-trip test for depth-3 Filter tree.
@@ -390,7 +392,7 @@ testCase filterDeserDepth3RoundTrip:
   let level1 = filterOr(@[level2]).get()
   let root = filterAnd(@[level1]).get()
   let j = root.toJson()
-  let v = Filter[int].fromJson(j, fromIntCondition).get()
+  let v = Filter[int].fromWire(j).get()
   doAssert filterEq(v, root), "depth-3 filter round-trip identity violated"
 
 # =============================================================================
@@ -400,23 +402,23 @@ testCase filterDeserDepth3RoundTrip:
 checkProperty "FilterOperator round-trip":
   let ops = [foAnd, foOr, foNot]
   let op = ops[trial mod 3]
-  assertOkEq FilterOperator.fromJson(op.toJson()), op
+  assertOkEq FilterOperator.fromWire(op.toJson()), op
 
 checkProperty "Comparator round-trip":
   let c = rng.genComparator()
-  let v = Comparator.fromJson(c.toJson()).get()
+  let v = Comparator.fromWire(c.toJson()).get()
   doAssert v.property == c.property
   doAssert v.direction == c.direction
   doAssert v.collation == c.collation
 
 checkProperty "Filter[int] round-trip":
   let f = rng.genFilter(3)
-  let v = Filter[int].fromJson(f.toJson(), fromIntCondition).get()
+  let v = Filter[int].fromWire(f.toJson()).get()
   doAssert filterEq(v, f), "Filter values differ"
 
 checkProperty "AddedItem round-trip":
   let item = rng.genAddedItem()
-  let v = AddedItem.fromJson(item.toJson()).get()
+  let v = AddedItem.fromWire(item.toJson()).get()
   doAssert v.id == item.id
   doAssert v.index == item.index
 
@@ -427,12 +429,12 @@ checkProperty "AddedItem round-trip":
 testCase comparatorCollationAbsentIsNone:
   ## Comparator JSON without collation field: collation must be none.
   let j = %*{"property": "subject", "isAscending": true}
-  let v = Comparator.fromJson(j).get()
+  let v = Comparator.fromWire(j).get()
   assertNone v.collation
 
 testCase comparatorCollationNullIsNone:
   ## Comparator JSON with "collation": null: collation must be none.
   var j = %*{"property": "subject", "isAscending": true}
   j["collation"] = newJNull()
-  let v = Comparator.fromJson(j).get()
+  let v = Comparator.fromWire(j).get()
   assertNone v.collation

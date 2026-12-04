@@ -3,7 +3,7 @@
 
 ## Filter conditions for RFC 8621 (JMAP Mail). MailboxFilterCondition (§2.3),
 ## EmailHeaderFilter and EmailFilterCondition (§4.4.1). Filter conditions
-## encode predicates that flow client-to-server only (toJson, no fromJson).
+## encode predicates that flow client-to-server only (toJson only, never decoded).
 ## MailboxFilterCondition uses Opt[Opt[T]] for three-state *value* filter
 ## semantics: absent (don't filter), null (filter for no value), or value
 ## (filter for specific value). Three-state *boolean* filters — ``hasAnyRole``,

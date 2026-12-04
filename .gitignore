@@ -309,6 +309,8 @@ src/jmap_client/[a-z]*
 # Compiled test binaries (testament compiles tFoo.nim -> tFoo)
 tests/*/t[a-z]*
 !tests/*/t*.nim
+# A test's own NimScript config (its defines when built alone).
+!tests/*/t*.nims
 tests/*/*/t[a-z]*
 !tests/*/*/t*.nim
 !tests/testdata/captured/*.json

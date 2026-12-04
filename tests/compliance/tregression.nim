@@ -18,9 +18,6 @@ import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
-import jmap_client/internal/serialisation/serde_errors
-import jmap_client/internal/serialisation/serde_session
-import jmap_client/internal/serialisation/serde_framework
 
 import ../massertions
 import ../mserde_fixtures
@@ -133,11 +130,12 @@ testCase regression_2026_03_extrasOverwriteStandardFields:
   j["type"] = %"serverFail"
   j["description"] = %"real desc"
   j["vendorField"] = %"vendor value"
-  let me = MethodError.fromJson(j).get()
+  let me = MethodError.fromWire(j).get()
   # extras from fromJson should NOT contain "type" or "description"
   if me.extras.isSome:
-    doAssert me.extras.get(){"type"}.isNil, "collectExtras must strip known key 'type'"
-    doAssert me.extras.get(){"description"}.isNil,
+    let extras = parseJson(me.extras.get().text)
+    doAssert extras{"type"}.isNil, "collectExtras must strip known key 'type'"
+    doAssert extras{"description"}.isNil,
       "collectExtras must strip known key 'description'"
 
 testCase regression_2026_03_toJsonAliasedInternalRefs:
@@ -152,7 +150,7 @@ testCase regression_2026_03_toJsonAliasedInternalRefs:
   # ckMail is a discard arm — its toJson emits {} regardless of payload.
   # Use a non-discard arm (ckMdn) to exercise rawXxxData deep-copy semantics.
   let cap = parseServerCapability(
-      "urn:ietf:params:jmap:mdn", Opt.none(CoreCapabilities), Opt.some(data)
+      "urn:ietf:params:jmap:mdn", Opt.none(CoreCapabilities), Opt.some(toRaw(data))
     )
     .get()
   let j = cap.toJson()
@@ -178,4 +176,4 @@ testCase regression_2026_03_filterFromJsonDepthGuard:
     inner = newJObject()
     inner["operator"] = %"AND"
     inner["conditions"] = conds
-  assertErr Filter[int].fromJson(inner, fromIntCondition)
+  assertErr Filter[int].fromWire(inner)

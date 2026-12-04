@@ -8,9 +8,6 @@
 
 import std/json
 
-import ../serialisation/serde
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_helpers
 import ../types
 import ./addresses
 
@@ -28,23 +25,6 @@ func toJson*(ea: EmailAddress): JsonNode =
   node["email"] = %ea.email
   return node
 
-func fromJson*(
-    T: typedesc[EmailAddress], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailAddress, SerdeViolation] =
-  ## Deserialise JSON object to EmailAddress. Rejects absent or non-string email.
-  ## Absent or null name maps to Opt.none.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let emailNode = ?fieldJString(node, "email", path)
-  let email = emailNode.getStr("")
-  let name = block:
-    let nameField = optJsonField(node, "name", JString)
-    if nameField.isSome:
-      Opt.some(nameField.get().getStr(""))
-    else:
-      Opt.none(string)
-  return wrapInner(parseEmailAddress(email, name), path)
-
 # =============================================================================
 # EmailAddressGroup
 # =============================================================================
@@ -61,23 +41,3 @@ func toJson*(group: EmailAddressGroup): JsonNode =
     arr.add(ea.toJson())
   node["addresses"] = arr
   return node
-
-func fromJson*(
-    T: typedesc[EmailAddressGroup], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailAddressGroup, SerdeViolation] =
-  ## Deserialise JSON object to EmailAddressGroup. Rejects absent or non-array
-  ## addresses. Short-circuits on first invalid element.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let name = block:
-    let nameField = optJsonField(node, "name", JString)
-    if nameField.isSome:
-      Opt.some(nameField.get().getStr(""))
-    else:
-      Opt.none(string)
-  let addrsNode = ?fieldJArray(node, "addresses", path)
-  var addrs: seq[EmailAddress] = @[]
-  for i, elem in addrsNode.getElems(@[]):
-    let ea = ?EmailAddress.fromJson(elem, path / "addresses" / i)
-    addrs.add(ea)
-  return ok(EmailAddressGroup(name: name, addresses: addrs))

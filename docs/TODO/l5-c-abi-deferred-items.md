@@ -35,6 +35,19 @@ A transport callback calling `jmap_client_free` on the client it is serving
 is a use-after-free with no stated contract. `jmap_send_fn` has the same
 gap, so this is house-wide rather than local.
 
+**P2-1 — `jmap_send` cannot see an item failure in its implicit
+Email/set (added 2026-12-03, phase 2 of the C ABI uplift).** Since phase
+2, a method result sets aside an entity record it cannot decode as an
+`ItemFailure` and keeps its siblings. The C surface cannot hand such a
+failure back, so every export whose result holds one fails with
+`JMAP_E_PROTOCOL` instead (doc 18 §6.5). `jmap_send` is the exception:
+it sees only the two created ids, and its one-shot already turns an
+undecodable echo of the requested create into `JMAP_E_PROTOCOL`, but it
+never reads the response to the implicit Email/set that its
+EmailSubmission's `onSuccessUpdateEmail` (the move from Drafts to Sent)
+causes, so a failure there is unseen. Phase 4's generated surface, which exposes item
+failures to C, should read that response and surface what it holds.
+
 **E1 — closed by phase 1 (C ABI uplift).** The init latch was a
 non-atomic `bool` under `--threads:on`, so two racing threads could both
 run `NimMain()`. The latch, `jmap_init` and `jmap_cleanup` are gone: the

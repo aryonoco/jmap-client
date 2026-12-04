@@ -9,10 +9,10 @@
 {.experimental: "strictCaseObjects".}
 
 import std/hashes
-import std/sets
 import std/strutils
 
 import ../types/validation
+import ../types/wire_containers
 
 const KeywordForbiddenChars* = {'(', ')', '{', ']', '%', '*', '"', '\\'}
   ## Characters forbidden in JMAP keywords (RFC 8621 §4.1.1, IMAP flag grammar).
@@ -54,17 +54,22 @@ type KeywordSet* {.ruleOff: "objects".} = object
   ## Immutable set of keywords. Sealed Pattern-A object — ``rawValue``
   ## is module-private. Read-only operations only — no mutation after
   ## construction (Decision B3).
-  rawValue: HashSet[Keyword]
+  rawValue: WireSet[Keyword]
 
-defineSealedHashSetOps(KeywordSet, Keyword)
+defineSealedWireSetOps(KeywordSet, Keyword)
 
 func initKeywordSet*(keywords: openArray[Keyword]): KeywordSet =
   ## Constructs a KeywordSet from the given keywords. Empty set is
   ## valid (Decision B2). Duplicates are naturally deduplicated by the
-  ## underlying HashSet.
-  KeywordSet(rawValue: keywords.toHashSet)
+  ## underlying WireSet.
+  KeywordSet(rawValue: toWireSet(keywords))
 
-func toHashSet*(ks: KeywordSet): HashSet[Keyword] {.inline.} =
+func keywordSetFromOwned*(s: sink WireSet[Keyword]): KeywordSet =
+  ## The decoder's constructor: it takes the set the decoder built and
+  ## charged, so nothing is copied that no budget counted.
+  KeywordSet(rawValue: s)
+
+func toWireSet*(ks: KeywordSet): WireSet[Keyword] {.inline.} =
   ## Value-projection accessor — returns a copy of the underlying set.
   ks.rawValue
 

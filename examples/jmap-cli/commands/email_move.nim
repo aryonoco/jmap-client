@@ -25,7 +25,7 @@ proc moveEmail(emailIdArg, mailboxIdArg: string): JmapResult[int] =
     echo "moved ", $id
   for id, error in resp.updateFailures:
     stderr.writeLine "move failed for " & $id & ": " & error.message
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   if args.len < 2:

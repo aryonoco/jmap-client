@@ -46,7 +46,7 @@ testCase mailboxChangesResponseWithUpdatedProperties:
     "destroyed": [],
     "updatedProperties": ["name", "sortOrder"],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   let resp = res.get()
   assertSome resp.updatedProperties
@@ -66,7 +66,7 @@ testCase mailboxChangesResponseWithoutUpdatedProperties:
     "updated": [],
     "destroyed": [],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertNone res.get().updatedProperties
 
@@ -82,7 +82,7 @@ testCase mailboxChangesResponseWithNullUpdatedProperties:
     "destroyed": [],
   }
   node["updatedProperties"] = newJNull()
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertNone res.get().updatedProperties
 
@@ -98,7 +98,7 @@ testCase mailboxChangesResponseForwardingAccessors:
     "destroyed": ["id3"],
     "updatedProperties": ["name"],
   }
-  let resp = MailboxChangesResponse.fromJson(node).get()
+  let resp = MailboxChangesResponse.fromWire(node).get()
   assertEq $resp.base.accountId, "acct1"
   assertEq $resp.base.oldState, "s1"
   assertEq $resp.base.newState, "s2"
@@ -117,14 +117,15 @@ testCase mailboxChangesResponseMissingBaseField:
     "updated": [],
     "destroyed": [],
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  assertErr MailboxChangesResponse.fromWire(node)
 
 # ===========================================================================
 # B. Adversarial MailboxChangesResponse serde tests
 # ===========================================================================
 
-testCase mailboxChangesResponseUpdatedPropertiesWrongType:
-  ## updatedProperties: "name" (string, not array) → err.
+testCase mailboxChangesResponseUpdatedPropertiesWrongTypeReadsAsNone:
+  ## updatedProperties: "name" (string, not array) may be omitted, so a value
+  ## of the wrong kind reads as none.
   let node = %*{
     "accountId": "acct1",
     "oldState": "s1",
@@ -135,7 +136,9 @@ testCase mailboxChangesResponseUpdatedPropertiesWrongType:
     "destroyed": [],
     "updatedProperties": "name",
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
+  doAssert res.isOk
+  assertNone res.get().updatedProperties
 
 testCase mailboxChangesResponseUpdatedPropertiesNonStringElement:
   ## updatedProperties: ["name", 123] (non-string element) → err.
@@ -149,7 +152,7 @@ testCase mailboxChangesResponseUpdatedPropertiesNonStringElement:
     "destroyed": [],
     "updatedProperties": ["name", 123],
   }
-  assertErr MailboxChangesResponse.fromJson(node)
+  assertErr MailboxChangesResponse.fromWire(node)
 
 testCase mailboxChangesResponseEmptyUpdatedProperties:
   ## updatedProperties: [] (empty array) → Opt.some(@[]).
@@ -163,7 +166,7 @@ testCase mailboxChangesResponseEmptyUpdatedProperties:
     "destroyed": [],
     "updatedProperties": [],
   }
-  let res = MailboxChangesResponse.fromJson(node)
+  let res = MailboxChangesResponse.fromWire(node)
   doAssert res.isOk
   assertSome res.get().updatedProperties
   assertLen res.get().updatedProperties.get(), 0
@@ -630,12 +633,12 @@ testCase getBothCopyAndDestroyHappyPath:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("dst"), newState = Opt.some(makeState("ns2"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailCopy, copyResp.toJson(), cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -667,8 +670,9 @@ testCase getBothCopyMethodErrorRidesData:
     let handles = makeEmailCopyHandles(cid)
     let errInv = makeErrorInvocation(cid, $variant)
     let setInv = initInvocation(mnEmailSet, makeEmailSetResponse().toJson(), cid)
-    let resp =
-      initResponse(@[errInv, setInv], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    let resp = responseFrom(
+      @[errInv, setInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1")
+    )
     let results = makeDispatchedResponse(resp).getBoth(handles)
     assertOk results
     let r = results.get()
@@ -684,9 +688,9 @@ testCase getBothDestroyMissingRidesProtocolRail:
   let cid = makeMcid("c0")
   let handles = makeEmailCopyHandles(cid)
   let copyResp = makeEmailCopyResponse()
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailCopy, copyResp.toJson(), cid)],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -706,9 +710,9 @@ testCase getBothDestroyErrorTagRidesProtocolRail:
   let handles = makeEmailCopyHandles(cid)
   let copyResp = makeEmailCopyResponse()
   let errInv = makeErrorInvocation(cid, "serverFail")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailCopy, copyResp.toJson(), cid), errInv],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -805,12 +809,12 @@ testCase getBothBothSucceed:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -837,9 +841,9 @@ testCase getBothInnerErrorTagRidesProtocolRail:
   let handles = makeEmailSubmissionHandles(cid, cid)
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
   let errInv = makeErrorInvocation(cid, "accountNotFound")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid), errInv],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -856,9 +860,9 @@ testCase getBothInnerAbsentRidesProtocolRail:
   let cid = makeMcid("c0")
   let handles = makeEmailSubmissionHandles(cid, cid)
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid)],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -884,12 +888,12 @@ testCase getBothInnerMcIdMismatch:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, outerCid),
       initInvocation(mnEmailSet, setResp.toJson(), innerCid),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -929,12 +933,12 @@ testCase getBothOuterNotCreatedSole:
   let setResp = makeEmailSetResponse(
     accountId = makeAccountId("a1"), newState = Opt.some(makeState("em1"))
   )
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailSubmissionSet, subJson, cid),
       initInvocation(mnEmailSet, setResp.toJson(), cid),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)
@@ -962,7 +966,7 @@ testCase getBothOuterMethodErrorRidesData:
   let errInv = makeErrorInvocation(cid, "stateMismatch")
   let setInv = initInvocation(mnEmailSet, makeEmailSetResponse().toJson(), cid)
   let resp =
-    initResponse(@[errInv, setInv], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    responseFrom(@[errInv, setInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let results = makeDispatchedResponse(resp).getBoth(handles)
   assertOk results
   let r = results.get()
@@ -982,9 +986,9 @@ testCase getBothSimpleSetNoImplicitRequested:
   let handles = makeEmailSubmissionHandles(cid, cid, implicitRequested = false)
   doAssert handles.implicit.isNone
   let subJson = %*{"accountId": "a1", "newState": "sub1"}
-  let resp = initResponse(
+  let resp = responseFrom(
     @[initInvocation(mnEmailSubmissionSet, subJson, cid)],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let results = makeDispatchedResponse(resp).getBoth(handles)

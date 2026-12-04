@@ -190,7 +190,8 @@ proc collectRows(graph: ModuleGraph, conf: ConfigRef, m: PSym): seq[Row] =
       continue
     let mp = toFullPath(conf, s.info.fileIndex)
     let isRepo = "/jmap-client/src/" in mp
-    let isResults = "/nim-results/" in mp
+    # nimble installs the pinned fork as pkgs2/results-<version>-<checksum>/
+    let isResults = "/pkgs2/results-" in mp
     if not (isRepo or isResults):
       continue # neither repo nor pinned dependency: would be a finding
     let origin = if isRepo: oRepo else: oResults

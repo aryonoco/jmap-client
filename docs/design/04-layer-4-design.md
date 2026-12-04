@@ -10,6 +10,19 @@
 > D20 in `docs/TODO/pre-1.0-api-alignment.md` owns the uplift; until it
 > lands, read `src/` for these areas.
 
+> **Currency banner — 2026-12-03.** Phase 2 of the C ABI uplift (typed
+> decoding) removed `tryParseProblemDetails` and `parseJsonBody`. No
+> response body becomes a `std/json` tree. The classifier in
+> `src/jmap_client/internal/transport/classify.nim` enforces
+> `maxResponseBytes` for every transport, then decodes RFC 7807 problem
+> details and the response envelope through the typed decoder's doors
+> under the client's `Limits`; for the session it hands the body back
+> unread, and the client decodes it the same way. A body that is not JSON is now
+> `jeProtocol`, not a transport error, and a limit overrun is `jeLimit`.
+> See [doc 18 §6.5](18-C-ABI-Uplift-Design.md#65-strings-data-and-decoding-d15-d37-d38)
+> and §6.6; until this document is brought current (doc 18 §10, phase
+> 8), read `src/` for these areas.
+
 ## Preface
 
 This document specifies every type definition, procedure signature, error

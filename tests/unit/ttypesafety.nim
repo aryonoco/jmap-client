@@ -3,7 +3,6 @@
 
 ## Compile-time type safety verification via doAssert not compiles(...).
 
-from std/json import JsonNode
 import std/sets
 
 import jmap_client
@@ -49,7 +48,7 @@ testCase jmapErrorWrongVariantConstruction:
         title: Opt.none(string),
         detail: Opt.none(string),
         limit: Opt.none(string),
-        extras: Opt.none(JsonNode),
+        extras: Opt.none(RawJson),
       ),
     )
   )
@@ -159,7 +158,7 @@ testCase transportErrorMissingHttpStatus:
       kind: setInvalidProperties,
       rawType: "invalidProperties",
       description: Opt.none(string),
-      extras: Opt.none(JsonNode),
+      extras: Opt.none(RawJson),
       existingId: parseIdFromServer("abc").get(),
     )
   )
@@ -196,7 +195,7 @@ testCase setErrorPropertiesOnNonInvalidProperties:
       kind: setForbidden,
       rawType: "forbidden",
       description: Opt.none(string),
-      extras: Opt.none(JsonNode),
+      extras: Opt.none(RawJson),
       properties: @["name"],
     )
   )
@@ -209,7 +208,7 @@ testCase setErrorExistingIdOnNonAlreadyExists:
       kind: setForbidden,
       rawType: "forbidden",
       description: Opt.none(string),
-      extras: Opt.none(JsonNode),
+      extras: Opt.none(RawJson),
       existingId: parseIdFromServer("abc").get(),
     )
   )

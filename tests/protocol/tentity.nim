@@ -13,9 +13,11 @@ import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/types/validation
 import jmap_client/internal/protocol/entity
+import jmap_client/internal/protocol/methods
 import jmap_client/internal/serialisation/serde
 
 import ../massertions
+import ../mdecode
 import ../mtestblock
 
 # ---------------------------------------------------------------------------
@@ -56,7 +58,7 @@ func toJson*(c: MockFilterCondition): JsonNode =
 
 registerQueryableEntity(MockQueryable)
 
-# Extractable mock (B5) — a readable entity with a valid ``fromJson`` parser.
+# Extractable mock (B5) — a readable entity with a reader the door reaches.
 
 type MockExtractable = object
 
@@ -66,11 +68,13 @@ func methodEntity*(T: typedesc[MockExtractable]): MethodEntity =
 func capabilityUri*(T: typedesc[MockExtractable]): CapabilityUri =
   parseCapabilityUri("urn:test:mockextractable").get()
 
-func fromJson*(
-    T: typedesc[MockExtractable], node: JsonNode
-): Result[MockExtractable, SerdeViolation] =
-  discard node
-  ok(MockExtractable())
+proc readValue*(
+    r: var JmapReader, v: var MockExtractable
+) {.raises: [IOError, JmapReadError].} =
+  ## Permissive reader: any object.
+  r.expectKind(jkObject)
+  r.skipValue()
+  v = MockExtractable()
 
 registerJmapEntity(MockExtractable)
 registerExtractableEntity(MockExtractable)
@@ -159,10 +163,10 @@ testCase missingFilterToJson:
   assertNotCompiles(registerQueryableEntity(NoFilterToJson))
 
 testCase registerExtractableEntityPositive:
-  ## ``MockExtractable`` registered with a valid ``fromJson`` — if this module
-  ## compiles, ``registerExtractableEntity`` (B5) accepted it.
+  ## ``MockExtractable`` registered with a reader — if this module compiles,
+  ## ``registerExtractableEntity`` (B5) accepted it.
   doAssert true
 
 testCase missingExtractableFromJson:
-  ## ``MockFoo`` has no ``fromJson`` — registerExtractableEntity must fail.
+  ## ``MockFoo`` has no reader — registerExtractableEntity must fail.
   assertNotCompiles(registerExtractableEntity(MockFoo))

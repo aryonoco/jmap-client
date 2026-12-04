@@ -119,47 +119,42 @@ template defineSealedTagIntOps*(T: typedesc) =
     ## Hash delegated to the underlying integer.
     hash(a.rawValue)
 
-template defineSealedHashSetOps*(T: typedesc, E: typedesc) =
-  ## Read-only HashSet ops: ``len``, ``contains``, ``card``. ``T`` is the
-  ## sealed object wrapping ``HashSet[E]``; the field is ``rawValue``. No
+template defineSealedWireSetOps*(T: typedesc, E: typedesc) =
+  ## Read-only set ops: ``len``, ``contains``, ``card``. ``T`` is the
+  ## sealed object wrapping ``WireSet[E]``; the field is ``rawValue``. No
   ## ``==`` / ``hash`` — set equality is not a domain operation here;
   ## these sets are constructed once, queried, never compared as wholes.
+  ## ``WireSet``'s own operations resolve where the template expands, so
+  ## this module need not import the container.
   func len*(s: T): int =
     ## Number of elements in the underlying set.
     s.rawValue.len
   func contains*(s: T, e: E): bool =
-    ## Membership test. ``sets.contains`` is named explicitly so the
-    ## resolver picks the ``HashSet`` overload when ``E`` is itself a
-    ## sealed object whose ``contains`` would otherwise win by overload
-    ## proximity.
-    sets.contains(s.rawValue, e)
+    ## Membership test against the underlying set.
+    s.rawValue.contains(e)
   func card*(s: T): int =
     ## Cardinality of the underlying set.
-    s.rawValue.card
+    s.rawValue.len
 
-template defineSealedNonEmptyHashSetOps*(T: typedesc, E: typedesc) =
-  ## Creation-context HashSet ops: composes ``defineSealedHashSetOps``
+template defineSealedNonEmptyWireSetOps*(T: typedesc, E: typedesc) =
+  ## Creation-context set ops: composes ``defineSealedWireSetOps``
   ## and adds ``==``, ``$``, ``items``, ``pairs`` for client-constructed
-  ## sets carrying a non-empty invariant. ``hash`` is deliberately
-  ## absent — stdlib ``HashSet.hash`` reads ``result`` before
-  ## initialising it, which fails ``strictDefs`` + ``Uninit``-as-error.
-  defineSealedHashSetOps(T, E)
+  ## sets carrying a non-empty invariant.
+  defineSealedWireSetOps(T, E)
   func `==`*(a, b: T): bool =
-    ## Equality delegated to the underlying set.
+    ## Equality as sets, delegated to the underlying set.
     a.rawValue == b.rawValue
   func `$`*(a: T): string =
     ## String representation delegated to the underlying set.
     $a.rawValue
   iterator items*(s: T): E =
-    ## Yields each element. Iteration order matches the underlying
-    ## ``HashSet`` order (which is undefined).
+    ## Yields each element in the order the set was built from.
     for e in s.rawValue:
       yield e
 
   iterator pairs*(s: T): (int, E) =
-    ## Yields ``(index, element)`` tuples. The index is a monotonic
-    ## enumeration counter, not a stable position — ``HashSet`` has no
-    ## defined order.
+    ## Yields ``(index, element)`` tuples, the index counting from zero
+    ## in the order the set was built from.
     var i = 0
     for e in s.rawValue:
       yield (i, e)

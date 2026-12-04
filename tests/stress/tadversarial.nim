@@ -7,7 +7,6 @@
 ## conditions with multi-byte characters.
 
 import std/json
-import std/sets
 import std/strutils
 import std/tables
 
@@ -21,12 +20,11 @@ import jmap_client/internal/types/errors
 import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_session
 
 import ../massertions
 import ../mfixtures
 import ../mtestblock
+import ../mwire_sent
 
 # =============================================================================
 # a) Multi-byte UTF-8 at 255-byte boundary
@@ -521,14 +519,14 @@ testCase sessionCoreCapabilityMismatchedRawUri:
   ## is present.
   let args = makeSessionArgs()
   let weirdCap = parseServerCapability(
-      "urn:NOT:core", Opt.none(CoreCapabilities), Opt.some(newJObject())
+      "urn:NOT:core", Opt.none(CoreCapabilities), Opt.some(toRaw(newJObject()))
     )
     .get()
   doAssert weirdCap.kind == ckUnknown
   let res = parseSession(
     @[weirdCap],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -998,12 +996,13 @@ testCase setErrorAlreadyExistsWithExtrasContainingProperties:
   ## variant-specific existingId field.
   let extras = newJObject()
   extras["properties"] = %*["from", "subject"]
-  let se =
-    setErrorAlreadyExists("alreadyExists", makeId("exist1"), extras = Opt.some(extras))
+  let se = setErrorAlreadyExists(
+    "alreadyExists", makeId("exist1"), extras = Opt.some(toRaw(extras))
+  )
   doAssert se.kind == setAlreadyExists
   doAssert $se.existingId == "exist1"
   doAssert se.extras.isSome
-  doAssert se.extras.get()["properties"].len == 2
+  doAssert parseJson(se.extras.get().text)["properties"].len == 2
 
 testCase setErrorInvalidPropertiesWithExtrasContainingExistingId:
   ## Construct invalidProperties with extras containing an "existingId" key.
@@ -1012,63 +1011,54 @@ testCase setErrorInvalidPropertiesWithExtrasContainingExistingId:
   let extras = newJObject()
   extras["existingId"] = %"fake-id"
   let se = setErrorInvalidProperties(
-    "invalidProperties", @["badProp"], extras = Opt.some(extras)
+    "invalidProperties", @["badProp"], extras = Opt.some(toRaw(extras))
   )
   doAssert se.kind == setInvalidProperties
   doAssert se.properties == @["badProp"]
   doAssert se.extras.isSome
-  doAssert se.extras.get()["existingId"].getStr() == "fake-id"
+  doAssert parseJson(se.extras.get().text)["existingId"].getStr() == "fake-id"
 
 # =============================================================================
-# 5.1) JsonNode ref-sharing documentation tests
+# 5.1) Raw text is a value: no ref sharing
 # =============================================================================
-# Under ARC, JsonNode is a ref type. Storing a ref in a type and then mutating
-# the original means the mutation is visible through the type. These tests
-# document this behaviour for three ref-holding types.
+# Raw data was once a JsonNode ref, so mutating the tree a value was built
+# from showed through the value. It is now RawJson text; these tests pin that
+# a later mutation of the source tree is not visible.
 
-testCase jsonNodeAliasingInAccountCapability:
-  ## AccountCapabilityEntry's rawXxxData arms hold a JsonNode ref —
-  ## mutations after construction through the L1 smart constructor are
-  ## visible. Documented ARC behaviour. The L2 serde layer deep-copies
-  ## via ``ownData`` to insulate against this on the fromJson path.
+testCase rawTextNotAliasedInAccountCapability:
   let data = newJObject()
   data["original"] = newJString("value")
   let entry = parseAccountCapabilityEntry(
       "https://vendor.example/ext",
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.some(data),
+      Opt.some(toRaw(data)),
     )
     .get()
   data["injected"] = newJString("evil")
   let raw = entry.asRawData()
   doAssert raw.isSome
-  doAssert raw.get().hasKey("injected")
+  doAssert not parseJson(raw.get().text).hasKey("injected")
 
-testCase jsonNodeAliasingInServerCapability:
-  ## ServerCapability's rawXxxData arms hold a JsonNode ref — mutations
-  ## after construction through the L1 smart constructor are visible.
-  ## Documented ARC behaviour; L2 deep-copies via ``ownData``.
+testCase rawTextNotAliasedInServerCapability:
   let rawData = newJObject()
   rawData["original"] = newJString("value")
   let cap = parseServerCapability(
-      "urn:ietf:params:jmap:quota", Opt.none(CoreCapabilities), Opt.some(rawData)
+      "urn:ietf:params:jmap:quota", Opt.none(CoreCapabilities), Opt.some(toRaw(rawData))
     )
     .get()
   rawData["injected"] = newJString("evil")
   let raw = cap.asRawData()
   doAssert raw.isSome
-  doAssert raw.get().hasKey("injected")
+  doAssert not parseJson(raw.get().text).hasKey("injected")
 
-testCase jsonNodeAliasingInMethodErrorExtras:
-  ## MethodError.extras (when Opt.some(jsonNode)) is a JsonNode ref —
-  ## mutations after construction are visible. Documented ARC behaviour.
+testCase rawTextNotAliasedInMethodErrorExtras:
   let extras = newJObject()
   extras["original"] = newJString("value")
-  let me = methodError("serverFail", extras = Opt.some(extras))
+  let me = methodError("serverFail", extras = Opt.some(toRaw(extras)))
   extras["injected"] = newJString("evil")
   doAssert me.extras.isSome
-  doAssert me.extras.get().hasKey("injected")
+  doAssert not parseJson(me.extras.get().text).hasKey("injected")
 
 # =============================================================================
 # 5.2) Session adversarial scenarios
@@ -1085,7 +1075,7 @@ testCase sessionDuplicateCkCore:
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
       parseUnsignedInt(1).get(),
-      initHashSet[CollationAlgorithm](),
+      default(WireSet[CollationAlgorithm]),
     )
     .get()
   let coreCaps2 = parseCoreCapabilities(
@@ -1096,22 +1086,22 @@ testCase sessionDuplicateCkCore:
       parseUnsignedInt(99).get(),
       parseUnsignedInt(99).get(),
       parseUnsignedInt(99).get(),
-      initHashSet[CollationAlgorithm](),
+      default(WireSet[CollationAlgorithm]),
     )
     .get()
   let cap1 = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps1), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps1), Opt.none(RawJson)
     )
     .get()
   let cap2 = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(coreCaps2), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(coreCaps2), Opt.none(RawJson)
     )
     .get()
   let args = makeSessionArgs()
   let res = parseSession(
     @[cap1, cap2],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -1131,26 +1121,26 @@ testCase sessionFindCapabilityCkUnknown:
   let vendor1 = parseServerCapability(
       "https://vendor.example.com/ext1",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let vendor2 = parseServerCapability(
       "https://vendor.example.com/ext2",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let vendor3 = parseServerCapability(
       "https://vendor.example.com/ext3",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
     .get()
   let args = makeSessionArgs()
   let res = parseSession(
     @[makeCoreServerCap(), vendor1, vendor2, vendor3],
-    args.accounts,
-    args.primaryAccounts,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
     args.username,
     args.apiUrl,
     args.downloadUrl,
@@ -1193,8 +1183,15 @@ testCase uriTemplateNulInFullTemplate:
   ## Verify it works in parseSession too.
   let args = makeSessionArgs()
   let res = parseSession(
-    args.capabilities, args.accounts, args.primaryAccounts, args.username, args.apiUrl,
-    tmpl, args.uploadUrl, args.eventSourceUrl, args.state,
+    args.capabilities,
+    toWireMap(args.accounts),
+    toWireMap(args.primaryAccounts),
+    args.username,
+    args.apiUrl,
+    tmpl,
+    args.uploadUrl,
+    args.eventSourceUrl,
+    args.state,
   )
   assertOk res
 
@@ -1308,7 +1305,7 @@ testCase stressResponseMethodResponses100k:
   var j = newJObject()
   j["methodResponses"] = methodResponses
   j["sessionState"] = %"s1"
-  let r = Response.fromJson(j).get()
+  let r = Response.fromWire(j).get()
   assertEq r.methodResponses.len, 100_000
 
 testCase stressSessionAccounts100k:
@@ -1325,7 +1322,7 @@ testCase stressSessionAccounts100k:
     acct["accountCapabilities"] = acctCaps
     accts["acct" & $i] = acct
   j["accounts"] = accts
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertEq r.accounts.len, 100_000
 
 testCase stressRequestCreatedIds100k:
@@ -1348,7 +1345,7 @@ testCase stressSessionCapabilities100k:
   for i in 0 ..< 100_000:
     caps["https://vendor.example/ext/" & $i] = newJObject()
   j["capabilities"] = caps
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   assertGe r.capabilities.len, 100_001
 
 testCase stressSessionAccountCapabilities100k:
@@ -1365,7 +1362,7 @@ testCase stressSessionAccountCapabilities100k:
   acct["accountCapabilities"] = acctCaps
   accts["a1"] = acct
   j["accounts"] = accts
-  let r = Session.fromJson(j).get()
+  let r = Session.fromWire(j).get()
   let parsedAccounts = r.accounts
   for acctId, account in parsedAccounts:
     assertGe account.accountCapabilities.len, 100_000
@@ -1383,7 +1380,7 @@ testCase responsePointerNestedCallIdFailure:
   ## ``/methodResponses/0/2`` — Response → methodResponses[0] (Invocation)
   ## → element[2] (callId position).
   let j = %*{"methodResponses": [["Mailbox/get", {}, 42]], "sessionState": "s1"}
-  let res = Response.fromJson(j)
+  let res = Response.fromWire(j)
   doAssert res.isErr
   let sv = res.error
   doAssert sv.kind == svkWrongKind
@@ -1407,7 +1404,7 @@ testCase invocationPointerWrongArity:
   ## Invocation array with 2 elements (should be 3) surfaces as
   ## ``svkArrayLength`` with a descent-aware path.
   let j = %*{"methodResponses": [["Mailbox/get", {}]], "sessionState": "s1"}
-  let res = Response.fromJson(j)
+  let res = Response.fromWire(j)
   doAssert res.isErr
   let sv = res.error
   doAssert sv.kind == svkArrayLength

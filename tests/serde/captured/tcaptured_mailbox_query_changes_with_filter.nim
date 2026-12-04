@@ -18,12 +18,12 @@ import ../../mtestblock
 
 testCase tcapturedMailboxQueryChangesWithFilter:
   let j = loadCapturedFixture("mailbox-query-changes-with-filter-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Mailbox/queryChanges"
 
-  let qcr = QueryChangesResponse[Mailbox].fromJson(inv.arguments).expect(
+  let qcr = QueryChangesResponse[Mailbox].fromWire(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Mailbox].fromJson"
     )
   doAssert ($qcr.oldQueryState).len > 0, "oldQueryState must be non-empty"

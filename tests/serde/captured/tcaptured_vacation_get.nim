@@ -19,7 +19,7 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedVacationGet:
-  forEachCapturedServer("vacation-get-singleton", j):
+  forEachCapturedServer("vacation-get-singleton", j, text):
     # Two server-specific shapes are RFC-conformant here:
     #   * Stalwart and James implement VacationResponse and emit an
     #     envelope.Response carrying the singleton ``VacationResponse/
@@ -33,11 +33,11 @@ testCase tcapturedVacationGet:
     #     test in ``tvacation_get_set_live.nim`` and the integrity
     #     test in ``tcaptured_round_trip_integrity.nim``.
     if j.hasKey("methodResponses"):
-      let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+      let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
       doAssert resp.methodResponses.len == 1
       let inv = resp.methodResponses[0]
       doAssert inv.rawName == "VacationResponse/get"
-      let getResp = GetResponse[VacationResponse].fromJson(inv.arguments).expect(
+      let getResp = GetResponse[VacationResponse].fromWire(resp.argumentsNode(0)).expect(
           "GetResponse[VacationResponse].fromJson"
         )
       doAssert getResp.list.len == 1,
@@ -47,11 +47,11 @@ testCase tcapturedVacationGet:
       doAssert vr.subject.isSome, "captured fixture sets a subject"
       doAssert vr.textBody.isSome, "captured fixture sets a textBody"
       let rt =
-        VacationResponse.fromJson(vr.toJson()).expect("VacationResponse round-trip")
+        VacationResponse.fromWire(vr.toJson()).expect("VacationResponse round-trip")
       doAssert rt.isEnabled == vr.isEnabled, "isEnabled must round-trip"
       doAssert rt.subject == vr.subject, "subject must round-trip"
       doAssert rt.textBody == vr.textBody, "textBody must round-trip"
     else:
-      let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+      let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
       doAssert re.kind == retUnknownCapability,
         "Cyrus rejection must project as retUnknownCapability; got " & $re.kind

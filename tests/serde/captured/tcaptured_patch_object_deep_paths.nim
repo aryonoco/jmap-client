@@ -15,8 +15,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
@@ -24,13 +22,13 @@ import ../../mtestblock
 
 testCase tcapturedPatchObjectDeepPaths:
   let j = loadCapturedFixture("patch-object-deep-paths-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Identity/set",
     "deep-path patch must surface as Identity/set with notUpdated; got " & inv.rawName
   let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-    .fromJson(inv.arguments)
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
   doAssert setResp.newState.isNone,
     "fixture pins Stalwart's missing-newState wire shape"

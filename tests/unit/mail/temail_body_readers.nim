@@ -6,8 +6,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/body
 import jmap_client/internal/types/primitives
@@ -36,7 +34,7 @@ proc emailWith(
     textBody: seq[EmailBodyPart], values: seq[(PartId, EmailBodyValue)]
 ): Email =
   ## An Email carrying the given ``textBody`` parts and ``bodyValues`` entries.
-  Email(textBody: textBody, bodyValues: values.toTable)
+  Email(textBody: textBody, bodyValues: toWireMap(values))
 
 proc multipartNode(contentType: string, subParts: seq[EmailBodyPart]): EmailBodyPart =
   ## A minimal multipart node wrapping the given child parts.

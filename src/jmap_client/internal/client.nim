@@ -35,12 +35,13 @@ import ./types/validation
 import ./types/errors
 import ./serialisation/serde
 import ./serialisation/serde_envelope
-import ./serialisation/serde_session
+import ./serialisation/decode
 import ./transport
 import ./types/identifiers
 import ./protocol/builder
 import ./protocol/dispatch
 import ./protocol/jmap_error
+import ./protocol/decode_errors
 import ./protocol/call_meta
 import ./transport/url_resolution
 import ./transport/classify
@@ -87,6 +88,7 @@ type JmapClientObj = object
   clientBrand: uint64
   nextBuilderSerial: uint64
   debugCallback: Opt[DebugCallback]
+  limits: Limits
 
 # ``{.ruleOff: "hasDoc".}`` on the ref alias works around a
 # nimalyzer 0.12.2 bug: hasdoc.nim:217-228 indexes
@@ -120,13 +122,17 @@ proc drawClientBrand(): Result[uint64, ValidationError] =
 # ---------------------------------------------------------------------------
 
 proc initJmapClient*(
-    endpoint: SessionEndpoint, credential: Credential, transport: Transport
+    endpoint: SessionEndpoint,
+    credential: Credential,
+    transport: Transport,
+    limits = defaultLimits(),
 ): Result[JmapClient, JmapError] =
   ## Primary constructor — the application developer supplies a ``Transport``
   ## (libcurl wrapper, in-process mock, recording proxy). The session is NOT
   ## fetched here; call ``fetchSession()`` or let ``send()`` fetch it lazily.
   ## ``endpoint`` and ``credential`` are pre-validated sealed values, so the
   ## only failure is OS entropy for the client brand — lifted onto the one rail.
+  ## ``limits`` bound every response the client reads, whatever the transport.
   let clientBrand = ?drawClientBrand().lift
   ok(
     JmapClient(
@@ -138,18 +144,20 @@ proc initJmapClient*(
       clientBrand: clientBrand,
       nextBuilderSerial: 0'u64,
       debugCallback: Opt.none(DebugCallback),
+      limits: limits,
     )
   )
 
 proc initJmapClient*(
-    endpoint: SessionEndpoint, credential: Credential
+    endpoint: SessionEndpoint, credential: Credential, limits = defaultLimits()
 ): Result[JmapClient, JmapError] =
-  ## Convenience constructor — uses the default ``newHttpTransport()`` backend.
-  ## HTTP-level configuration (timeout, redirects, response-size cap,
+  ## Convenience constructor — uses the default ``newHttpTransport()`` backend,
+  ## given the limits' response cap so that the transport's early refusal and
+  ## the client's agree. Other HTTP-level configuration (timeout, redirects,
   ## user-agent) lives on ``newHttpTransport``; callers who need non-default
   ## values build their own transport and use the primary overload.
-  let t = ?newHttpTransport()
-  initJmapClient(endpoint, credential, t)
+  let t = ?newHttpTransport(maxResponseBytes = limits.maxResponseBytes)
+  initJmapClient(endpoint, credential, t, limits)
 
 # ---------------------------------------------------------------------------
 # Mutators and pure observers
@@ -163,6 +171,10 @@ proc newBuilder*(client: JmapClient): RequestBuilder =
   let id = initBuilderId(client.clientBrand, client.nextBuilderSerial)
   client.nextBuilderSerial += 1
   initRequestBuilder(id)
+
+func limits*(client: JmapClient): Limits =
+  ## The limits every response this client reads is decoded under.
+  client.limits
 
 proc setCredential*(client: JmapClient, credential: Credential) =
   ## Rotates the client's credential. Subsequent requests build the
@@ -376,13 +388,12 @@ proc fetchSession*(client: JmapClient): JmapResult[Session] =
   )
   client.fireDebug(wdSend, req.body.toOpenArrayByte(0, req.body.high))
   let httpResp = client.transport.send(req).valueOr:
-    return err(jmapTransport(error))
+    return err(toJmapError(error))
   client.fireDebug(wdReceive, httpResp.body.toOpenArrayByte(0, httpResp.body.high))
-  let jsonNode = ?parseJmapJson(httpResp, rcSession)
-  let session = ?Session.fromJson(jsonNode).mapErr(
-    proc(sv: SerdeViolation): JmapError =
-      jmapProtocol(protocolDecode(sv))
-  )
+  let body = ?sessionBody(httpResp, rcSession, client.limits)
+  let decoded = decodeBody[Session](body, client.limits).valueOr:
+    return err(toJmapError(error))
+  let session = decoded.value
   client.session = Opt.some(session)
   ok(session)
 
@@ -418,9 +429,9 @@ proc performSend(
     authorization: authorizationHeader(client),
   )
   let httpResp = client.transport.send(req).valueOr:
-    return err(jmapTransport(error))
+    return err(toJmapError(error))
   client.fireDebug(wdReceive, httpResp.body.toOpenArrayByte(0, httpResp.body.high))
-  parseJmapResponse(httpResp, rcApi)
+  parseJmapResponse(httpResp, rcApi, client.limits)
 
 proc ensureSession(client: JmapClient): JmapResult[Session] =
   ## Internal: fetch the session lazily on first call, then return the
@@ -465,4 +476,4 @@ proc send*(client: JmapClient, req: sink BuiltRequest): JmapResult[DispatchedRes
   let coreCaps = session.core
   ?validateLimits(req, coreCaps).lift
   let wire = ?performSend(client, req.request, session)
-  ok(initDispatchedResponse(wire, req.builderId))
+  ok(initDispatchedResponse(wire, req.builderId, client.limits))

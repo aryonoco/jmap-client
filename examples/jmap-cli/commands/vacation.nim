@@ -16,6 +16,9 @@ proc doGet(ctx: CliContext): JmapResult[int] =
   # VacationResponse/get outcome onto the rail (the singleton takes no ids).
   let resp = ?ctx.client.getVacationResponse(ctx.mailAccount)
   if resp.list.len == 0:
+    # The singleton set aside is not the singleton missing.
+    if reportFailures(resp.failures) != 0:
+      return ok(1)
     echo "no vacation response configured"
     return ok(0)
   # The get path has clean plain-Opt fields (the set ECHO path is FieldEcho).
@@ -25,7 +28,7 @@ proc doGet(ctx: CliContext): JmapResult[int] =
     echo "subject: ", s
   for t in vr.textBody:
     echo "text:    ", t
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc doSet(ctx: CliContext, body: string): JmapResult[int] =
   # setVacationResponse takes the update DSL ops directly: the accumulating
@@ -45,7 +48,7 @@ proc doSet(ctx: CliContext, body: string): JmapResult[int] =
     echo "vacation response enabled"
   for id, error in resp.updateFailures:
     stderr.writeLine "vacation set failed for " & $id & ": " & error.message
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc vacationImpl(args: seq[string]): JmapResult[int] =
   let ctx = ?connect()

@@ -15,7 +15,7 @@ proc listIdentities(): JmapResult[int] =
   let resp = ?ctx.client.getIdentities(ctx.mailAccount)
   for ident in resp.list:
     echo $ident.id, "  ", ident.name, "  <", ident.email, ">"
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   listIdentities().valueOr:

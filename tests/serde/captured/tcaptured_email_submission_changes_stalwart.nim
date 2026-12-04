@@ -21,18 +21,18 @@ import ../../mtestblock
 
 testCase tcapturedEmailSubmissionChangesStalwart:
   let j = loadCapturedFixture("email-submission-changes-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 2,
     "captured response must carry both invocations (got " & $resp.methodResponses.len &
       ")"
 
   var happyFound = false
   var sadFound = false
-  for inv in resp.methodResponses:
+  for invIndex, inv in resp.methodResponses:
     if inv.rawName == "EmailSubmission/changes":
-      let cr = ChangesResponse[AnyEmailSubmission].fromJson(inv.arguments).expect(
-          "ChangesResponse[AnyEmailSubmission].fromJson"
-        )
+      let cr = ChangesResponse[AnyEmailSubmission]
+        .fromWire(resp.argumentsNode(invIndex))
+        .expect("ChangesResponse[AnyEmailSubmission].fromJson")
       doAssert ($cr.oldState).len > 0, "oldState must be non-empty"
       doAssert ($cr.newState).len > 0, "newState must be non-empty"
       doAssert cr.created.len == 2,
@@ -43,7 +43,9 @@ testCase tcapturedEmailSubmissionChangesStalwart:
         "no destroyed entries expected (got " & $cr.destroyed.len & ")"
       happyFound = true
     elif inv.rawName == "error":
-      let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+      let me = MethodError.fromWire(resp.argumentsNode(invIndex)).expect(
+          "MethodError.fromJson"
+        )
       doAssert me.kind in {metCannotCalculateChanges, metInvalidArguments},
         "method error must project as cannotCalculateChanges or invalidArguments " &
           "(got " & $me.kind & ", rawType=" & me.rawType & ")"

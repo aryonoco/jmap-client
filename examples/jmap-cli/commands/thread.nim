@@ -20,7 +20,9 @@ proc showThread(threadIdArg: string): JmapResult[int] =
   let resp =
     ?ctx.client.getThreads(ctx.mailAccount, ids = Opt.some(direct(@[threadId])))
   if resp.list.len == 0:
-    stderr.writeLine "thread not found"
+    # A record that would not decode is reported as such, not as absent.
+    if reportFailures(resp.failures) == 0:
+      stderr.writeLine "thread not found"
     return ok(1)
   for th in resp.list:
     # id and emailIds are direct public fields; emailIds (a NonEmptyIdSeq)
@@ -28,7 +30,7 @@ proc showThread(threadIdArg: string): JmapResult[int] =
     echo "thread ", $th.id, " has ", $th.emailIds.len, " emails:"
     for eid in th.emailIds:
       echo "  ", $eid
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   if args.len < 2 or args[0] != "show":

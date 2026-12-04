@@ -11,7 +11,6 @@
 {.push ruleOff: "params".}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/methods
@@ -103,12 +102,12 @@ testCase multiMethodWithResultReference:
   # Construct synthetic multi-invocation response and extract both
   let queryJson = makeQueryResponseJson(accountId = "A1", queryState = "qs1")
   let getJson = makeGetResponseJson(accountId = "A1", state = "s1")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnEmailQuery, queryJson, makeMcid("c0")),
       initInvocation(mnMailboxGet, getJson, makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -144,12 +143,12 @@ testCase mixedSuccessError:
   let (b1, gh) = addGet[TestWidget](b0, accountId = makeAccountId("A1"))
   let (_, sh) = addMailboxSet(b1, accountId = makeAccountId("A1"))
   let getJson = makeGetResponseJson(accountId = "A1", state = "s1")
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(mnMailboxGet, getJson, makeMcid("c0")),
       parseInvocation("error", %*{"type": "stateMismatch"}, makeMcid("c1")).get(),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)

@@ -15,8 +15,9 @@ P29 and tracker item C1.
 The entry module is `jmap_cli.nim` (Nim module names cannot contain a
 hyphen); the conventional run-name `jmap-cli` comes from `-o:`. The build
 config (`nim.cfg`) pins the consumer contract: `--mm:arc --threads:on
---panics:on` and `--path` to `src/` and the vendored `nim-results`. It
-deliberately does **not** enable the library's own warning-as-error
+--panics:on` and `--path` to `src/`; the pinned dependencies come from
+the repository's `nimble.paths`, which `nimble setup` writes from
+`nimble.lock`. It deliberately does **not** enable the library's own warning-as-error
 battery — and the sample compiles cleanly with or without it (a recorded
 positive: the API leaks no strictness onto consumers).
 
@@ -49,6 +50,20 @@ positive: the API leaks no strictness onto consumers).
 
 Connection is read from the environment (`source /tmp/stalwart-env.sh`
 first): `JMAP_TEST_STALWART_SESSION_URL`, `_ALICE_USER`, `_ALICE_PASSWORD`.
+
+## Records that do not decode
+
+A server record the library cannot decode does not fail the call: the
+record is set aside as an `ItemFailure` in the result's `failures` list,
+and the records beside it are delivered. The CLI never reads a list
+without its failures. `reportFailures` (in `commands/cli_session.nim`)
+names each one on standard error, with its index or key, its id when it
+could be recovered, and `message(f)`, and the command exits 1 so a
+listing that looks complete is not taken for one. A command that picks
+one record from a list (the Drafts mailbox and the sending identity in
+`email send`, the Inbox in `email query`) stops instead of trusting
+either "not found" or the record it did find. `session` prints its
+mailbox count, then the failures.
 
 ## Public-surface guard
 

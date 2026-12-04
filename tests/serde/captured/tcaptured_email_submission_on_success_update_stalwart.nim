@@ -10,8 +10,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
@@ -19,7 +17,7 @@ import ../../mtestblock
 
 testCase tcapturedEmailSubmissionOnSuccessUpdateStalwart:
   forEachCapturedServer("email-submission-on-success-update", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     # Two server-specific shapes are RFC-conformant here:
     #   * Stalwart/James honour ``onSuccessUpdateEmail`` (RFC 8621
     #     §7.5 ¶3) and emit a compound response with the primary
@@ -32,11 +30,11 @@ testCase tcapturedEmailSubmissionOnSuccessUpdateStalwart:
     if resp.methodResponses.len == 2:
       var primaryFound = false
       var implicitFound = false
-      for inv in resp.methodResponses:
+      for invIndex, inv in resp.methodResponses:
         if inv.rawName == "EmailSubmission/set":
-          let setResp = EmailSubmissionSetResponse.fromJson(inv.arguments).expect(
-              "EmailSubmissionSetResponse.fromJson"
-            )
+          let setResp = EmailSubmissionSetResponse
+            .fromWire(resp.argumentsNode(invIndex))
+            .expect("EmailSubmissionSetResponse.fromJson")
           doAssert setResp.createResults.len == 1,
             "primary rail must carry exactly one create outcome"
           for cid, outcome in setResp.createResults.pairs:
@@ -48,7 +46,7 @@ testCase tcapturedEmailSubmissionOnSuccessUpdateStalwart:
           primaryFound = true
         elif inv.rawName == "Email/set":
           let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-            .fromJson(inv.arguments)
+            .fromWire(resp.argumentsNode(invIndex))
             .expect("SetResponse[EmailCreatedItem, PartialEmail].fromJson")
           doAssert setResp.updateResults.len == 1,
             "implicit Email/set rail must carry exactly one update outcome"

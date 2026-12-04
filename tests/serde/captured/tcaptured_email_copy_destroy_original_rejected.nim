@@ -17,7 +17,7 @@ import ../../mtestblock
 
 testCase tcapturedEmailCopyDestroyOriginalRejected:
   let j = loadCapturedFixture("email-copy-destroy-original-rejected-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1,
     "compound copy+destroy rejection emits a single method-level error invocation " &
       "(got " & $resp.methodResponses.len & ")"
@@ -25,7 +25,7 @@ testCase tcapturedEmailCopyDestroyOriginalRejected:
   doAssert inv.rawName == "error",
     "method-level errors arrive under the literal rawName 'error' (got " & inv.rawName &
       ")"
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.kind == metInvalidArguments,
     "errorType must project as metInvalidArguments (got " & $me.kind & ", rawType=" &
       me.rawType & ")"

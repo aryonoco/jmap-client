@@ -9,12 +9,11 @@
 
 import std/hashes
 import std/parseutils
-import std/sets
 import std/strutils
-import std/tables
-from std/json import JsonNode, newJObject
 
 import ./validation
+import ./raw_json
+import ./wire_containers
 import ./identifiers
 import ./capabilities
 import ./account_capability_schemas
@@ -166,9 +165,9 @@ type UriTemplate* {.ruleOff: "objects".} = object
   ## ``rawParts``, ``rawVariables``, and ``rawSource`` are module-private;
   ## ``parseUriTemplate`` is the only path in. ``rawSource`` preserves
   ## the original text for lossless ``$`` round-trip; ``rawVariables``
-  ## supports O(1) ``hasVariable`` lookup.
+  ## supports ``hasVariable`` lookup.
   rawParts: seq[UriPart]
-  rawVariables: HashSet[string]
+  rawVariables: WireSet[string]
   rawSource: string
 
 func parts*(t: UriTemplate): lent seq[UriPart] =
@@ -178,9 +177,9 @@ func parts*(t: UriTemplate): lent seq[UriPart] =
   ## sealed container.
   return t.rawParts
 
-func variables*(t: UriTemplate): lent HashSet[string] =
+func variables*(t: UriTemplate): lent WireSet[string] =
   ## Set of variable names referenced by the template. Derived at parse
-  ## time — O(1) per membership check.
+  ## time, so a membership check does not re-scan the parts.
   ## Borrowed view (`lent`, P12) — read-only, no per-call deep copy of the
   ## sealed container.
   return t.rawVariables
@@ -223,18 +222,13 @@ type Session* {.ruleOff: "objects".} = object
   ##
   ## **Threading.** Value type: assignment copies, and no accessor
   ## mutates one — the accessors are L1-pure (``{.push raises: [],
-  ## noSideEffect.}``). Copies are not independent, though: each
-  ## aliases the raw ``JsonNode`` payload of any forward-compat
-  ## capability arm (the ``ServerCapability`` values in ``additional``,
-  ## the ``AccountCapabilityEntry`` values inside ``accounts``), and
-  ## under ``--mm:arc`` reference counts are not atomic, so even
-  ## read-side use of aliasing copies from two threads is a race. A
-  ## Session moves between threads; it is never shared. Hold one per
-  ## thread — moved in, or parsed independently.
+  ## noSideEffect.}``). The raw payload of a forward-compat capability
+  ## arm is ``RawJson`` text, a value, so a copy shares no reference
+  ## with its source.
   core*: CoreCapabilities
   additional*: seq[ServerCapability]
-  accounts*: Table[AccountId, Account]
-  primaryAccounts*: Table[string, AccountId]
+  accounts*: WireMap[AccountId, Account]
+  primaryAccounts*: WireMap[string, AccountId]
   username*: string
   apiUrl*: ApiUrl
   downloadUrl*: UriTemplate
@@ -249,7 +243,7 @@ func capabilities*(s: Session): seq[ServerCapability] =
   ## well-formed core URI plus ``Opt.some(core)``; ``.get()`` cannot Err
   ## under this invariant.
   let coreCap =
-    parseServerCapability(CoreCapabilityUri, Opt.some(s.core), Opt.none(JsonNode)).get()
+    parseServerCapability(CoreCapabilityUri, Opt.some(s.core), Opt.none(RawJson)).get()
   result = @[coreCap]
   for cap in s.additional:
     result.add(cap)
@@ -350,7 +344,7 @@ func parseUriTemplate*(raw: string): Result[UriTemplate, ValidationError] =
   if raw.len == 0:
     return err(toValidationError(UriTemplateViolation(kind: utkEmpty), raw))
   var parts: seq[UriPart] = @[]
-  var variables = initHashSet[string]()
+  var variables: seq[string] = @[]
   var i = 0
   while i < raw.len:
     var literal = ""
@@ -380,12 +374,12 @@ func parseUriTemplate*(raw: string): Result[UriTemplate, ValidationError] =
     detectInvalidVariableChar(name, i).isOkOr:
       return err(toValidationError(error, raw))
     parts.add(UriPart(kind: upVariable, name: name))
-    variables.incl(name)
+    variables.add(name)
     i += nameConsumed + 1 # step past '}'
-  ok(UriTemplate(rawParts: parts, rawVariables: variables, rawSource: raw))
+  ok(UriTemplate(rawParts: parts, rawVariables: toWireSet(variables), rawSource: raw))
 
 func hasVariable*(tmpl: UriTemplate, name: string): bool =
-  ## O(1) membership test against the pre-built variable set.
+  ## Membership test against the pre-built variable set.
   return name in tmpl.rawVariables
 
 func expandUriTemplate*(
@@ -541,8 +535,8 @@ func detectSession(
 
 func parseSession*(
     capabilities: seq[ServerCapability],
-    accounts: Table[AccountId, Account],
-    primaryAccounts: Table[string, AccountId],
+    accounts: WireMap[AccountId, Account],
+    primaryAccounts: WireMap[string, AccountId],
     username: string,
     apiUrl: string,
     downloadUrl: UriTemplate,
@@ -586,7 +580,7 @@ func findCapability*(session: Session, kind: CapabilityKind): Opt[ServerCapabili
   ## ``.get()`` cannot Err under this invariant.
   if kind == ckCore:
     let coreCap = parseServerCapability(
-        CoreCapabilityUri, Opt.some(session.core), Opt.none(JsonNode)
+        CoreCapabilityUri, Opt.some(session.core), Opt.none(RawJson)
       )
       .get()
     return Opt.some(coreCap)
@@ -602,7 +596,7 @@ func findCapabilityByUri*(session: Session, uri: string): Opt[ServerCapability] 
   ## proves ``parseServerCapability(...).get()`` is total.
   if uri == CoreCapabilityUri:
     let coreCap = parseServerCapability(
-        CoreCapabilityUri, Opt.some(session.core), Opt.none(JsonNode)
+        CoreCapabilityUri, Opt.some(session.core), Opt.none(RawJson)
       )
       .get()
     return Opt.some(coreCap)
@@ -615,14 +609,8 @@ func primaryAccount*(session: Session, kind: CapabilityKind): Opt[AccountId] =
   ## Returns the primary account for a known capability kind.
   ## Returns none if kind == ckUnknown (no canonical URI) or no primary designated.
   let uri = ?capabilityUri(kind)
-  for key, val in session.primaryAccounts:
-    if key == uri:
-      return Opt.some(val)
-  return Opt.none(AccountId)
+  session.primaryAccounts.get(uri)
 
 func findAccount*(session: Session, id: AccountId): Opt[Account] =
   ## Looks up an account by its AccountId.
-  for key, val in session.accounts:
-    if key == id:
-      return Opt.some(val)
-  return Opt.none(Account)
+  session.accounts.get(id)

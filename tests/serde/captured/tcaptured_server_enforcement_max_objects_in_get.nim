@@ -22,8 +22,8 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedServerEnforcementMaxObjectsInGet:
-  forEachCapturedServer("server-enforcement-max-objects-in-get", j):
-    let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+  forEachCapturedServer("server-enforcement-max-objects-in-get", j, text):
+    let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
     doAssert re.rawType == "urn:ietf:params:jmap:error:limit",
       "Stalwart returns canonical 'limit' URI; got " & re.rawType
     doAssert re.kind == retLimit, "errorType must project to retLimit, got " & $re.kind

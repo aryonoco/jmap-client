@@ -19,12 +19,12 @@ import ../../mtestblock
 
 testCase tcapturedMailboxChangesBogus:
   forEachCapturedServer("mailbox-changes-bogus-state", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "error",
       "method-level errors arrive under the literal rawName 'error'"
-    let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+    let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
     doAssert me.kind in {metCannotCalculateChanges, metInvalidArguments},
       "errorType must project as one of cannotCalculateChanges / invalidArguments " &
         "(got " & $me.kind & ", rawType=" & me.rawType & ")"

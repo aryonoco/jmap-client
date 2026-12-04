@@ -93,7 +93,7 @@ type RefPath* = enum
 func parseMethodName*(raw: string): MethodName =
   ## Total — returns ``mnUnknown`` for any wire string that doesn't
   ## match a known backing literal. Used on the receive path
-  ## (serde_envelope fromJson) to tag known methods without rejecting
+  ## (the invocation reader) to tag known methods without rejecting
   ## forward-compatible server extensions.
   for m in MethodName:
     if m != mnUnknown and $m == raw:

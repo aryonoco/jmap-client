@@ -22,12 +22,12 @@ import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_framework
-import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/protocol/entity
 import jmap_client/internal/protocol/methods
 import jmap_client/internal/protocol/builder
 
 import ../massertions
+import ../mdecode
 import ../mfixtures
 import ../mproperty
 import ../mtestblock
@@ -75,6 +75,18 @@ func toJson*(f: MockFoo): JsonNode =
   ## produced key set; the emitted object is never inspected.
   discard f
   newJObject()
+
+proc readValue*(
+    r: var JmapReader, v: var MockFoo
+) {.raises: [IOError, JmapReadError].} =
+  ## Permissive MockFoo reader, as ``fromJson``: any object.
+  r.expectKind(jkObject)
+  r.skipValue()
+  v = MockFoo()
+
+template expectedKind*(T: type MockFoo): JsonKind =
+  discard $T
+  jkObject
 
 template changesResponseType*(T: typedesc[MockFoo]): typedesc =
   ChangesResponse[MockFoo]
@@ -161,7 +173,7 @@ testCase goldenSetResponseMerging:
     "destroyed": ["id4"],
     "notDestroyed": {"id5": {"type": "forbidden"}},
   }
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.accountId == makeAccountId("A13824")
   doAssert sr.oldState.isSome
   doAssert sr.oldState.get() == makeState("state1")
@@ -394,7 +406,7 @@ testCase getResponseHappyPath:
   ## Valid GetResponse JSON with all fields.
   let j =
     %*{"accountId": "a1", "state": "s1", "list": [{"id": "x1"}], "notFound": ["x2"]}
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   doAssert gr.accountId == makeAccountId("a1")
   doAssert gr.state == makeState("s1")
   assertLen gr.list, 1
@@ -404,44 +416,44 @@ testCase getResponseHappyPath:
 testCase getResponseMissingState:
   ## Missing state field produces err.
   let j = %*{"accountId": "a1", "list": [], "notFound": []}
-  assertErr GetResponse[MockFoo].fromJson(j)
+  assertErr GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseStateWrongKind:
   ## State is JInt instead of JString produces err.
   let j = %*{"accountId": "a1", "state": 42, "list": [], "notFound": []}
-  assertErr GetResponse[MockFoo].fromJson(j)
+  assertErr GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseListWrongKind:
   ## List is JString instead of JArray produces err.
   let j = %*{"accountId": "a1", "state": "s1", "list": "wrong"}
-  assertErr GetResponse[MockFoo].fromJson(j)
+  assertErr GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseNotFoundAbsent:
   ## NotFound absent produces ok with empty notFound.
   let j = %*{"accountId": "a1", "state": "s1", "list": []}
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.notFound, 0
 
 testCase getResponseListEmpty:
   ## Empty list is valid.
   let j = %*{"accountId": "a1", "state": "s1", "list": []}
-  assertOk GetResponse[MockFoo].fromJson(j)
+  assertOk GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseExtraFields:
   ## Extra unknown fields are ignored.
   let j = %*{"accountId": "a1", "state": "s1", "list": [], "unknown": "ignored"}
-  assertOk GetResponse[MockFoo].fromJson(j)
+  assertOk GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseAccountIdEmpty:
   ## Empty accountId string produces err.
   let j = %*{"accountId": "", "state": "s1", "list": []}
-  assertErr GetResponse[MockFoo].fromJson(j)
+  assertErr GetResponse[MockFoo].fromWire(j)
 
 testCase getResponseOverlapDroppedFromNotFound:
   let j = %*{
     "accountId": "a1", "state": "s1", "list": [{"id": "x1"}], "notFound": ["x1", "x2"]
   }
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.list, 1
   assertLen gr.notFound, 1
   doAssert gr.notFound[0] == makeId("x2")
@@ -449,18 +461,18 @@ testCase getResponseOverlapDroppedFromNotFound:
 testCase getResponseOverlapAllDropped:
   let j =
     %*{"accountId": "a1", "state": "s1", "list": [{"id": "x1"}], "notFound": ["x1"]}
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.list, 1
   assertLen gr.notFound, 0
 
 testCase getResponseNotFoundEmptyGateNoOp:
   let j = %*{"accountId": "a1", "state": "s1", "list": [{"id": "x1"}], "notFound": []}
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.notFound, 0
 
 testCase getResponseListIdMalformedDoesNotSuppress:
   let j = %*{"accountId": "a1", "state": "s1", "list": [{}], "notFound": ["x1"]}
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.notFound, 1
   doAssert gr.notFound[0] == makeId("x1")
 
@@ -468,7 +480,7 @@ testCase getResponseNotFoundOrderPreserved:
   let j = %*{
     "accountId": "a1", "state": "s1", "list": [{"id": "a"}], "notFound": ["b", "a", "c"]
   }
-  let gr = GetResponse[MockFoo].fromJson(j).get()
+  let gr = GetResponse[MockFoo].fromWire(j).get()
   assertLen gr.notFound, 2
   doAssert gr.notFound[0] == makeId("b")
   doAssert gr.notFound[1] == makeId("c")
@@ -489,7 +501,7 @@ testCase propGetResponseNotFoundDisjoint:
     lastInput = $listLen & " list / " & $notFoundNode.len & " notFound"
     let j =
       %*{"accountId": "a1", "state": "s1", "list": listNode, "notFound": notFoundNode}
-    let gr = GetResponse[MockFoo].fromJson(j).get()
+    let gr = GetResponse[MockFoo].fromWire(j).get()
     for nf in gr.notFound:
       doAssert $nf notin listIds, "list ∩ notFound not disjoint: " & $nf
 
@@ -508,7 +520,7 @@ testCase changesResponseHappyPath:
     "updated": ["u1"],
     "destroyed": ["d1"],
   }
-  let cr = ChangesResponse[MockFoo].fromJson(j).get()
+  let cr = ChangesResponse[MockFoo].fromWire(j).get()
   assertLen cr.created, 1
   assertLen cr.updated, 1
   assertLen cr.destroyed, 1
@@ -525,7 +537,7 @@ testCase changesResponseHasMoreTrue:
     "updated": [],
     "destroyed": [],
   }
-  let cr = ChangesResponse[MockFoo].fromJson(j).get()
+  let cr = ChangesResponse[MockFoo].fromWire(j).get()
   doAssert cr.hasMoreChanges
 
 testCase changesResponseHasMoreWrongKind:
@@ -539,7 +551,7 @@ testCase changesResponseHasMoreWrongKind:
     "updated": [],
     "destroyed": [],
   }
-  assertErr ChangesResponse[MockFoo].fromJson(j)
+  assertErr ChangesResponse[MockFoo].fromWire(j)
 
 testCase changesResponseHasMoreAbsent:
   ## hasMoreChanges absent produces err.
@@ -551,7 +563,7 @@ testCase changesResponseHasMoreAbsent:
     "updated": [],
     "destroyed": [],
   }
-  assertErr ChangesResponse[MockFoo].fromJson(j)
+  assertErr ChangesResponse[MockFoo].fromWire(j)
 
 testCase changesResponseMissingNewState:
   ## Missing newState produces err.
@@ -563,7 +575,7 @@ testCase changesResponseMissingNewState:
     "updated": [],
     "destroyed": [],
   }
-  assertErr ChangesResponse[MockFoo].fromJson(j)
+  assertErr ChangesResponse[MockFoo].fromWire(j)
 
 testCase changesResponseEmptyArrays:
   ## Empty created/updated/destroyed arrays are valid.
@@ -576,7 +588,7 @@ testCase changesResponseEmptyArrays:
     "updated": [],
     "destroyed": [],
   }
-  let cr = ChangesResponse[MockFoo].fromJson(j).get()
+  let cr = ChangesResponse[MockFoo].fromWire(j).get()
   assertLen cr.created, 0
 
 # ===========================================================================
@@ -586,7 +598,7 @@ testCase changesResponseEmptyArrays:
 testCase setResponseBothNull:
   ## Both created and notCreated null produces empty Result tables.
   let j = %*{"accountId": "a1", "newState": "s1"}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.createResults, 0
   assertLen sr.updateResults, 0
   assertLen sr.destroyResults, 0
@@ -596,19 +608,19 @@ testCase setResponseMissingNewStateLenient:
   ## for failed-only /set responses. Library is lenient on receive
   ## per Postel's law (Phase K0).
   let j = %*{"accountId": "a1"}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.newState.isNone
 
 testCase copyResponseMissingNewStateLenient:
   ## Same lenience contract for CopyResponse.
   let j = %*{"fromAccountId": "from1", "accountId": "to1"}
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   doAssert cr.newState.isNone
 
 testCase setResponseCreatedOnly:
   ## Created entries only — all ok in unified Result map.
   let j = %*{"accountId": "a1", "newState": "s1", "created": {"k1": {"id": "id1"}}}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.createResults, 1
   doAssert sr.createResults[makeCreationId("k1")].isOk
 
@@ -616,7 +628,7 @@ testCase setResponseNotCreatedOnly:
   ## NotCreated entries only — all err in unified Result map.
   let j =
     %*{"accountId": "a1", "newState": "s1", "notCreated": {"k1": {"type": "forbidden"}}}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.createResults, 1
   doAssert sr.createResults[makeCreationId("k1")].isErr
 
@@ -628,7 +640,7 @@ testCase setResponseMixedCreateResults:
     "created": {"k1": {"id": "id1"}},
     "notCreated": {"k2": {"type": "forbidden"}},
   }
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.createResults, 2
   doAssert sr.createResults[makeCreationId("k1")].isOk
   doAssert sr.createResults[makeCreationId("k2")].isErr
@@ -636,27 +648,27 @@ testCase setResponseMixedCreateResults:
 testCase setResponseUpdatedNull:
   ## Updated entry with null value produces ok(none) in unified Result map.
   let j = %*{"accountId": "a1", "newState": "s1", "updated": {"id1": nil}}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.updateResults[makeId("id1")].isOk
   doAssert sr.updateResults[makeId("id1")].get().isNone
 
 testCase setResponseUpdatedObject:
   ## Updated entry with object value produces ok(some) in unified Result map.
   let j = %*{"accountId": "a1", "newState": "s1", "updated": {"id1": {"prop": "val"}}}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.updateResults[makeId("id1")].isOk
   doAssert sr.updateResults[makeId("id1")].get().isSome
 
 testCase setResponseDestroyedEmpty:
   ## Destroyed empty array produces empty destroyResults.
   let j = %*{"accountId": "a1", "newState": "s1", "destroyed": []}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.destroyResults, 0
 
 testCase setResponseOldStateAbsent:
   ## OldState absent produces none.
   let j = %*{"accountId": "a1", "newState": "s1"}
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.oldState.isNone
 
 testCase setResponseNotCreatedMissingType:
@@ -664,14 +676,14 @@ testCase setResponseNotCreatedMissingType:
   let j = %*{
     "accountId": "a1", "newState": "s1", "notCreated": {"k1": {"description": "oops"}}
   }
-  assertErr SetResponse[MockFoo, MockFoo].fromJson(j)
+  assertErr SetResponse[MockFoo, MockFoo].fromWire(j)
 
 testCase setResponseNotCreatedUnknownType:
   ## NotCreated unknown type produces err with setUnknown, rawType preserved.
   let j = %*{
     "accountId": "a1", "newState": "s1", "notCreated": {"k1": {"type": "futureError"}}
   }
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   doAssert sr.createResults[makeCreationId("k1")].isErr
   let se = sr.createResults[makeCreationId("k1")].error()
   doAssert se.kind == setUnknown
@@ -686,7 +698,7 @@ testCase setResponseDuplicateIdLastWriterWins:
     "created": {"k1": {"id": "id1"}},
     "notCreated": {"k1": {"type": "forbidden"}},
   }
-  let sr = SetResponse[MockFoo, MockFoo].fromJson(j).get()
+  let sr = SetResponse[MockFoo, MockFoo].fromWire(j).get()
   assertLen sr.createResults, 1
   doAssert sr.createResults[makeCreationId("k1")].isErr
 
@@ -694,7 +706,7 @@ testCase setResponseMalformedNotCreatedEntry:
   ## Malformed notCreated entry (non-object) aborts entire merge with err.
   ## Documents strict abort behaviour under parse-don't-validate.
   let j = %*{"accountId": "a1", "newState": "s1", "notCreated": {"k1": 123}}
-  assertErr SetResponse[MockFoo, MockFoo].fromJson(j)
+  assertErr SetResponse[MockFoo, MockFoo].fromWire(j)
 
 # ===========================================================================
 # F. CopyResponse fromJson tests
@@ -708,7 +720,7 @@ testCase copyResponseAlreadyExists:
     "newState": "s1",
     "notCreated": {"k1": {"type": "alreadyExists", "existingId": "existing1"}},
   }
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   doAssert cr.createResults[makeCreationId("k1")].isErr
   let se = cr.createResults[makeCreationId("k1")].error()
   doAssert se.kind == setAlreadyExists
@@ -721,7 +733,7 @@ testCase copyResponseMalformedExistingId:
     "newState": "s1",
     "notCreated": {"k1": {"type": "alreadyExists", "existingId": ""}},
   }
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   doAssert cr.createResults[makeCreationId("k1")].isErr
   let se = cr.createResults[makeCreationId("k1")].error()
   doAssert se.rawType == "alreadyExists"
@@ -734,7 +746,7 @@ testCase copyResponseAllFailed:
     "newState": "s1",
     "notCreated": {"k1": {"type": "forbidden"}},
   }
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   assertLen cr.createResults, 1
   doAssert cr.createResults[makeCreationId("k1")].isErr
 
@@ -746,7 +758,7 @@ testCase copyResponseValidCreated:
     "newState": "s1",
     "created": {"k1": {"id": "newid1"}},
   }
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   doAssert cr.createResults[makeCreationId("k1")].isOk
 
 testCase copyResponseCreatedNullNotCreatedPresent:
@@ -757,7 +769,7 @@ testCase copyResponseCreatedNullNotCreatedPresent:
     "newState": "s1",
     "notCreated": {"k1": {"type": "forbidden"}, "k2": {"type": "overQuota"}},
   }
-  let cr = CopyResponse[MockFoo].fromJson(j).get()
+  let cr = CopyResponse[MockFoo].fromWire(j).get()
   assertLen cr.createResults, 2
   doAssert cr.createResults[makeCreationId("k1")].isErr
   doAssert cr.createResults[makeCreationId("k2")].isErr
@@ -777,7 +789,7 @@ testCase queryResponseHappyPath:
     "total": 100,
     "limit": 50,
   }
-  let qr = QueryResponse[MockFoo].fromJson(j).get()
+  let qr = QueryResponse[MockFoo].fromWire(j).get()
   assertLen qr.ids, 2
   doAssert qr.canCalculateChanges
   doAssert qr.total.isSome
@@ -792,7 +804,7 @@ testCase queryResponseTotalAbsent:
     "position": 0,
     "ids": [],
   }
-  let qr = QueryResponse[MockFoo].fromJson(j).get()
+  let qr = QueryResponse[MockFoo].fromWire(j).get()
   doAssert qr.total.isNone
 
 testCase queryResponseLimitAbsent:
@@ -804,7 +816,7 @@ testCase queryResponseLimitAbsent:
     "position": 0,
     "ids": [],
   }
-  let qr = QueryResponse[MockFoo].fromJson(j).get()
+  let qr = QueryResponse[MockFoo].fromWire(j).get()
   doAssert qr.limit.isNone
 
 testCase queryResponseIdsEmpty:
@@ -816,7 +828,7 @@ testCase queryResponseIdsEmpty:
     "position": 0,
     "ids": [],
   }
-  assertOk QueryResponse[MockFoo].fromJson(j)
+  assertOk QueryResponse[MockFoo].fromWire(j)
 
 testCase queryResponsePositionWrongKind:
   ## Position is JString produces err.
@@ -827,12 +839,12 @@ testCase queryResponsePositionWrongKind:
     "position": "wrong",
     "ids": [],
   }
-  assertErr QueryResponse[MockFoo].fromJson(j)
+  assertErr QueryResponse[MockFoo].fromWire(j)
 
 testCase queryResponseCanCalculateChangesMissing:
   ## canCalculateChanges missing produces err.
   let j = %*{"accountId": "a1", "queryState": "qs1", "position": 0, "ids": []}
-  assertErr QueryResponse[MockFoo].fromJson(j)
+  assertErr QueryResponse[MockFoo].fromWire(j)
 
 testCase queryResponseCanCalculateChangesWrongKind:
   ## canCalculateChanges is JInt produces err.
@@ -843,7 +855,7 @@ testCase queryResponseCanCalculateChangesWrongKind:
     "position": 0,
     "ids": [],
   }
-  assertErr QueryResponse[MockFoo].fromJson(j)
+  assertErr QueryResponse[MockFoo].fromWire(j)
 
 # ===========================================================================
 # H. QueryChangesResponse fromJson tests
@@ -858,7 +870,7 @@ testCase queryChangesResponseHappyPath:
     "removed": ["r1"],
     "added": [{"id": "a1", "index": 0}],
   }
-  let qcr = QueryChangesResponse[MockFoo].fromJson(j).get()
+  let qcr = QueryChangesResponse[MockFoo].fromWire(j).get()
   assertLen qcr.removed, 1
   assertLen qcr.added, 1
 
@@ -871,7 +883,7 @@ testCase queryChangesResponseEmptyRemovedNonEmptyAdded:
     "removed": [],
     "added": [{"id": "a1", "index": 0}],
   }
-  let qcr = QueryChangesResponse[MockFoo].fromJson(j).get()
+  let qcr = QueryChangesResponse[MockFoo].fromWire(j).get()
   assertLen qcr.removed, 0
   assertLen qcr.added, 1
 
@@ -884,7 +896,7 @@ testCase queryChangesResponseTotalAbsent:
     "removed": [],
     "added": [],
   }
-  let qcr = QueryChangesResponse[MockFoo].fromJson(j).get()
+  let qcr = QueryChangesResponse[MockFoo].fromWire(j).get()
   doAssert qcr.total.isNone
 
 testCase queryChangesResponseTotalPresent:
@@ -897,7 +909,7 @@ testCase queryChangesResponseTotalPresent:
     "removed": [],
     "added": [],
   }
-  let qcr = QueryChangesResponse[MockFoo].fromJson(j).get()
+  let qcr = QueryChangesResponse[MockFoo].fromWire(j).get()
   doAssert qcr.total.isSome
 
 testCase queryChangesResponseAddedInvalidIndex:
@@ -909,7 +921,7 @@ testCase queryChangesResponseAddedInvalidIndex:
     "removed": [],
     "added": [{"id": "a1", "index": -1}],
   }
-  assertErr QueryChangesResponse[MockFoo].fromJson(j)
+  assertErr QueryChangesResponse[MockFoo].fromWire(j)
 
 # ===========================================================================
 # J. SerializedSort / SerializedFilter distinct types

@@ -51,7 +51,7 @@ proc listMailboxes(): JmapResult[int] =
       rightsSummary(mb.myRights),
       "  ",
       mb.name
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   listMailboxes().valueOr:

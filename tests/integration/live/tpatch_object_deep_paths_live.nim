@@ -24,7 +24,6 @@
 ## ``setInvalidPatch`` / ``setInvalidProperties``).
 
 import std/json
-import std/tables
 
 import results
 import jmap_client
@@ -205,7 +204,7 @@ testCase tpatchObjectDeepPathsLive:
         "expected Identity/set or error, got " & inv.rawName
       if inv.rawName == "Identity/set":
         let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-          .fromJson(inv.arguments)
+          .fromWire(resp.argumentsNode(0))
           .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
         setResp.updateResults.withValue(identityId, outcome):
           assertOn target,
@@ -251,12 +250,13 @@ testCase tpatchObjectDeepPathsLive:
         # Stalwart's response shape varies — could be success
         # (updated) or rejection (notUpdated).  Library contract
         # holds for both at the raw JSON level.
-        let notUpdated = inv.arguments{"notUpdated"}
-        let updated = inv.arguments{"updated"}
+        let notUpdated = resp.argumentsNode(0){"notUpdated"}
+        let updated = resp.argumentsNode(0){"updated"}
         let hasResolution = (not notUpdated.isNil) or (not updated.isNil)
         assertOn target,
           hasResolution,
-          "Stalwart must report some resolution for the patch; got " & $inv.arguments
+          "Stalwart must report some resolution for the patch; got " &
+            $resp.argumentsNode(0)
 
       # Cleanup: destroy the seed email.
       let (bClean, cleanHandle) = addEmailSet(

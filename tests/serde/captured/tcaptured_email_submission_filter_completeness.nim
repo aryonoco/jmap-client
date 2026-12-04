@@ -22,12 +22,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailSubmissionFilterCompleteness:
   let j = loadCapturedFixture("email-submission-filter-completeness-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/query",
     "fixture is the last leg — sort by threadId asc; got " & inv.rawName
-  let qResp = QueryResponse[AnyEmailSubmission].fromJson(inv.arguments).expect(
+  let qResp = QueryResponse[AnyEmailSubmission].fromWire(resp.argumentsNode(0)).expect(
       "QueryResponse[AnyEmailSubmission].fromJson"
     )
   doAssert qResp.ids.len >= 2,

@@ -13,15 +13,15 @@
 {.push raises: [], hint[XCannotRaiseY]: off.}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedVacationSetAllArms:
-  forEachCapturedServer("vacation-set-all-arms", j):
+  forEachCapturedServer("vacation-set-all-arms", j, text):
     # Two server-specific shapes are RFC-conformant here:
     #   * Stalwart and James implement VacationResponse/set and emit
     #     an envelope.Response carrying the singleton ``updateResults``
@@ -33,13 +33,13 @@ testCase tcapturedVacationSetAllArms:
     #     envelope.Response. The universal client-library contract
     #     here is the typed-error projection.
     if j.hasKey("methodResponses"):
-      let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+      let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
       doAssert resp.methodResponses.len == 1
       let inv = resp.methodResponses[0]
       doAssert inv.rawName == "VacationResponse/set"
 
       let setResp = SetResponse[NoCreate, PartialVacationResponse]
-        .fromJson(inv.arguments)
+        .fromWire(resp.argumentsNode(0))
         .expect("SetResponse[NoCreate, PartialVacationResponse].fromJson")
       doAssert setResp.newState.isSome, "newState must be present in this fixture"
       let singletonId =
@@ -50,6 +50,6 @@ testCase tcapturedVacationSetAllArms:
       doAssert outcome.isOk,
         "VacationResponse/set update with all six arms must succeed for the singleton"
     else:
-      let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+      let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
       doAssert re.kind == retUnknownCapability,
         "Cyrus rejection must project as retUnknownCapability; got " & $re.kind

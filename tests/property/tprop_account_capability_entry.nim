@@ -7,11 +7,11 @@
 import std/json
 import std/random
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
 
@@ -19,7 +19,7 @@ testCase propAccountCapabilityEntryRoundTrip:
   checkProperty "AccountCapabilityEntry round-trip preserves the entry":
     let entry = rng.genAccountCapabilityEntry()
     lastInput = entry.uri
-    let rt = AccountCapabilityEntry.fromJson(entry.uri, entry.toJson())
+    let rt = AccountCapabilityEntry.fromWire(entry.uri, entry.toJson())
     doAssert rt.isOk, "fromJson failed for " & entry.uri & ": " & $rt.error
     doAssert rt.get() == entry,
       "round-trip mismatch for " & entry.uri & " (kind " & $entry.kind & ")"
@@ -50,7 +50,7 @@ testCase propAccountCapabilityEntryEveryArmExercised:
         %*{"maxDelayedSend": 0, "submissionExtensions": {}}
       else:
         newJObject()
-    let entry = AccountCapabilityEntry.fromJson(uri, payload).get()
+    let entry = AccountCapabilityEntry.fromWire(uri, payload).get()
     doAssert entry.kind == expectedKind, "wrong kind for " & uri
-    let rt = AccountCapabilityEntry.fromJson(uri, entry.toJson()).get()
+    let rt = AccountCapabilityEntry.fromWire(uri, entry.toJson()).get()
     doAssert rt == entry, "round-trip mismatch for " & uri

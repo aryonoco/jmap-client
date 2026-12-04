@@ -8,11 +8,7 @@
 import std/json
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
-import jmap_client/internal/serialisation/serde_framework
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/capabilities
@@ -20,11 +16,13 @@ import jmap_client/internal/types/session
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/errors
+import jmap_client/internal/types/raw_json
 
 import ../massertions
 import ../mfixtures
 import ../mserde_fixtures
 import ../mtestblock
+import ../mwire_sent
 
 const nilNode: JsonNode = nil
 
@@ -35,209 +33,209 @@ const nilNode: JsonNode = nil
 # --- Id ---
 
 testCase idWrongKindNil:
-  assertErr Id.fromJson(nilNode)
+  assertErr Id.fromWire(nilNode)
 
 testCase idWrongKindJNull:
-  assertErr Id.fromJson(newJNull())
+  assertErr Id.fromWire(newJNull())
 
 testCase idWrongKindJBool:
-  assertErr Id.fromJson(newJBool(true))
+  assertErr Id.fromWire(newJBool(true))
 
 testCase idWrongKindJInt:
-  assertErr Id.fromJson(%42)
+  assertErr Id.fromWire(%42)
 
 testCase idWrongKindJFloat:
-  assertErr Id.fromJson(newJFloat(3.14))
+  assertErr Id.fromWire(newJFloat(3.14))
 
 testCase idWrongKindJArray:
-  assertErr Id.fromJson(%*[1, 2])
+  assertErr Id.fromWire(%*[1, 2])
 
 testCase idWrongKindJObject:
-  assertErr Id.fromJson(%*{"x": 1})
+  assertErr Id.fromWire(%*{"x": 1})
 
 # --- AccountId ---
 
 testCase accountIdWrongKindNil:
-  assertErr AccountId.fromJson(nilNode)
+  assertErr AccountId.fromWire(nilNode)
 
 testCase accountIdWrongKindJNull:
-  assertErr AccountId.fromJson(newJNull())
+  assertErr AccountId.fromWire(newJNull())
 
 testCase accountIdWrongKindJBool:
-  assertErr AccountId.fromJson(newJBool(true))
+  assertErr AccountId.fromWire(newJBool(true))
 
 testCase accountIdWrongKindJInt:
-  assertErr AccountId.fromJson(%42)
+  assertErr AccountId.fromWire(%42)
 
 testCase accountIdWrongKindJFloat:
-  assertErr AccountId.fromJson(newJFloat(3.14))
+  assertErr AccountId.fromWire(newJFloat(3.14))
 
 testCase accountIdWrongKindJArray:
-  assertErr AccountId.fromJson(%*[1, 2])
+  assertErr AccountId.fromWire(%*[1, 2])
 
 testCase accountIdWrongKindJObject:
-  assertErr AccountId.fromJson(%*{"x": 1})
+  assertErr AccountId.fromWire(%*{"x": 1})
 
 # --- JmapState ---
 
 testCase jmapStateWrongKindNil:
-  assertErr JmapState.fromJson(nilNode)
+  assertErr JmapState.fromWire(nilNode)
 
 testCase jmapStateWrongKindJNull:
-  assertErr JmapState.fromJson(newJNull())
+  assertErr JmapState.fromWire(newJNull())
 
 testCase jmapStateWrongKindJBool:
-  assertErr JmapState.fromJson(newJBool(true))
+  assertErr JmapState.fromWire(newJBool(true))
 
 testCase jmapStateWrongKindJInt:
-  assertErr JmapState.fromJson(%42)
+  assertErr JmapState.fromWire(%42)
 
 testCase jmapStateWrongKindJFloat:
-  assertErr JmapState.fromJson(newJFloat(3.14))
+  assertErr JmapState.fromWire(newJFloat(3.14))
 
 testCase jmapStateWrongKindJArray:
-  assertErr JmapState.fromJson(%*[1, 2])
+  assertErr JmapState.fromWire(%*[1, 2])
 
 testCase jmapStateWrongKindJObject:
-  assertErr JmapState.fromJson(%*{"x": 1})
+  assertErr JmapState.fromWire(%*{"x": 1})
 
 # --- MethodCallId ---
 
 testCase methodCallIdWrongKindNil:
-  assertErr MethodCallId.fromJson(nilNode)
+  assertErr MethodCallId.fromWire(nilNode)
 
 testCase methodCallIdWrongKindJNull:
-  assertErr MethodCallId.fromJson(newJNull())
+  assertErr MethodCallId.fromWire(newJNull())
 
 testCase methodCallIdWrongKindJBool:
-  assertErr MethodCallId.fromJson(newJBool(true))
+  assertErr MethodCallId.fromWire(newJBool(true))
 
 testCase methodCallIdWrongKindJInt:
-  assertErr MethodCallId.fromJson(%42)
+  assertErr MethodCallId.fromWire(%42)
 
 testCase methodCallIdWrongKindJFloat:
-  assertErr MethodCallId.fromJson(newJFloat(3.14))
+  assertErr MethodCallId.fromWire(newJFloat(3.14))
 
 testCase methodCallIdWrongKindJArray:
-  assertErr MethodCallId.fromJson(%*[1, 2])
+  assertErr MethodCallId.fromWire(%*[1, 2])
 
 testCase methodCallIdWrongKindJObject:
-  assertErr MethodCallId.fromJson(%*{"x": 1})
+  assertErr MethodCallId.fromWire(%*{"x": 1})
 
 # --- CreationId ---
 
 testCase creationIdWrongKindNil:
-  assertErr CreationId.fromJson(nilNode)
+  assertErr CreationId.fromWire(nilNode)
 
 testCase creationIdWrongKindJNull:
-  assertErr CreationId.fromJson(newJNull())
+  assertErr CreationId.fromWire(newJNull())
 
 testCase creationIdWrongKindJBool:
-  assertErr CreationId.fromJson(newJBool(true))
+  assertErr CreationId.fromWire(newJBool(true))
 
 testCase creationIdWrongKindJInt:
-  assertErr CreationId.fromJson(%42)
+  assertErr CreationId.fromWire(%42)
 
 testCase creationIdWrongKindJFloat:
-  assertErr CreationId.fromJson(newJFloat(3.14))
+  assertErr CreationId.fromWire(newJFloat(3.14))
 
 testCase creationIdWrongKindJArray:
-  assertErr CreationId.fromJson(%*[1, 2])
+  assertErr CreationId.fromWire(%*[1, 2])
 
 testCase creationIdWrongKindJObject:
-  assertErr CreationId.fromJson(%*{"x": 1})
+  assertErr CreationId.fromWire(%*{"x": 1})
 
 # --- UriTemplate ---
 
 testCase uriTemplateWrongKindNil:
-  assertErr UriTemplate.fromJson(nilNode)
+  assertErr UriTemplate.fromWire(nilNode)
 
 testCase uriTemplateWrongKindJNull:
-  assertErr UriTemplate.fromJson(newJNull())
+  assertErr UriTemplate.fromWire(newJNull())
 
 testCase uriTemplateWrongKindJBool:
-  assertErr UriTemplate.fromJson(newJBool(true))
+  assertErr UriTemplate.fromWire(newJBool(true))
 
 testCase uriTemplateWrongKindJInt:
-  assertErr UriTemplate.fromJson(%42)
+  assertErr UriTemplate.fromWire(%42)
 
 testCase uriTemplateWrongKindJFloat:
-  assertErr UriTemplate.fromJson(newJFloat(3.14))
+  assertErr UriTemplate.fromWire(newJFloat(3.14))
 
 testCase uriTemplateWrongKindJArray:
-  assertErr UriTemplate.fromJson(%*[1, 2])
+  assertErr UriTemplate.fromWire(%*[1, 2])
 
 testCase uriTemplateWrongKindJObject:
-  assertErr UriTemplate.fromJson(%*{"x": 1})
+  assertErr UriTemplate.fromWire(%*{"x": 1})
 
 # --- PropertyName ---
 
 testCase propertyNameWrongKindNil:
-  assertErr PropertyName.fromJson(nilNode)
+  assertErr PropertyName.fromWire(nilNode)
 
 testCase propertyNameWrongKindJNull:
-  assertErr PropertyName.fromJson(newJNull())
+  assertErr PropertyName.fromWire(newJNull())
 
 testCase propertyNameWrongKindJBool:
-  assertErr PropertyName.fromJson(newJBool(true))
+  assertErr PropertyName.fromWire(newJBool(true))
 
 testCase propertyNameWrongKindJInt:
-  assertErr PropertyName.fromJson(%42)
+  assertErr PropertyName.fromWire(%42)
 
 testCase propertyNameWrongKindJFloat:
-  assertErr PropertyName.fromJson(newJFloat(3.14))
+  assertErr PropertyName.fromWire(newJFloat(3.14))
 
 testCase propertyNameWrongKindJArray:
-  assertErr PropertyName.fromJson(%*[1, 2])
+  assertErr PropertyName.fromWire(%*[1, 2])
 
 testCase propertyNameWrongKindJObject:
-  assertErr PropertyName.fromJson(%*{"x": 1})
+  assertErr PropertyName.fromWire(%*{"x": 1})
 
 # --- Date ---
 
 testCase dateWrongKindNil:
-  assertErr Date.fromJson(nilNode)
+  assertErr Date.fromWire(nilNode)
 
 testCase dateWrongKindJNull:
-  assertErr Date.fromJson(newJNull())
+  assertErr Date.fromWire(newJNull())
 
 testCase dateWrongKindJBool:
-  assertErr Date.fromJson(newJBool(true))
+  assertErr Date.fromWire(newJBool(true))
 
 testCase dateWrongKindJInt:
-  assertErr Date.fromJson(%42)
+  assertErr Date.fromWire(%42)
 
 testCase dateWrongKindJFloat:
-  assertErr Date.fromJson(newJFloat(3.14))
+  assertErr Date.fromWire(newJFloat(3.14))
 
 testCase dateWrongKindJArray:
-  assertErr Date.fromJson(%*[1, 2])
+  assertErr Date.fromWire(%*[1, 2])
 
 testCase dateWrongKindJObject:
-  assertErr Date.fromJson(%*{"x": 1})
+  assertErr Date.fromWire(%*{"x": 1})
 
 # --- UTCDate ---
 
 testCase utcDateWrongKindNil:
-  assertErr UTCDate.fromJson(nilNode)
+  assertErr UTCDate.fromWire(nilNode)
 
 testCase utcDateWrongKindJNull:
-  assertErr UTCDate.fromJson(newJNull())
+  assertErr UTCDate.fromWire(newJNull())
 
 testCase utcDateWrongKindJBool:
-  assertErr UTCDate.fromJson(newJBool(true))
+  assertErr UTCDate.fromWire(newJBool(true))
 
 testCase utcDateWrongKindJInt:
-  assertErr UTCDate.fromJson(%42)
+  assertErr UTCDate.fromWire(%42)
 
 testCase utcDateWrongKindJFloat:
-  assertErr UTCDate.fromJson(newJFloat(3.14))
+  assertErr UTCDate.fromWire(newJFloat(3.14))
 
 testCase utcDateWrongKindJArray:
-  assertErr UTCDate.fromJson(%*[1, 2])
+  assertErr UTCDate.fromWire(%*[1, 2])
 
 testCase utcDateWrongKindJObject:
-  assertErr UTCDate.fromJson(%*{"x": 1})
+  assertErr UTCDate.fromWire(%*{"x": 1})
 
 # =============================================================================
 # B. Integer-backed type mismatch (expect JInt)
@@ -246,48 +244,48 @@ testCase utcDateWrongKindJObject:
 # --- UnsignedInt ---
 
 testCase unsignedIntWrongKindNil:
-  assertErr UnsignedInt.fromJson(nilNode)
+  assertErr UnsignedInt.fromWire(nilNode)
 
 testCase unsignedIntWrongKindJNull:
-  assertErr UnsignedInt.fromJson(newJNull())
+  assertErr UnsignedInt.fromWire(newJNull())
 
 testCase unsignedIntWrongKindJBool:
-  assertErr UnsignedInt.fromJson(newJBool(true))
+  assertErr UnsignedInt.fromWire(newJBool(true))
 
 testCase unsignedIntWrongKindJString:
-  assertErr UnsignedInt.fromJson(%"42")
+  assertErr UnsignedInt.fromWire(%"42")
 
 testCase unsignedIntWrongKindJFloat:
-  assertErr UnsignedInt.fromJson(newJFloat(3.14))
+  assertErr UnsignedInt.fromWire(newJFloat(3.14))
 
 testCase unsignedIntWrongKindJArray:
-  assertErr UnsignedInt.fromJson(%*[1, 2])
+  assertErr UnsignedInt.fromWire(%*[1, 2])
 
 testCase unsignedIntWrongKindJObject:
-  assertErr UnsignedInt.fromJson(%*{"x": 1})
+  assertErr UnsignedInt.fromWire(%*{"x": 1})
 
 # --- JmapInt ---
 
 testCase jmapIntWrongKindNil:
-  assertErr JmapInt.fromJson(nilNode)
+  assertErr JmapInt.fromWire(nilNode)
 
 testCase jmapIntWrongKindJNull:
-  assertErr JmapInt.fromJson(newJNull())
+  assertErr JmapInt.fromWire(newJNull())
 
 testCase jmapIntWrongKindJBool:
-  assertErr JmapInt.fromJson(newJBool(true))
+  assertErr JmapInt.fromWire(newJBool(true))
 
 testCase jmapIntWrongKindJString:
-  assertErr JmapInt.fromJson(%"42")
+  assertErr JmapInt.fromWire(%"42")
 
 testCase jmapIntWrongKindJFloat:
-  assertErr JmapInt.fromJson(newJFloat(3.14))
+  assertErr JmapInt.fromWire(newJFloat(3.14))
 
 testCase jmapIntWrongKindJArray:
-  assertErr JmapInt.fromJson(%*[1, 2])
+  assertErr JmapInt.fromWire(%*[1, 2])
 
 testCase jmapIntWrongKindJObject:
-  assertErr JmapInt.fromJson(%*{"x": 1})
+  assertErr JmapInt.fromWire(%*{"x": 1})
 
 # =============================================================================
 # C. Object-backed type mismatch (expect JObject)
@@ -296,48 +294,48 @@ testCase jmapIntWrongKindJObject:
 # --- CoreCapabilities ---
 
 testCase coreCapsWrongKindNil:
-  assertErr CoreCapabilities.fromJson(nilNode)
+  assertErr CoreCapabilities.fromWire(nilNode)
 
 testCase coreCapsWrongKindJNull:
-  assertErr CoreCapabilities.fromJson(newJNull())
+  assertErr CoreCapabilities.fromWire(newJNull())
 
 testCase coreCapsWrongKindJBool:
-  assertErr CoreCapabilities.fromJson(newJBool(true))
+  assertErr CoreCapabilities.fromWire(newJBool(true))
 
 testCase coreCapsWrongKindJInt:
-  assertErr CoreCapabilities.fromJson(%42)
+  assertErr CoreCapabilities.fromWire(%42)
 
 testCase coreCapsWrongKindJFloat:
-  assertErr CoreCapabilities.fromJson(newJFloat(3.14))
+  assertErr CoreCapabilities.fromWire(newJFloat(3.14))
 
 testCase coreCapsWrongKindJString:
-  assertErr CoreCapabilities.fromJson(%"hello")
+  assertErr CoreCapabilities.fromWire(%"hello")
 
 testCase coreCapsWrongKindJArray:
-  assertErr CoreCapabilities.fromJson(%*[1, 2])
+  assertErr CoreCapabilities.fromWire(%*[1, 2])
 
 # --- Account ---
 
 testCase accountWrongKindNil:
-  assertErr Account.fromJson(nilNode)
+  assertErr Account.fromWire(nilNode)
 
 testCase accountWrongKindJNull:
-  assertErr Account.fromJson(newJNull())
+  assertErr Account.fromWire(newJNull())
 
 testCase accountWrongKindJBool:
-  assertErr Account.fromJson(newJBool(true))
+  assertErr Account.fromWire(newJBool(true))
 
 testCase accountWrongKindJInt:
-  assertErr Account.fromJson(%42)
+  assertErr Account.fromWire(%42)
 
 testCase accountWrongKindJFloat:
-  assertErr Account.fromJson(newJFloat(3.14))
+  assertErr Account.fromWire(newJFloat(3.14))
 
 testCase accountWrongKindJString:
-  assertErr Account.fromJson(%"hello")
+  assertErr Account.fromWire(%"hello")
 
 testCase accountWrongKindJArray:
-  assertErr Account.fromJson(%*[1, 2])
+  assertErr Account.fromWire(%*[1, 2])
 
 # --- Request ---
 
@@ -365,186 +363,186 @@ testCase requestWrongKindJArray:
 # --- Response ---
 
 testCase responseWrongKindNil:
-  assertErr Response.fromJson(nilNode)
+  assertErr Response.fromWire(nilNode)
 
 testCase responseWrongKindJNull:
-  assertErr Response.fromJson(newJNull())
+  assertErr Response.fromWire(newJNull())
 
 testCase responseWrongKindJBool:
-  assertErr Response.fromJson(newJBool(true))
+  assertErr Response.fromWire(newJBool(true))
 
 testCase responseWrongKindJInt:
-  assertErr Response.fromJson(%42)
+  assertErr Response.fromWire(%42)
 
 testCase responseWrongKindJFloat:
-  assertErr Response.fromJson(newJFloat(3.14))
+  assertErr Response.fromWire(newJFloat(3.14))
 
 testCase responseWrongKindJString:
-  assertErr Response.fromJson(%"hello")
+  assertErr Response.fromWire(%"hello")
 
 testCase responseWrongKindJArray:
-  assertErr Response.fromJson(%*[1, 2])
+  assertErr Response.fromWire(%*[1, 2])
 
 # --- ResultReference ---
 
 testCase resultRefWrongKindNil:
-  assertErr ResultReference.fromJson(nilNode)
+  assertErr ResultReference.fromWire(nilNode)
 
 testCase resultRefWrongKindJNull:
-  assertErr ResultReference.fromJson(newJNull())
+  assertErr ResultReference.fromWire(newJNull())
 
 testCase resultRefWrongKindJBool:
-  assertErr ResultReference.fromJson(newJBool(true))
+  assertErr ResultReference.fromWire(newJBool(true))
 
 testCase resultRefWrongKindJInt:
-  assertErr ResultReference.fromJson(%42)
+  assertErr ResultReference.fromWire(%42)
 
 testCase resultRefWrongKindJFloat:
-  assertErr ResultReference.fromJson(newJFloat(3.14))
+  assertErr ResultReference.fromWire(newJFloat(3.14))
 
 testCase resultRefWrongKindJString:
-  assertErr ResultReference.fromJson(%"hello")
+  assertErr ResultReference.fromWire(%"hello")
 
 testCase resultRefWrongKindJArray:
-  assertErr ResultReference.fromJson(%*[1, 2])
+  assertErr ResultReference.fromWire(%*[1, 2])
 
 # --- Comparator ---
 
 testCase comparatorWrongKindNil:
-  assertErr Comparator.fromJson(nilNode)
+  assertErr Comparator.fromWire(nilNode)
 
 testCase comparatorWrongKindJNull:
-  assertErr Comparator.fromJson(newJNull())
+  assertErr Comparator.fromWire(newJNull())
 
 testCase comparatorWrongKindJBool:
-  assertErr Comparator.fromJson(newJBool(true))
+  assertErr Comparator.fromWire(newJBool(true))
 
 testCase comparatorWrongKindJInt:
-  assertErr Comparator.fromJson(%42)
+  assertErr Comparator.fromWire(%42)
 
 testCase comparatorWrongKindJFloat:
-  assertErr Comparator.fromJson(newJFloat(3.14))
+  assertErr Comparator.fromWire(newJFloat(3.14))
 
 testCase comparatorWrongKindJString:
-  assertErr Comparator.fromJson(%"hello")
+  assertErr Comparator.fromWire(%"hello")
 
 testCase comparatorWrongKindJArray:
-  assertErr Comparator.fromJson(%*[1, 2])
+  assertErr Comparator.fromWire(%*[1, 2])
 
 # --- AddedItem ---
 
 testCase addedItemWrongKindNil:
-  assertErr AddedItem.fromJson(nilNode)
+  assertErr AddedItem.fromWire(nilNode)
 
 testCase addedItemWrongKindJNull:
-  assertErr AddedItem.fromJson(newJNull())
+  assertErr AddedItem.fromWire(newJNull())
 
 testCase addedItemWrongKindJBool:
-  assertErr AddedItem.fromJson(newJBool(true))
+  assertErr AddedItem.fromWire(newJBool(true))
 
 testCase addedItemWrongKindJInt:
-  assertErr AddedItem.fromJson(%42)
+  assertErr AddedItem.fromWire(%42)
 
 testCase addedItemWrongKindJFloat:
-  assertErr AddedItem.fromJson(newJFloat(3.14))
+  assertErr AddedItem.fromWire(newJFloat(3.14))
 
 testCase addedItemWrongKindJString:
-  assertErr AddedItem.fromJson(%"hello")
+  assertErr AddedItem.fromWire(%"hello")
 
 testCase addedItemWrongKindJArray:
-  assertErr AddedItem.fromJson(%*[1, 2])
+  assertErr AddedItem.fromWire(%*[1, 2])
 
 # --- RequestError ---
 
 testCase requestErrorWrongKindNil:
-  assertErr RequestError.fromJson(nilNode)
+  assertErr RequestError.fromWire(nilNode)
 
 testCase requestErrorWrongKindJNull:
-  assertErr RequestError.fromJson(newJNull())
+  assertErr RequestError.fromWire(newJNull())
 
 testCase requestErrorWrongKindJBool:
-  assertErr RequestError.fromJson(newJBool(true))
+  assertErr RequestError.fromWire(newJBool(true))
 
 testCase requestErrorWrongKindJInt:
-  assertErr RequestError.fromJson(%42)
+  assertErr RequestError.fromWire(%42)
 
 testCase requestErrorWrongKindJFloat:
-  assertErr RequestError.fromJson(newJFloat(3.14))
+  assertErr RequestError.fromWire(newJFloat(3.14))
 
 testCase requestErrorWrongKindJString:
-  assertErr RequestError.fromJson(%"hello")
+  assertErr RequestError.fromWire(%"hello")
 
 testCase requestErrorWrongKindJArray:
-  assertErr RequestError.fromJson(%*[1, 2])
+  assertErr RequestError.fromWire(%*[1, 2])
 
 # --- MethodError ---
 
 testCase methodErrorWrongKindNil:
-  assertErr MethodError.fromJson(nilNode)
+  assertErr MethodError.fromWire(nilNode)
 
 testCase methodErrorWrongKindJNull:
-  assertErr MethodError.fromJson(newJNull())
+  assertErr MethodError.fromWire(newJNull())
 
 testCase methodErrorWrongKindJBool:
-  assertErr MethodError.fromJson(newJBool(true))
+  assertErr MethodError.fromWire(newJBool(true))
 
 testCase methodErrorWrongKindJInt:
-  assertErr MethodError.fromJson(%42)
+  assertErr MethodError.fromWire(%42)
 
 testCase methodErrorWrongKindJFloat:
-  assertErr MethodError.fromJson(newJFloat(3.14))
+  assertErr MethodError.fromWire(newJFloat(3.14))
 
 testCase methodErrorWrongKindJString:
-  assertErr MethodError.fromJson(%"hello")
+  assertErr MethodError.fromWire(%"hello")
 
 testCase methodErrorWrongKindJArray:
-  assertErr MethodError.fromJson(%*[1, 2])
+  assertErr MethodError.fromWire(%*[1, 2])
 
 # --- SetError ---
 
 testCase setErrorWrongKindNil:
-  assertErr SetError.fromJson(nilNode)
+  assertErr SetError.fromWire(nilNode)
 
 testCase setErrorWrongKindJNull:
-  assertErr SetError.fromJson(newJNull())
+  assertErr SetError.fromWire(newJNull())
 
 testCase setErrorWrongKindJBool:
-  assertErr SetError.fromJson(newJBool(true))
+  assertErr SetError.fromWire(newJBool(true))
 
 testCase setErrorWrongKindJInt:
-  assertErr SetError.fromJson(%42)
+  assertErr SetError.fromWire(%42)
 
 testCase setErrorWrongKindJFloat:
-  assertErr SetError.fromJson(newJFloat(3.14))
+  assertErr SetError.fromWire(newJFloat(3.14))
 
 testCase setErrorWrongKindJString:
-  assertErr SetError.fromJson(%"hello")
+  assertErr SetError.fromWire(%"hello")
 
 testCase setErrorWrongKindJArray:
-  assertErr SetError.fromJson(%*[1, 2])
+  assertErr SetError.fromWire(%*[1, 2])
 
 # --- Filter[int] ---
 
 testCase filterWrongKindNil:
-  assertErr Filter[int].fromJson(nilNode, fromIntCondition)
+  assertErr Filter[int].fromWire(nilNode)
 
 testCase filterWrongKindJNull:
-  assertErr Filter[int].fromJson(newJNull(), fromIntCondition)
+  assertErr Filter[int].fromWire(newJNull())
 
 testCase filterWrongKindJBool:
-  assertErr Filter[int].fromJson(newJBool(true), fromIntCondition)
+  assertErr Filter[int].fromWire(newJBool(true))
 
 testCase filterWrongKindJInt:
-  assertErr Filter[int].fromJson(%42, fromIntCondition)
+  assertErr Filter[int].fromWire(%42)
 
 testCase filterWrongKindJFloat:
-  assertErr Filter[int].fromJson(newJFloat(3.14), fromIntCondition)
+  assertErr Filter[int].fromWire(newJFloat(3.14))
 
 testCase filterWrongKindJString:
-  assertErr Filter[int].fromJson(%"hello", fromIntCondition)
+  assertErr Filter[int].fromWire(%"hello")
 
 testCase filterWrongKindJArray:
-  assertErr Filter[int].fromJson(%*[1, 2], fromIntCondition)
+  assertErr Filter[int].fromWire(%*[1, 2])
 
 # =============================================================================
 # D. Array-backed type mismatch (Invocation expects JArray)
@@ -576,73 +574,80 @@ testCase invocationWrongKindJObject:
 # =============================================================================
 
 testCase filterOperatorWrongKindNil:
-  assertErr FilterOperator.fromJson(nilNode)
+  assertErr FilterOperator.fromWire(nilNode)
 
 testCase filterOperatorWrongKindJNull:
-  assertErr FilterOperator.fromJson(newJNull())
+  assertErr FilterOperator.fromWire(newJNull())
 
 testCase filterOperatorWrongKindJBool:
-  assertErr FilterOperator.fromJson(newJBool(true))
+  assertErr FilterOperator.fromWire(newJBool(true))
 
 testCase filterOperatorWrongKindJInt:
-  assertErr FilterOperator.fromJson(%42)
+  assertErr FilterOperator.fromWire(%42)
 
 testCase filterOperatorWrongKindJFloat:
-  assertErr FilterOperator.fromJson(newJFloat(3.14))
+  assertErr FilterOperator.fromWire(newJFloat(3.14))
 
 testCase filterOperatorWrongKindJArray:
-  assertErr FilterOperator.fromJson(%*[1, 2])
+  assertErr FilterOperator.fromWire(%*[1, 2])
 
 testCase filterOperatorWrongKindJObject:
-  assertErr FilterOperator.fromJson(%*{"x": 1})
+  assertErr FilterOperator.fromWire(%*{"x": 1})
 
 # =============================================================================
 # F. ServerCapability type mismatch (core URI expects JObject for data)
 # =============================================================================
 
 testCase serverCapCoreWrongKindNil:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", nilNode)
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", nilNode)
 
 testCase serverCapCoreWrongKindJNull:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJNull())
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJNull())
 
 testCase serverCapCoreWrongKindJBool:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJBool(true))
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJBool(true))
 
 testCase serverCapCoreWrongKindJInt:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %42)
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %42)
 
 testCase serverCapCoreWrongKindJFloat:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", newJFloat(3.14))
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", newJFloat(3.14))
 
 testCase serverCapCoreWrongKindJString:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %"hello")
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %"hello")
 
 testCase serverCapCoreWrongKindJArray:
-  assertErr ServerCapability.fromJson("urn:ietf:params:jmap:core", %*[1, 2])
+  assertErr ServerCapability.fromWire("urn:ietf:params:jmap:core", %*[1, 2])
 
 # Non-core capability URIs accept any kind for rawData (pass-through).
 
 testCase serverCapMailAcceptsNil:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", nilNode)
+  # No data at all: the nearest the wire comes to a nil node is the
+  # constructor handed neither core data nor raw data, which a mail
+  # capability, empty at session scope (RFC 8621 §1.3), accepts.
+  let cap = parseServerCapability(
+    "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
+  )
+  assertOk cap
+  doAssert cap.get().kind == ckMail
 
 testCase serverCapMailAcceptsJNull:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJNull())
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJNull())
 
 testCase serverCapMailAcceptsJBool:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJBool(true))
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJBool(true))
 
 testCase serverCapMailAcceptsJInt:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %42)
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %42)
 
 testCase serverCapMailAcceptsJString:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %"hello")
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %"hello")
 
 testCase serverCapMailAcceptsJArray:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %*[1, 2])
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %*[1, 2])
 
 testCase serverCapMailAcceptsJObject:
-  assertOk ServerCapability.fromJson("urn:ietf:params:jmap:mail", %*{"x": 1})
+  assertOk ServerCapability.fromWire("urn:ietf:params:jmap:mail", %*{"x": 1})
 
 # =============================================================================
 # G. Nested field wrong kinds (CoreCapabilities per-field replacement)
@@ -667,30 +672,30 @@ proc coreCapsWithField(field: string, value: JsonNode): JsonNode =
   result[field] = value
 
 testCase coreCapsFieldMaxSizeUploadWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxSizeUpload", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxSizeUpload", %"bad"))
 
 testCase coreCapsFieldMaxConcurrentUploadWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxConcurrentUpload", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxConcurrentUpload", %"bad"))
 
 testCase coreCapsFieldMaxSizeRequestWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxSizeRequest", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxSizeRequest", %"bad"))
 
 testCase coreCapsFieldMaxConcurrentRequestsWrongKind:
-  assertErr CoreCapabilities.fromJson(
+  assertErr CoreCapabilities.fromWire(
     coreCapsWithField("maxConcurrentRequests", %"bad")
   )
 
 testCase coreCapsFieldMaxCallsInRequestWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxCallsInRequest", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxCallsInRequest", %"bad"))
 
 testCase coreCapsFieldMaxObjectsInGetWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxObjectsInGet", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxObjectsInGet", %"bad"))
 
 testCase coreCapsFieldMaxObjectsInSetWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("maxObjectsInSet", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("maxObjectsInSet", %"bad"))
 
 testCase coreCapsFieldCollationAlgorithmsWrongKind:
-  assertErr CoreCapabilities.fromJson(coreCapsWithField("collationAlgorithms", %"bad"))
+  assertErr CoreCapabilities.fromWire(coreCapsWithField("collationAlgorithms", %"bad"))
 
 # =============================================================================
 # F. Cross-type confusion tests
@@ -706,8 +711,8 @@ testCase crossTypeIdAndAccountIdSameJson:
   # Same JSON output
   assertEq idJson.getStr(""), aidJson.getStr("")
   # Both round-trip correctly through their own type
-  assertOk Id.fromJson(idJson)
-  assertOk AccountId.fromJson(aidJson)
+  assertOk Id.fromWire(idJson)
+  assertOk AccountId.fromWire(aidJson)
 
 testCase distinctTypeRoundTripIsolation:
   ## Distinct types serialise identically but remain type-safe in Nim.
@@ -719,5 +724,5 @@ testCase distinctTypeRoundTripIsolation:
   # Same JSON string representation
   assertEq mcidJson.getStr(""), cidJson.getStr("")
   # Both round-trip through their own parsers
-  assertOk MethodCallId.fromJson(mcidJson)
-  assertOk CreationId.fromJson(cidJson)
+  assertOk MethodCallId.fromWire(mcidJson)
+  assertOk CreationId.fromWire(cidJson)

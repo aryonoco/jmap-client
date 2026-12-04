@@ -8,9 +8,7 @@ import std/json
 import std/random
 import std/strutils
 
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/errors
-import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/validation
 
@@ -25,7 +23,7 @@ import ../mtestblock
 
 testCase roundTripRequestErrorMinimal:
   let original = makeRequestError()
-  assertOkEq RequestError.fromJson(original.toJson()), original
+  assertOkEq RequestError.fromWire(original.toJson()), original
 
 testCase roundTripRequestErrorFull:
   let extras = newJObject()
@@ -36,20 +34,20 @@ testCase roundTripRequestErrorFull:
     title = Opt.some("Rate limit exceeded"),
     detail = Opt.some("Too many requests in the last minute"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
-  assertOkEq RequestError.fromJson(original.toJson()), original
+  assertOkEq RequestError.fromWire(original.toJson()), original
 
 testCase roundTripRequestErrorUnknownType:
   let original = requestError(rawType = "urn:example:custom:error")
   doAssert original.kind == retUnknown
-  let rt = RequestError.fromJson(original.toJson()).get()
+  let rt = RequestError.fromWire(original.toJson()).get()
   assertEq rt.rawType, "urn:example:custom:error"
   doAssert rt.kind == retUnknown
 
 testCase roundTripMethodErrorMinimal:
   let original = makeMethodError()
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorFull:
   let extras = newJObject()
@@ -57,38 +55,38 @@ testCase roundTripMethodErrorFull:
   let original = methodError(
     rawType = "serverFail",
     description = Opt.some("Internal server error"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorUnknownType:
   let original = methodError(rawType = "customVendorError")
   doAssert original.kind == metUnknown
-  let rt = MethodError.fromJson(original.toJson()).get()
+  let rt = MethodError.fromWire(original.toJson()).get()
   assertEq rt.rawType, "customVendorError"
   doAssert rt.kind == metUnknown
 
 testCase roundTripSetErrorForbidden:
   let original = setError("forbidden")
   doAssert original.kind == setForbidden
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorInvalidProperties:
   let original = makeSetErrorInvalidProperties()
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorInvalidPropertiesEmpty:
   let original = setErrorInvalidProperties("invalidProperties", @[])
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorAlreadyExists:
   let original = makeSetErrorAlreadyExists()
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorUnknownType:
   let original = setError("vendorSpecific")
   doAssert original.kind == setUnknown
-  let v = SetError.fromJson(original.toJson()).get()
+  let v = SetError.fromWire(original.toJson()).get()
   assertEq v.rawType, "vendorSpecific"
   doAssert v.kind == setUnknown
 
@@ -112,7 +110,7 @@ testCase requestErrorToJsonExtrasFlattened:
   let extras = newJObject()
   extras["vendorExt"] = %"data"
   let re = requestError(
-    rawType = "urn:ietf:params:jmap:error:notJSON", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:notJSON", extras = Opt.some(toRaw(extras))
   )
   let j = re.toJson()
   doAssert j{"vendorExt"} != nil
@@ -167,157 +165,157 @@ testCase setErrorToJsonGenericNoVariantFields:
 
 testCase requestErrorDeserMissingType:
   let j = %*{"status": 400}
-  assertErr RequestError.fromJson(j)
+  assertErr RequestError.fromWire(j)
 
 testCase requestErrorDeserTypeWrongKind:
   let j = %*{"type": 42}
-  assertErr RequestError.fromJson(j)
+  assertErr RequestError.fromWire(j)
 
 testCase requestErrorDeserEmptyType:
   let j = %*{"type": ""}
-  assertErrContains RequestError.fromJson(j), "type field must not be empty"
+  assertErrContains RequestError.fromWire(j), "type field must not be empty"
 
 testCase requestErrorDeserUnknownType:
   let j = %*{"type": "urn:example:custom"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   doAssert r.kind == retUnknown
   assertEq r.rawType, "urn:example:custom"
 
 testCase requestErrorDeserExtrasCollected:
   let j = %*{"type": "urn:ietf:params:jmap:error:notJSON", "vendorField": "data"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   doAssert r.extras.isSome
 
 testCase requestErrorDeserStatusWrongKindLenient:
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "status": "bad"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   doAssert r.status.isNone, "wrong kind status should be treated as none"
 
 testCase requestErrorDeserNil:
   const nilNode: JsonNode = nil
-  assertErr RequestError.fromJson(nilNode)
+  assertErr RequestError.fromWire(nilNode)
 
 testCase requestErrorDeserJNull:
-  assertErr RequestError.fromJson(newJNull())
+  assertErr RequestError.fromWire(newJNull())
 
 # --- MethodError ---
 
 testCase methodErrorDeserMissingType:
   let j = %*{"description": "foo"}
-  assertErr MethodError.fromJson(j)
+  assertErr MethodError.fromWire(j)
 
 testCase methodErrorDeserTypeWrongKind:
   let j = %*{"type": 42}
-  assertErr MethodError.fromJson(j)
+  assertErr MethodError.fromWire(j)
 
 testCase methodErrorDeserEmptyType:
   let j = %*{"type": ""}
-  assertErrContains MethodError.fromJson(j), "type field must not be empty"
+  assertErrContains MethodError.fromWire(j), "type field must not be empty"
 
 testCase methodErrorDeserUnknownType:
   let j = %*{"type": "customVendorError"}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   doAssert r.kind == metUnknown
 
 testCase methodErrorDeserDescriptionWrongKindLenient:
   let j = %*{"type": "serverFail", "description": 42}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   doAssert r.description.isNone, "wrong kind description should be treated as none"
 
 testCase methodErrorDeserExtrasCollected:
   let j = %*{"type": "serverFail", "extra": "vendor"}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   doAssert r.extras.isSome
 
 testCase methodErrorDeserNil:
   const nilNode: JsonNode = nil
-  assertErr MethodError.fromJson(nilNode)
+  assertErr MethodError.fromWire(nilNode)
 
 testCase methodErrorDeserJNull:
-  assertErr MethodError.fromJson(newJNull())
+  assertErr MethodError.fromWire(newJNull())
 
 # --- SetError ---
 
 testCase setErrorDeserForbidden:
   let j = %*{"type": "forbidden"}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setForbidden
 
 testCase setErrorDeserInvalidPropertiesWithProps:
   let j = %*{"type": "invalidProperties", "properties": ["name", "role"]}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setInvalidProperties
   assertEq r.properties.len, 2
 
 testCase setErrorDeserInvalidPropertiesEmptyArray:
   let j = %*{"type": "invalidProperties", "properties": []}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setInvalidProperties
   assertEq r.properties.len, 0
 
 testCase setErrorDeserInvalidPropertiesMissing:
   let j = %*{"type": "invalidProperties"}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "defensive fallback to setUnknown"
 
 testCase setErrorDeserInvalidPropertiesWrongKind:
   let j = %*{"type": "invalidProperties", "properties": 42}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "wrong kind triggers defensive fallback"
 
 testCase setErrorDeserInvalidPropertiesNonStringElement:
   let j = %*{"type": "invalidProperties", "properties": [42]}
-  assertErrContains SetError.fromJson(j), "at /properties/"
+  assertErrContains SetError.fromWire(j), "at /properties/"
 
 testCase setErrorDeserAlreadyExistsWithId:
   let j = %*{"type": "alreadyExists", "existingId": "msg42"}
-  let v = SetError.fromJson(j).get()
+  let v = SetError.fromWire(j).get()
   doAssert v.kind == setAlreadyExists
   assertEq $v.existingId, "msg42"
 
 testCase setErrorDeserAlreadyExistsMissing:
   let j = %*{"type": "alreadyExists"}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "defensive fallback to setUnknown"
 
 testCase setErrorDeserAlreadyExistsWrongKind:
   let j = %*{"type": "alreadyExists", "existingId": 42}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "wrong kind triggers defensive fallback"
 
 testCase setErrorDeserAlreadyExistsEmptyId:
   ## Empty existingId triggers defensive fallback to setUnknown (not err).
   let j = %*{"type": "alreadyExists", "existingId": ""}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "empty existingId triggers defensive fallback"
 
 testCase setErrorDeserVendorSpecific:
   let j = %*{"type": "vendorSpecific"}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   assertEq r.rawType, "vendorSpecific"
   doAssert r.kind == setUnknown
 
 testCase setErrorDeserPerVariantKnownKeys:
   let j = %*{"type": "forbidden", "properties": ["name"]}
-  let v = SetError.fromJson(j).get()
+  let v = SetError.fromWire(j).get()
   doAssert v.kind == setForbidden
   doAssert v.extras.isSome, "misplaced properties should be in extras"
 
 testCase setErrorDeserDescriptionWrongKindLenient:
   let j = %*{"type": "forbidden", "description": 42}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.description.isNone
 
 testCase setErrorDeserMissingType:
   let j = %*{"description": "foo"}
-  assertErr SetError.fromJson(j)
+  assertErr SetError.fromWire(j)
 
 testCase setErrorDeserNil:
   const nilNode: JsonNode = nil
-  assertErr SetError.fromJson(nilNode)
+  assertErr SetError.fromWire(nilNode)
 
 testCase setErrorDeserJNull:
-  assertErr SetError.fromJson(newJNull())
+  assertErr SetError.fromWire(newJNull())
 
 # =============================================================================
 # D. Property-based round-trip tests
@@ -325,15 +323,15 @@ testCase setErrorDeserJNull:
 
 checkProperty "RequestError round-trip":
   let original = rng.genRequestError()
-  assertOkEq RequestError.fromJson(original.toJson()), original
+  assertOkEq RequestError.fromWire(original.toJson()), original
 
 checkProperty "MethodError round-trip":
   let original = rng.genMethodError()
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 checkProperty "SetError round-trip":
   let original = rng.genSetError()
-  let rt = SetError.fromJson(original.toJson()).get()
+  let rt = SetError.fromWire(original.toJson()).get()
   doAssert setErrorEq(rt, original), "SetError values differ"
 
 # =============================================================================
@@ -345,19 +343,19 @@ checkProperty "SetError round-trip":
 testCase requestErrorTitleAbsentMcdc:
   ## MC/DC: child.isNil=true — absent field yields none.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertNone r.title
 
 testCase requestErrorTitleWrongKindMcdc:
   ## MC/DC: child.isNil=false, kind!=JString=true — wrong kind yields none.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "title": 42}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertNone r.title
 
 testCase requestErrorTitlePresentMcdc:
   ## MC/DC: child.isNil=false, kind=JString — correct kind yields some.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "title": "Rate limited"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertSome r.title
   assertSomeEq r.title, "Rate limited"
 
@@ -366,19 +364,19 @@ testCase requestErrorTitlePresentMcdc:
 testCase requestErrorStatusAbsentMcdc:
   ## MC/DC: child.isNil=true — absent status yields none.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertNone r.status
 
 testCase requestErrorStatusWrongKindStringMcdc:
   ## MC/DC: child.isNil=false, kind!=JInt=true — string status yields none.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "status": "429"}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertNone r.status
 
 testCase requestErrorStatusPresentMcdc:
   ## MC/DC: child.isNil=false, kind=JInt — correct kind yields some.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "status": 429}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertSome r.status
   assertSomeEq r.status, 429
 
@@ -386,7 +384,7 @@ testCase requestErrorStatusJFloatLenient:
   ## MC/DC: JFloat status (e.g., 429.5) is not JInt, so optInt yields none.
   ## Verifies lenient handling: parse succeeds but status is absent.
   let j = %*{"type": "urn:ietf:params:jmap:error:limit", "status": 429.5}
-  let r = RequestError.fromJson(j).get()
+  let r = RequestError.fromWire(j).get()
   assertNone r.status
 
 # --- MC/DC: MethodError description ---
@@ -394,25 +392,25 @@ testCase requestErrorStatusJFloatLenient:
 testCase methodErrorDescriptionWrongKindMcdc:
   ## MC/DC: description present but JInt (not JString) yields none.
   let j = %*{"type": "serverFail", "description": 123}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   assertNone r.description
 
 testCase methodErrorDescriptionPresentMcdc:
   ## MC/DC: description present as JString yields some.
   let j = %*{"type": "serverFail", "description": "Internal error"}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   assertSomeEq r.description, "Internal error"
 
 testCase methodErrorDescriptionJArrayLenient:
   ## MC/DC: description as JArray (not JString) yields none (lenient).
   let j = %*{"type": "serverFail", "description": [1, 2, 3]}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   assertNone r.description
 
 testCase methodErrorDescriptionJObjectLenient:
   ## MC/DC: description as JObject (not JString) yields none (lenient).
   let j = %*{"type": "serverFail", "description": {"x": 1}}
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   assertNone r.description
 
 # =============================================================================
@@ -422,7 +420,7 @@ testCase methodErrorDescriptionJObjectLenient:
 testCase setErrorEmptyTypeField:
   ## Empty type string must return error.
   let j = %*{"type": ""}
-  assertErr SetError.fromJson(j)
+  assertErr SetError.fromWire(j)
 
 testCase setErrorInvalidPropertiesWithExistingIdExtras:
   ## For invalidProperties variant, "existingId" is not a known key and
@@ -430,9 +428,9 @@ testCase setErrorInvalidPropertiesWithExistingIdExtras:
   let j = %*{
     "type": "invalidProperties", "properties": ["foo"], "existingId": "shouldBeExtras"
   }
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   assertSome r.extras
-  doAssert r.extras.get(){"existingId"} != nil,
+  doAssert parseJson(r.extras.get().text){"existingId"} != nil,
     "existingId must be in extras for invalidProperties variant"
 
 # =============================================================================
@@ -445,11 +443,11 @@ testCase requestErrorExtrasRoundTrip:
   extras["vendorField"] = %"vendorValue"
   extras["customCode"] = %12345
   let original = requestError(
-    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(toRaw(extras))
   )
-  let rt = RequestError.fromJson(original.toJson()).get()
+  let rt = RequestError.fromWire(original.toJson()).get()
   assertSome rt.extras
-  let rtExtras = rt.extras.get()
+  let rtExtras = parseJson(rt.extras.get().text)
   doAssert rtExtras{"vendorField"} != nil
   assertEq rtExtras{"vendorField"}.getStr(""), "vendorValue"
   doAssert rtExtras{"customCode"} != nil
@@ -462,12 +460,12 @@ testCase methodErrorAllOptionalFieldsRoundTrip:
   let original = methodError(
     rawType = "serverFail",
     description = Opt.some("Something went wrong"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
-  let rt = MethodError.fromJson(original.toJson()).get()
+  let rt = MethodError.fromWire(original.toJson()).get()
   assertSomeEq rt.description, "Something went wrong"
   assertSome rt.extras
-  assertEq rt.extras.get(){"serverInfo"}.getStr(""), "debug-data"
+  assertEq parseJson(rt.extras.get().text){"serverInfo"}.getStr(""), "debug-data"
 
 # =============================================================================
 # H. SetError adversarial edge cases (Phase 4F)
@@ -478,7 +476,7 @@ testCase setErrorAlreadyExistsEmptyId:
   ## The empty string is rejected by parseIdFromServer (Id requires 1-255
   ## octets). Defensive fallback maps to setUnknown, not err.
   let j = %*{"type": "alreadyExists", "existingId": ""}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown, "empty existingId triggers defensive fallback"
 
 testCase setErrorInvalidPropertiesNonArrayProperties:
@@ -486,7 +484,7 @@ testCase setErrorInvalidPropertiesNonArrayProperties:
   ## When "properties" is present but not a JArray, the defensive fallback
   ## treats it as if the variant data is missing and falls back to setUnknown.
   let j = %*{"type": "invalidProperties", "properties": "notAnArray"}
-  let r = SetError.fromJson(j).get()
+  let r = SetError.fromWire(j).get()
   doAssert r.kind == setUnknown,
     "non-array properties should trigger defensive fallback to setUnknown"
 
@@ -501,10 +499,10 @@ testCase collectExtrasLarge100Keys:
   j["type"] = %"serverFail"
   for i in 0 ..< 100:
     j["extra" & $i] = %i
-  let r = MethodError.fromJson(j).get()
+  let r = MethodError.fromWire(j).get()
   assertSome r.extras
   # Verify all 100 extra keys are preserved
-  let extras = r.extras.get()
+  let extras = parseJson(r.extras.get().text)
   var count = 0
   for key, val in extras.pairs:
     inc count
@@ -528,7 +526,7 @@ testCase roundTripRequestErrorUnknownCapability:
   doAssert original.kind == retUnknownCapability
   let j = original.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:unknownCapability"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   assertEq rt, original
 
 testCase roundTripRequestErrorNotJson:
@@ -542,7 +540,7 @@ testCase roundTripRequestErrorNotJson:
   doAssert original.kind == retNotJson
   let j = original.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:notJSON"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   assertEq rt, original
 
 testCase roundTripRequestErrorNotRequest:
@@ -556,7 +554,7 @@ testCase roundTripRequestErrorNotRequest:
   doAssert original.kind == retNotRequest
   let j = original.toJson()
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:notRequest"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   assertEq rt, original
 
 testCase roundTripRequestErrorLimit:
@@ -573,7 +571,7 @@ testCase roundTripRequestErrorLimit:
   assertEq j{"type"}.getStr(""), "urn:ietf:params:jmap:error:limit"
   doAssert j{"limit"} != nil
   assertEq j{"limit"}.getStr(""), "maxCallsInRequest"
-  let rt = RequestError.fromJson(j).get()
+  let rt = RequestError.fromWire(j).get()
   assertEq rt, original
 
 # --- MethodError: all 19 known types ---
@@ -581,152 +579,152 @@ testCase roundTripRequestErrorLimit:
 testCase roundTripMethodErrorServerUnavailable:
   let original = methodError("serverUnavailable")
   doAssert original.kind == metServerUnavailable
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorServerFail:
   let original = methodError("serverFail")
   doAssert original.kind == metServerFail
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorServerPartialFail:
   let original = methodError("serverPartialFail")
   doAssert original.kind == metServerPartialFail
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorUnknownMethod:
   let original = methodError("unknownMethod")
   doAssert original.kind == metUnknownMethod
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorInvalidArguments:
   let original = methodError("invalidArguments")
   doAssert original.kind == metInvalidArguments
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorInvalidResultReference:
   let original = methodError("invalidResultReference")
   doAssert original.kind == metInvalidResultReference
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorForbidden:
   let original = methodError("forbidden")
   doAssert original.kind == metForbidden
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorAccountNotFound:
   let original = methodError("accountNotFound")
   doAssert original.kind == metAccountNotFound
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorAccountNotSupportedByMethod:
   let original = methodError("accountNotSupportedByMethod")
   doAssert original.kind == metAccountNotSupportedByMethod
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorAccountReadOnly:
   let original = methodError("accountReadOnly")
   doAssert original.kind == metAccountReadOnly
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorAnchorNotFound:
   let original = methodError("anchorNotFound")
   doAssert original.kind == metAnchorNotFound
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorUnsupportedSort:
   let original = methodError("unsupportedSort")
   doAssert original.kind == metUnsupportedSort
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorUnsupportedFilter:
   let original = methodError("unsupportedFilter")
   doAssert original.kind == metUnsupportedFilter
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorCannotCalculateChanges:
   let original = methodError("cannotCalculateChanges")
   doAssert original.kind == metCannotCalculateChanges
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorTooManyChanges:
   let original = methodError("tooManyChanges")
   doAssert original.kind == metTooManyChanges
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorRequestTooLarge:
   let original = methodError("requestTooLarge")
   doAssert original.kind == metRequestTooLarge
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorStateMismatch:
   let original = methodError("stateMismatch")
   doAssert original.kind == metStateMismatch
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorFromAccountNotFound:
   let original = methodError("fromAccountNotFound")
   doAssert original.kind == metFromAccountNotFound
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 testCase roundTripMethodErrorFromAccountNotSupportedByMethod:
   let original = methodError("fromAccountNotSupportedByMethod")
   doAssert original.kind == metFromAccountNotSupportedByMethod
-  assertOkEq MethodError.fromJson(original.toJson()), original
+  assertOkEq MethodError.fromWire(original.toJson()), original
 
 # --- SetError: all 10 known types ---
 
 testCase roundTripSetErrorForbiddenEnum:
   let original = setError("forbidden")
   doAssert original.kind == setForbidden
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorOverQuota:
   let original = setError("overQuota")
   doAssert original.kind == setOverQuota
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorTooLarge:
   let original = setError("tooLarge")
   doAssert original.kind == setTooLarge
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorRateLimit:
   let original = setError("rateLimit")
   doAssert original.kind == setRateLimit
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorNotFound:
   let original = setError("notFound")
   doAssert original.kind == setNotFound
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorInvalidPatch:
   let original = setError("invalidPatch")
   doAssert original.kind == setInvalidPatch
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorWillDestroy:
   let original = setError("willDestroy")
   doAssert original.kind == setWillDestroy
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorSingleton:
   let original = setError("singleton")
   doAssert original.kind == setSingleton
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorInvalidPropertiesWithData:
   ## invalidProperties variant with a list of property names.
   let original =
     setErrorInvalidProperties("invalidProperties", @["from", "subject", "body"])
   doAssert original.kind == setInvalidProperties
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 testCase roundTripSetErrorAlreadyExistsWithData:
   ## alreadyExists variant with an existing record ID.
   let original = setErrorAlreadyExists("alreadyExists", makeId("existing42"))
   doAssert original.kind == setAlreadyExists
-  assertSetOkEq SetError.fromJson(original.toJson()).get(), original
+  assertSetOkEq SetError.fromWire(original.toJson()).get(), original
 
 # =============================================================================
 # Extras collision: standard field names in extras must not overwrite
@@ -738,7 +736,7 @@ testCase requestErrorExtrasCollisionTypeField:
   extras["type"] = %"evil"
   extras["vendor"] = %"safe"
   let re = requestError(
-    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(extras)
+    rawType = "urn:ietf:params:jmap:error:limit", extras = Opt.some(toRaw(extras))
   )
   let j = re.toJson()
   assertJsonFieldEq j, "type", %"urn:ietf:params:jmap:error:limit"
@@ -759,7 +757,7 @@ testCase requestErrorExtrasCollisionAllStandardFields:
     title = Opt.some("Rate Limit"),
     detail = Opt.some("Too many requests"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = re.toJson()
   assertJsonFieldEq j, "type", %"urn:ietf:params:jmap:error:limit"
@@ -777,7 +775,7 @@ testCase methodErrorExtrasCollisionTypeField:
   let me = methodError(
     rawType = "invalidArguments",
     description = Opt.some("real description"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = me.toJson()
   assertJsonFieldEq j, "type", %"invalidArguments"
@@ -791,7 +789,7 @@ testCase setErrorExtrasCollisionTypeField:
   let se = setError(
     rawType = "forbidden",
     description = Opt.some("real desc"),
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = se.toJson()
   assertJsonFieldEq j, "type", %"forbidden"
@@ -804,7 +802,7 @@ testCase setErrorInvalidPropertiesExtrasCollisionProperties:
   let se = setErrorInvalidProperties(
     rawType = "invalidProperties",
     properties = @["subject", "body"],
-    extras = Opt.some(extras),
+    extras = Opt.some(toRaw(extras)),
   )
   let j = se.toJson()
   assertJsonFieldEq j, "type", %"invalidProperties"

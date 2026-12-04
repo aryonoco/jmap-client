@@ -33,20 +33,20 @@ import ../../mtestblock
 
 testCase tcapturedCascadeChangesMailboxEmailThreadCoherence:
   let j = loadCapturedFixture("cascade-changes-mailbox-email-thread-coherence-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 3
   doAssert resp.methodResponses[0].rawName == "Mailbox/changes"
   doAssert resp.methodResponses[1].rawName == "Email/changes"
   doAssert resp.methodResponses[2].rawName == "Thread/changes"
 
-  let mailboxCr = MailboxChangesResponse
-    .fromJson(resp.methodResponses[0].arguments)
-    .expect("MailboxChangesResponse.fromJson")
-  let emailCr = ChangesResponse[Email]
-    .fromJson(resp.methodResponses[1].arguments)
-    .expect("ChangesResponse[Email].fromJson")
+  let mailboxCr = MailboxChangesResponse.fromWire(resp.argumentsNode(0)).expect(
+      "MailboxChangesResponse.fromJson"
+    )
+  let emailCr = ChangesResponse[Email].fromWire(resp.argumentsNode(1)).expect(
+      "ChangesResponse[Email].fromJson"
+    )
   let threadCr = ChangesResponse[jmap_client.Thread]
-    .fromJson(resp.methodResponses[2].arguments)
+    .fromWire(resp.argumentsNode(2))
     .expect("ChangesResponse[Thread].fromJson")
 
   doAssert mailboxCr.base.destroyed.len >= 1,

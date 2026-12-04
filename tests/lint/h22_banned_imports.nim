@@ -26,6 +26,8 @@
 
 import std/[algorithm, os, strutils]
 
+import ./mimports
+
 const
   RepoRoot = currentSourcePath().parentDir.parentDir.parentDir
   ScannedRoot = "src"
@@ -33,98 +35,6 @@ const
   StdPrefixes = ["", "std", "pure", "posix"]
     ## The directories a banned module can be reached through: none, the
     ## ``std/`` alias, and the library's own directory names.
-
-type Hit = object ## One banned import: the line it starts on and the module it names.
-  line*: int
-  module*: string
-
-func stripComment(line: string): string =
-  ## Drops a trailing ``#`` comment. Import statements carry no string
-  ## that could hold a ``#`` other than a quoted module path.
-  let at = line.find('#')
-  if at < 0:
-    line
-  else:
-    line[0 ..< at]
-
-func bracketDepth(text: string): int =
-  ## Opening minus closing brackets: positive while a group is unfinished.
-  text.count('[') - text.count(']')
-
-func splitTopLevel(text: string): seq[string] =
-  ## Splits on the commas that are not inside a bracketed group.
-  var depth = 0
-  var current = ""
-  for c in text:
-    case c
-    of '[':
-      inc depth
-      current.add c
-    of ']':
-      dec depth
-      current.add c
-    of ',':
-      if depth == 0:
-        result.add current
-        current = ""
-      else:
-        current.add c
-    else:
-      current.add c
-  result.add current
-
-func normalise(path: string): string =
-  ## A module path without whitespace or quotes, so ``std / os`` and
-  ## ``"std/os"`` compare as ``std/os``.
-  for c in path:
-    if c notin Whitespace and c != '"':
-      result.add c
-
-func dropAlias(item: string): string =
-  ## ``std/os as sysos`` names ``std/os``.
-  let words = item.splitWhitespace()
-  let at = words.find("as")
-  if at < 0:
-    item
-  else:
-    words[0 ..< at].join(" ")
-
-func expandItem(item: string): seq[string] =
-  ## ``std/[a, b]`` stands for ``std/a`` and ``std/b``.
-  let open = item.find('[')
-  let close = item.rfind(']')
-  if open < 0 or close < open:
-    return @[normalise(dropAlias(item))]
-  let prefix = normalise(item[0 ..< open]).strip(leading = false, chars = {'/'})
-  for inner in item[open + 1 ..< close].split(','):
-    let name = normalise(dropAlias(inner))
-    if name.len > 0:
-      result.add(
-        if prefix.len == 0:
-          name
-        else:
-          prefix & "/" & name
-      )
-
-func importedModules(statement: string): seq[string] =
-  ## The module paths one ``import`` or ``from`` statement names.
-  let words = statement.splitWhitespace()
-  if words.len < 2:
-    return @[]
-  if words[0] == "from":
-    let at = statement.find(" import")
-    let module =
-      if at < 0:
-        statement["from".len .. ^1]
-      else:
-        statement["from".len ..< at]
-    return @[normalise(module)]
-  var rest = statement["import".len .. ^1]
-  let exceptAt = rest.find(" except ")
-  if exceptAt >= 0:
-    rest = rest[0 ..< exceptAt]
-  for item in splitTopLevel(rest):
-    result.add expandItem(item)
 
 func bannedName(module: string): string =
   ## ``std/<name>`` when ``module`` reaches a banned standard module,
@@ -138,30 +48,13 @@ func bannedName(module: string): string =
   else:
     ""
 
-func startsStatement(code: string, keyword: string): bool =
-  ## ``code`` begins with ``keyword`` as a whole word.
-  code.startsWith(keyword) and
-    (code.len == keyword.len or code[keyword.len] in Whitespace + {'"'})
-
 func scanSource(source: string): seq[Hit] =
-  ## Every banned import in ``source``. A statement continues onto the
-  ## next line while a bracketed group is open or the line ends in a
-  ## comma.
-  let lines = source.splitLines()
-  var i = 0
-  while i < lines.len:
-    let first = i
-    var statement = stripComment(lines[i]).strip()
-    inc i
-    if not (statement.startsStatement("import") or statement.startsStatement("from")):
-      continue
-    while i < lines.len and (statement.bracketDepth > 0 or statement.endsWith(",")):
-      statement.add " " & stripComment(lines[i]).strip()
-      inc i
-    for module in importedModules(statement):
-      let name = bannedName(module)
-      if name.len > 0:
-        result.add Hit(line: first + 1, module: name)
+  ## Every banned import in ``source``.
+  result = @[]
+  for site in importsOf(source):
+    let name = bannedName(site.module)
+    if name.len > 0:
+      result.add Hit(line: site.line, module: name)
 
 const
   MustFlag = [

@@ -17,13 +17,13 @@ import ../../mtestblock
 
 testCase tcapturedEmailQueryPaginationAnchorNotFound:
   let j = loadCapturedFixture("email-query-pagination-anchor-not-found-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error",
     "method-level errors arrive under the literal rawName 'error' (got " & inv.rawName &
       ")"
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.kind == metAnchorNotFound,
     "errorType must project as metAnchorNotFound (got " & $me.kind & ", rawType=" &
       me.rawType & ")"

@@ -24,6 +24,9 @@ import ./types/errors
 import ./types/field_echo
 import ./types/credential
 import ./types/session_endpoint
+import ./types/limits
+import ./types/raw_json
+import ./types/wire_containers
 
 export results
 # ``TokenViolation`` (with its members) and the ``detect*`` token validators are
@@ -35,10 +38,12 @@ export validation except
   tvControlChars, tvNonPrintableAscii, tvForbiddenChar, tvNotBase64Url,
   tvCreationIdPrefix, detectNonEmpty, detectLenientToken, detectNonControlString,
   detectStrictBase64UrlToken, detectStrictPrintableToken, detectNonEmptyNoPrefix
-export primitives except parseFromString
+export primitives
 export identifiers except initBuilderId
 export collation
-export submission_atoms
+# ``submissionExtensionMapFromOwned`` is the decoder's constructor: it hands
+# over a map it allocated and charged.
+export submission_atoms except submissionExtensionMapFromOwned
 export capabilities except parseServerCapability, parseCoreCapabilities
 export account_capability_schemas except
   parseAccountCapabilityEntry, parseMailAccountCapabilities,
@@ -46,7 +51,8 @@ export account_capability_schemas except
 export methods_enum
 export session except parseSession, parseAccount
 export envelope except
-  Invocation, Request, Response, ResultReference, ReferencableKind, methodCallId, name,
+  Invocation, Request, Response, ResponseInvocation, ResultReference, ReferencableKind,
+  methodCallId, name, argumentsSpan, parseResponseInvocation, body, argumentsText,
   arguments, rawName, initInvocation, parseInvocation, `using`, methodCalls, createdIds,
   initRequest, parseRequest, methodResponses, sessionState, initResponse, path, rawPath,
   resultOf, initResultReference, parseResultReference, kind, asDirect, asReference,
@@ -59,3 +65,11 @@ export errors except
 export field_echo
 export credential except authorizationHeaderValue
 export session_endpoint except asDirectUrl, asDiscoveryDomain
+export limits
+# ``parseRawJson`` and ``rawEmptyObject`` are the decoder's constructors;
+# consumers only read raw text.
+export raw_json except parseRawJson, rawEmptyObject
+# The octet functions and the owned constructors are the decoder's: it charges
+# its budget by the first and hands over a sequence it allocated by the second.
+export wire_containers except
+  wireMapOctets, wireMapFromOwned, wireSetOctets, wireSetFromOwned

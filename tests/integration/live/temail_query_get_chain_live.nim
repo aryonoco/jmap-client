@@ -31,7 +31,6 @@
 ##     baseline for this discriminator.
 
 import std/sets
-import std/tables
 
 import results
 import jmap_client

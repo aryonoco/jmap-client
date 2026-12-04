@@ -28,7 +28,7 @@ const MaxBodyPartDepth* = 128
   ## depth are rejected at construction via ``ebcBodyPartDepthExceeded``,
   ## so the serialiser can recurse unconditionally. ``EmailBodyPart``
   ## (server-received) uses the same bound defensively at the wire-in
-  ## boundary in ``serde_body.fromJson`` per Postel's law.
+  ## boundary in its reader (``read_body``) per Postel's law.
 
 # =============================================================================
 # PartId
@@ -50,16 +50,6 @@ func parsePartIdFromServer*(raw: string): Result[PartId, ValidationError] =
   if raw.anyIt(ord(it) < 0x20):
     return err(validationError("PartId", "contains control characters", raw))
   return ok(PartId(rawValue: raw))
-
-func parseFromString*(
-    T: typedesc[PartId], raw: string
-): Result[PartId, ValidationError] =
-  ## ``parseFromString`` typedesc-overload adapter consumed by the generic
-  ## ``Table[K, V].fromJson`` in ``serialisation/serde.nim``. Delegates to
-  ## ``parsePartIdFromServer`` — server-emitted ``PartId`` keys take the
-  ## lenient path on the receive side (Postel's law).
-  discard $T
-  return parsePartIdFromServer(raw)
 
 # =============================================================================
 # ContentDisposition

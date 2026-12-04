@@ -35,7 +35,9 @@ proc readEmail(emailIdArg: string): JmapResult[int] =
     bodyFetchOptions = textBodies(parseUnsignedInt(65536).get()),
   )
   if resp.list.len == 0:
-    stderr.writeLine "email not found"
+    # A record that would not decode is reported as such, not as absent.
+    if reportFailures(resp.failures) == 0:
+      stderr.writeLine "email not found"
     return ok(1)
   let e = resp.list[0] # full Email
   echo "Subject: ", e.subject.valueOr("(no subject)") # Opt[string]
@@ -55,7 +57,7 @@ proc readEmail(emailIdArg: string): JmapResult[int] =
     for bv in e.bodyValue(part.partId):
       if bv.isTruncated:
         stderr.writeLine "note: text part " & $part.partId & " truncated at 64 KiB"
-  ok(0)
+  ok(reportFailures(resp.failures))
 
 proc run*(args: seq[string]): int =
   if args.len < 1:

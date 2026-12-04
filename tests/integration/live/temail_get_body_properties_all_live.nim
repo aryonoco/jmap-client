@@ -34,8 +34,6 @@
 ## joins testament's megatest cleanly under ``just test-full`` when
 ## env vars are absent.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture
@@ -102,7 +100,7 @@ testCase temailGetBodyPropertiesAllLive:
       bs.subParts.len >= 2,
       "multipart/mixed seed must yield at least text + attachment subParts (got " &
         $bs.subParts.len & ")"
-    let bodyValues = email.bodyValues.valueOr(initTable[PartId, EmailBodyValue]())
+    let bodyValues = email.bodyValues.valueOr(default(WireMap[PartId, EmailBodyValue]))
     assertOn target,
       bodyValues.len >= 1,
       "bvsAll must yield at least the textBody bodyValue (got " & $bodyValues.len &

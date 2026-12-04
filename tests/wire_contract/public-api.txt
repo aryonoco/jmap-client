@@ -9,9 +9,10 @@ type DebugCallback
 type JmapClient
 type WireDirection
 proc fetchSession (client: JmapClient): JmapResult[Session]
-proc initJmapClient (endpoint: SessionEndpoint, credential: Credential): Result[JmapClient, JmapError]
-proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, transport: Transport): Result[JmapClient, JmapError]
+proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, limits = defaultLimits()): Result[JmapClient, JmapError]
+proc initJmapClient (endpoint: SessionEndpoint, credential: Credential, transport: Transport, limits = defaultLimits()): Result[JmapClient, JmapError]
 func isSessionStale (client: JmapClient, dr: DispatchedResponse): bool
+func limits (client: JmapClient): Limits
 proc newBuilder (client: JmapClient): RequestBuilder
 proc refreshSessionIfStale (client: JmapClient, dr: DispatchedResponse): JmapResult[bool]
 proc send (client: JmapClient, req: sink BuiltRequest): JmapResult[DispatchedResponse]
@@ -113,6 +114,7 @@ type EmailGetProperty
 type EmailGetPropertyKind
 type EmailImportItem
 type EmailImportResponse
+type EmailParseResponse
 type KeywordSortProperty
 type NonEmptyEmailImportMap
 type ParsedEmail
@@ -521,7 +523,7 @@ const kwPhishing : Keyword
 const kwSeen : Keyword
 func parseKeyword (raw: string): Result[Keyword, ValidationError]
 func parseKeywordFromServer (raw: string): Result[Keyword, ValidationError]
-func toHashSet (ks: KeywordSet): HashSet[Keyword]
+func toWireSet (ks: KeywordSet): WireSet[Keyword]
 
 ## jmap_client/internal/mail/mail_builders
 const DefaultDisplayProperties : NonEmptySeq[email.EmailGetProperty]
@@ -576,10 +578,8 @@ enumfield sfNotSubscribed
 enumfield sfSubscribed
 
 ## jmap_client/internal/mail/mail_methods
-type EmailParseResponse
 type EmailQuerySnippetChain
 type EmailQuerySnippetResults
-type SearchSnippetGetResponse
 func addEmailImport (b: sink RequestBuilder, accountId: AccountId, emails: NonEmptyEmailImportMap, ifInState: Opt[JmapState] = Opt.none(JmapState)): (RequestBuilder, ResponseHandle[EmailImportResponse])
 func addEmailParse (b: sink RequestBuilder, accountId: AccountId, blobIds: seq[BlobId], properties: Opt[NonEmptySeq[EmailGetProperty]] = Opt.none(NonEmptySeq[EmailGetProperty]), bodyFetchOptions: EmailBodyFetchOptions = default(EmailBodyFetchOptions)): (RequestBuilder, ResponseHandle[EmailParseResponse])
 func addEmailQueryWithSnippets (b: sink RequestBuilder, accountId: AccountId, filter: Filter[EmailFilterCondition], sort: Opt[seq[EmailComparator]] = Opt.none(seq[EmailComparator]), queryParams: QueryParams = QueryParams(), collapseThreads: bool = false): (RequestBuilder, EmailQuerySnippetChain)
@@ -679,9 +679,9 @@ func setName (name: string): MailboxUpdate
 func setParentId (parentId: Opt[Id]): MailboxUpdate
 func setRole (role: Opt[MailboxRole]): MailboxUpdate
 func setSortOrder (sortOrder: UnsignedInt): MailboxUpdate
-func toHashSet (ms: MailboxIdSet): HashSet[Id]
-func toHashSet (ms: NonEmptyMailboxIdSet): HashSet[Id]
 func toTable (s: NonEmptyMailboxUpdates): Table[Id, MailboxUpdateSet]
+func toWireSet (ms: MailboxIdSet): WireSet[Id]
+func toWireSet (ms: NonEmptyMailboxIdSet): WireSet[Id]
 func wireName (p: MailboxGetProperty): string
 
 ## jmap_client/internal/mail/mailbox_changes_response
@@ -689,6 +689,7 @@ type MailboxChangesResponse
 
 ## jmap_client/internal/mail/snippet
 type SearchSnippet
+type SearchSnippetGetResponse
 
 ## jmap_client/internal/mail/submission_builders
 func addEmailSubmissionChanges (b: sink RequestBuilder, accountId: AccountId, sinceState: JmapState, maxChanges: Opt[MaxChanges] = Opt.none(MaxChanges)): (RequestBuilder, ResponseHandle[ChangesResponse[AnyEmailSubmission]])
@@ -799,7 +800,7 @@ enumfield spkSize
 enumfield spkSmtpUtf8
 func toInt (m: MtPriority): int
 func toInt64 (h: HoldForSeconds): int64
-func toOrderedTable (s: SubmissionParams): OrderedTable[SubmissionParamKey, SubmissionParam]
+func toWireMap (s: SubmissionParams): WireMap[SubmissionParamKey, SubmissionParam]
 
 ## jmap_client/internal/mail/submission_status
 func $ (a: DeliveryStatusMap): string
@@ -835,10 +836,10 @@ func renderSmtpReply (p: ParsedSmtpReply): string
 enumfield sccPermanentFailure
 enumfield sccSuccess
 enumfield sccTransientFailure
-func toTable (m: DeliveryStatusMap): Table[RFC5321Mailbox, DeliveryStatus]
 func toUint16 (d: DetailCode): uint16
 func toUint16 (r: ReplyCode): uint16
 func toUint16 (s: SubjectCode): uint16
+func toWireMap (m: DeliveryStatusMap): WireMap[RFC5321Mailbox, DeliveryStatus]
 enumfield usCanceled
 enumfield usFinal
 enumfield usPending
@@ -934,8 +935,8 @@ proc syncEmails (client: JmapClient, accountId: AccountId, sinceState: JmapState
 ## jmap_client/internal/protocol/builder
 type BuiltRequest
 type RequestBuilder
-func addCapabilityInvocation (b: sink RequestBuilder, capability: CapabilityUri, methodName: MethodNameLiteral, args: JsonNode): Result[(RequestBuilder, ResponseHandle[JsonNode]), ValidationError]
-func addEcho (b: sink RequestBuilder, args: JsonNode): (RequestBuilder, ResponseHandle[JsonNode])
+func addCapabilityInvocation (b: sink RequestBuilder, capability: CapabilityUri, methodName: MethodNameLiteral, args: JsonNode): Result[(RequestBuilder, ResponseHandle[RawJson]), ValidationError]
+func addEcho (b: sink RequestBuilder, args: JsonNode): (RequestBuilder, ResponseHandle[RawJson])
 func capabilities (b: RequestBuilder): seq[string]
 func directIds (ids: openArray[Id]): Opt[Referencable[seq[Id]]]
 func freeze (b: sink RequestBuilder): BuiltRequest
@@ -952,11 +953,10 @@ type CompoundHandles [A; B]
 type CompoundResults [A; B]
 type DispatchedResponse
 type NameBoundHandle [T]
-type ParseProc [T]
 type ResponseHandle [T]
 func callId [T](h: NameBoundHandle[T]): MethodCallId
 func callId [T](h: ResponseHandle[T]): MethodCallId
-func createdIds (dr: DispatchedResponse): Opt[Table[CreationId, Id]]
+func createdIds (dr: DispatchedResponse): Opt[WireMap[CreationId, Id]]
 func get [T](dr: DispatchedResponse, h: NameBoundHandle[T]): Result[MethodOutcome[T], JmapError]
 func get [T](dr: DispatchedResponse, handle: ResponseHandle[T]): Result[MethodOutcome[T], JmapError]
 func getBoth [A; B](dr: DispatchedResponse, handles: CompoundHandles[A, B]): Result[CompoundResults[A, B], JmapError]
@@ -975,6 +975,7 @@ template registerSettableEntity (T: typedesc)
 
 ## jmap_client/internal/protocol/jmap_error
 func $ (err: JmapError): string
+func $ (lf: LimitFault): string
 func $ (m: Misuse): string
 func $ (mf: MethodFault): string
 func $ (p: ProtocolFault): string
@@ -983,6 +984,7 @@ func $ (sf: SetFault): string
 type JmapError
 type JmapErrorKind
 type JmapResult [T]
+type LimitFault
 type MethodFault
 type MethodOutcome [T]
 type MethodOutcomeKind
@@ -992,6 +994,7 @@ type ProtocolFaultKind
 type SessionFault
 type SetFault
 func fulfil [T](outcome: MethodOutcome[T], methodName: MethodName): Result[T, JmapError]
+enumfield jeLimit
 enumfield jeMethod
 enumfield jeMisuse
 enumfield jeProtocol
@@ -1007,6 +1010,7 @@ func jmapValidation (violation: ValidationError): JmapError
 func jmapValidation (violations: NonEmptySeq[ValidationError]): JmapError
 func lift [T; E](r: Result[T, E]): Result[T, JmapError]
 func message (err: JmapError): string
+func message (lf: LimitFault): string
 func message (m: Misuse): string
 func message (mf: MethodFault): string
 func message (p: ProtocolFault): string
@@ -1044,20 +1048,11 @@ iterator created [T; U](r: SetResponse[T, U]): tuple[id: CreationId, value: T]
 func destroyAfterSuccess (ifInState: Opt[JmapState] = Opt.none(JmapState)): CopyDestroyMode
 iterator destroyFailures [T; U](r: SetResponse[T, U]): tuple[id: Id, error: SetError]
 iterator destroyed [T; U](r: SetResponse[T, U]): Id
-func fromJson (T: typedesc[JsonNode], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[JsonNode, SerdeViolation]
-func fromJson [T; R:type](R: typedesc[ChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[ChangesResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[CopyResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[CopyResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[GetResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[GetResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[QueryChangesResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[QueryChangesResponse[T], SerdeViolation]
-func fromJson [T; R:type](R: typedesc[QueryResponse[T]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[QueryResponse[T], SerdeViolation]
-func fromJson [T; U; R:type](R: typedesc[SetResponse[T, U]], node: JsonNode, path: JsonPath = emptyJsonPath()): Result[SetResponse[T, U], SerdeViolation]
 func keepOriginals (): CopyDestroyMode
 func toJson [T; C; U](req: SetRequest[T, C, U]): JsonNode
 func toJson [T; CopyItem](req: CopyRequest[T, CopyItem]): JsonNode
-func toJson [T; U](resp: SetResponse[T, U]): JsonNode
 func toJson [T](req: ChangesRequest[T]): JsonNode
 func toJson [T](req: GetRequest[T]): JsonNode
-func toJson [T](resp: CopyResponse[T]): JsonNode
 iterator updateFailures [T; U](r: SetResponse[T, U]): tuple[id: Id, error: SetError]
 iterator updated [T; U](r: SetResponse[T, U]): tuple[id: Id, serverEcho: Opt[U]]
 
@@ -1068,6 +1063,15 @@ func requireVacation (session: Session): Result[AccountId, JmapError]
 
 ## jmap_client/internal/push
 type PushChannel
+
+## jmap_client/internal/serialisation/serde
+type ItemFailure
+type ItemPositionKind
+enumfield ipIndex
+enumfield ipKey
+
+## jmap_client/internal/serialisation/serde_diagnostics
+func message (f: ItemFailure): string
 
 ## jmap_client/internal/transport
 proc =destroy (t: TransportObj)
@@ -1090,7 +1094,7 @@ type AccountCapabilityEntry
 type MailAccountCapabilities
 type SubmissionAccountCapabilities
 func asMailAccountCapabilities (e: AccountCapabilityEntry): Opt[MailAccountCapabilities]
-func asRawData (e: AccountCapabilityEntry): Opt[JsonNode]
+func asRawData (e: AccountCapabilityEntry): Opt[RawJson]
 func asSubmissionAccountCapabilities (e: AccountCapabilityEntry): Opt[SubmissionAccountCapabilities]
 func hash (e: AccountCapabilityEntry): Hash
 
@@ -1102,7 +1106,7 @@ type CapabilityUri
 type CoreCapabilities
 type ServerCapability
 func asCoreCapabilities (c: ServerCapability): Opt[CoreCapabilities]
-func asRawData (c: ServerCapability): Opt[JsonNode]
+func asRawData (c: ServerCapability): Opt[RawJson]
 func capabilityUri (kind: CapabilityKind): Opt[string]
 enumfield ckBlob
 enumfield ckCalendars
@@ -1235,6 +1239,7 @@ enumfield setWillDestroy
 func sizeLimitExceeded (what: string, actual, limit: int): TransportError
 enumfield tekHttpStatus
 enumfield tekNetwork
+enumfield tekResponseTooLarge
 enumfield tekTimeout
 enumfield tekTls
 func transportError (kind: TransportErrorKind, detail: string): TransportError
@@ -1302,6 +1307,24 @@ func parseCreationId (raw: string): Result[CreationId, ValidationError]
 func parseJmapState (raw: string): Result[JmapState, ValidationError]
 func parseMethodCallId (raw: string): Result[MethodCallId, ValidationError]
 func serial (b: BuilderId): uint64
+
+## jmap_client/internal/types/limits
+type LimitKind
+type Limits
+func defaultLimits (): Limits
+enumfield lkDepth
+enumfield lkListLength
+enumfield lkMemoryBytes
+enumfield lkResponseBytes
+enumfield lkStringBytes
+func maxDepth (l: Limits): int
+const maxDepthCeiling : int literal(880)
+func maxListLength (l: Limits): int
+func maxMemoryBytes (l: Limits): int
+func maxResponseBytes (l: Limits): int
+func maxStringBytes (l: Limits): int
+func parseLimits (maxResponseBytes = 50000000, maxDepth = 300, maxListLength = 1000000, maxStringBytes = Opt.none(int), maxMemoryBytes = Opt.none(int)): Result[Limits, ValidationError]
+func value (l: Limits, k: LimitKind): int
 
 ## jmap_client/internal/types/methods_enum
 type MethodEntity
@@ -1393,6 +1416,12 @@ func toInt64 (j: JmapInt): int64
 func toInt64 (m: MaxChanges): int64
 func toInt64 (u: UnsignedInt): int64
 
+## jmap_client/internal/types/raw_json
+func $ (r: RawJson): string
+func == (a, b: RawJson): bool
+type RawJson
+func text (r: RawJson): lent string
+
 ## jmap_client/internal/types/session
 func $ (t: UriTemplate): string
 func == (a, b: UriTemplate): bool
@@ -1431,7 +1460,7 @@ func submissionCapability (a: Account): Opt[SubmissionAccountCapabilities]
 func supportsVacationResponse (a: Account): bool
 enumfield upLiteral
 enumfield upVariable
-func variables (t: UriTemplate): lent HashSet[string]
+func variables (t: UriTemplate): lent WireSet[string]
 
 ## jmap_client/internal/types/session_endpoint
 func $ (e: SessionEndpoint): string
@@ -1457,7 +1486,7 @@ func initSubmissionExtensionMap (t: OrderedTable[RFC5321Keyword, seq[string]]): 
 func len (a: RFC5321Keyword): int
 func parseOrcptAddrType (raw: string): Result[OrcptAddrType, ValidationError]
 func parseRFC5321Keyword (raw: string): Result[RFC5321Keyword, ValidationError]
-func toOrderedTable (m: SubmissionExtensionMap): OrderedTable[RFC5321Keyword, seq[string]]
+func toWireMap (m: SubmissionExtensionMap): WireMap[RFC5321Keyword, seq[string]]
 
 ## jmap_client/internal/types/validation
 func $ (a: AccountId): string
@@ -1599,13 +1628,13 @@ func contains (a: NonEmptySeq[string], x: string): bool
 func contains (s: KeywordSet, e: Keyword): bool
 func contains (s: MailboxIdSet, e: Id): bool
 func contains (s: NonEmptyMailboxIdSet, e: Id): bool
-template defineSealedHashSetOps (T: typedesc, E: typedesc)
 template defineSealedIntOps (T: typedesc)
-template defineSealedNonEmptyHashSetOps (T: typedesc, E: typedesc)
 template defineSealedNonEmptySeqOps (T: typedesc)
+template defineSealedNonEmptyWireSetOps (T: typedesc, E: typedesc)
 template defineSealedOpaqueStringOps (T: typedesc)
 template defineSealedStringOps (T: typedesc)
 template defineSealedTagIntOps (T: typedesc)
+template defineSealedWireSetOps (T: typedesc, E: typedesc)
 func hash (a: AccountId): Hash
 func hash (a: ApiUrl): Hash
 func hash (a: BlobId): Hash
@@ -1714,6 +1743,25 @@ func succ (i: Idx): Idx
 func toInt (i: Idx): int
 func toNatural (i: Idx): Natural
 template validateUniqueByIt (s: untyped, keyExpr: untyped, typeName, emptyMsg, dupMsg: string): seq[ValidationError]
+
+## jmap_client/internal/types/wire_containers
+func $ [K; V](m: WireMap[K, V]): string
+func $ [T](s: WireSet[T]): string
+func == [K; V](a, b: WireMap[K, V]): bool
+func == [T](a, b: WireSet[T]): bool
+type WireMap [K; V]
+type WireSet [T]
+func contains [K; V](m: WireMap[K, V], key: K): bool
+func contains [T](s: WireSet[T], item: T): bool
+func get [K; V](m: WireMap[K, V], key: K): Opt[V]
+iterator items [T](s: WireSet[T]): lent T
+iterator keys [K; V](m: WireMap[K, V]): lent K
+func len [K; V](m: WireMap[K, V]): int
+func len [T](s: WireSet[T]): int
+iterator pairs [K; V](m: WireMap[K, V]): lent (K, V)
+func toWireMap [K; V](pairs: openArray[(K, V)]): WireMap[K, V]
+func toWireSet [T](items: openArray[T]): WireSet[T]
+iterator values [K; V](m: WireMap[K, V]): lent V
 
 ## jmap_client/internal/websocket
 type WebSocketChannel

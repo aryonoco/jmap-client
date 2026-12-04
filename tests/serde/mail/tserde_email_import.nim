@@ -9,7 +9,7 @@
 
 {.push raises: [].}
 
-import std/[json, tables]
+import std/json
 
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/keyword
@@ -80,7 +80,7 @@ testCase importResponseCreatedObject:
     "newState": "s1",
     "created": {"k0": {"id": "e1", "blobId": "b1", "threadId": "t1", "size": 50}},
   }
-  let res = EmailImportResponse.fromJson(node)
+  let res = EmailImportResponse.fromWire(node)
   assertOk res
   let r = res.get()
   assertLen r.createResults, 1
@@ -91,24 +91,24 @@ testCase importResponseCreatedNull:
   ## RFC 8620 §5.3 tolerates ``null`` on map-valued fields as equivalent to
   ## absent. ``mergeCreatedResults`` treats non-object ``created`` as empty.
   let node = %*{"accountId": "acct1", "newState": "s1", "created": nil}
-  let r = EmailImportResponse.fromJson(node).get()
+  let r = EmailImportResponse.fromWire(node).get()
   assertLen r.createResults, 0
 
 testCase importResponseCreatedEmpty:
   let node = %*{"accountId": "acct1", "newState": "s1", "created": {}}
-  let r = EmailImportResponse.fromJson(node).get()
+  let r = EmailImportResponse.fromWire(node).get()
   assertLen r.createResults, 0
 
 testCase importResponseMalformedSurfacesError:
   ## ``accountId: null`` is type-malformed: the wire-mandatory field has
   ## the wrong kind. The parser must refuse rather than coerce.
   let node = %*{"accountId": nil, "newState": "s1"}
-  assertErr EmailImportResponse.fromJson(node)
+  assertErr EmailImportResponse.fromWire(node)
 
 testCase importResponseMissingNewStateLenient:
   ## Stalwart 0.15.5 empirically omits newState on import
   ## responses with only the failure rail populated. Library is
   ## lenient on receive per Postel's law (Phase K0).
   let node = %*{"accountId": "acct1"}
-  let r = EmailImportResponse.fromJson(node).get()
+  let r = EmailImportResponse.fromWire(node).get()
   doAssert r.newState.isNone

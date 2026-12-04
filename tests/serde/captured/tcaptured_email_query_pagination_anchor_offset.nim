@@ -18,12 +18,13 @@ import ../../mtestblock
 
 testCase tcapturedEmailQueryPaginationAnchorOffset:
   let j = loadCapturedFixture("email-query-pagination-anchor-offset-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/query", "expected Email/query, got " & inv.rawName
-  let qr =
-    QueryResponse[Email].fromJson(inv.arguments).expect("QueryResponse[Email].fromJson")
+  let qr = QueryResponse[Email].fromWire(resp.argumentsNode(0)).expect(
+      "QueryResponse[Email].fromJson"
+    )
   doAssert qr.ids.len >= 1,
     "anchor+offset response must contain at least one id (got " & $qr.ids.len & ")"
   doAssert ($qr.queryState).len > 0, "queryState must be non-empty"

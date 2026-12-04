@@ -4,7 +4,7 @@
 ## H15 error-message snapshot lock lint.
 ##
 ## Verifies that the canonical ``message()`` projection over the
-## 43 representative error values matches the locked snapshot
+## 50 representative error values matches the locked snapshot
 ## committed at ``tests/wire_contract/error-messages.txt`` exactly.
 ##
 ## Bidirectional:
@@ -26,13 +26,16 @@ import jmap_client/internal/types/errors
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/protocol/jmap_error
+import jmap_client/internal/protocol/decode_errors
+import jmap_client/internal/serialisation/serde
+import jmap_client/internal/serialisation/serde_diagnostics
 
 const
   RepoRoot = currentSourcePath().parentDir.parentDir.parentDir
   SnapshotRel = "tests/wire_contract/error-messages.txt"
 
 proc samples(): seq[(string, string)] =
-  ## Inline declaration of the 43 (label, projected message) pairs in the
+  ## Inline declaration of the 50 (label, projected message) pairs in the
   ## same order as ``scripts/freeze_error_messages.nim``. Keeping the two
   ## listings byte-aligned is the source-of-truth contract; the lint
   ## fails loudly when they drift.
@@ -132,6 +135,12 @@ proc samples(): seq[(string, string)] =
     (
       "httpStatusError(503, \"Service Unavailable\")",
       httpStatusError(503, "Service Unavailable").message,
+    )
+  )
+  result.add(
+    (
+      "sizeLimitExceeded(\"response body\", 1001, 1000)",
+      sizeLimitExceeded("response body", 1001, 1000).message,
     )
   )
   result.add(
@@ -307,6 +316,77 @@ proc samples(): seq[(string, string)] =
     (
       "jmapSet(setFault(mnEmailSet, setError(\"overQuota\")))",
       jmapSet(setFault(mnEmailSet, setError("overQuota"))).message,
+    )
+  )
+  result.add(
+    (
+      "toJmapError(sizeLimitExceeded(\"response body\", 1001, 1000))",
+      toJmapError(sizeLimitExceeded("response body", 1001, 1000)).message,
+    )
+  )
+  result.add(
+    (
+      "toJmapError(DecodeError(violation: SerdeViolation(kind: svkLimit, path: emptyJsonPath() / \"list\" / 3, limit: lkStringBytes, configured: 10), offset: 42))",
+      toJmapError(
+        DecodeError(
+          violation: SerdeViolation(
+            kind: svkLimit,
+            path: emptyJsonPath() / "list" / 3,
+            limit: lkStringBytes,
+            configured: 10,
+          ),
+          offset: 42,
+        )
+      ).message,
+    )
+  )
+  result.add(
+    (
+      "jmapProtocol(protocolDecode(SerdeViolation(kind: svkWrongKind, path: emptyJsonPath() / \"methodResponses\", expectedKind: jkArray, actualKind: jkObject)))",
+      jmapProtocol(
+        protocolDecode(
+          SerdeViolation(
+            kind: svkWrongKind,
+            path: emptyJsonPath() / "methodResponses",
+            expectedKind: jkArray,
+            actualKind: jkObject,
+          )
+        )
+      ).message,
+    )
+  )
+  result.add(
+    (
+      "jmapProtocol(protocolDecode(SerdeViolation(kind: svkInvalidUtf8, path: emptyJsonPath() / \"list\" / 0 / \"subject\")))",
+      jmapProtocol(
+        protocolDecode(
+          SerdeViolation(
+            kind: svkInvalidUtf8, path: emptyJsonPath() / "list" / 0 / "subject"
+          )
+        )
+      ).message,
+    )
+  )
+  result.add(
+    (
+      "jmapProtocol(protocolDecode(SerdeViolation(kind: svkSyntax, path: emptyJsonPath(), syntaxDetail: \"unexpected end of input\")))",
+      jmapProtocol(
+        protocolDecode(
+          SerdeViolation(
+            kind: svkSyntax,
+            path: emptyJsonPath(),
+            syntaxDetail: "unexpected end of input",
+          )
+        )
+      ).message,
+    )
+  )
+  result.add(
+    (
+      "jmapProtocol(protocolDecode(SerdeViolation(kind: svkTrailingData, path: emptyJsonPath())))",
+      jmapProtocol(
+        protocolDecode(SerdeViolation(kind: svkTrailingData, path: emptyJsonPath()))
+      ).message,
     )
   )
 

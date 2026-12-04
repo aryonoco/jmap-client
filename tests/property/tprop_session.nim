@@ -3,7 +3,6 @@
 
 ## Property-based tests for Session and UriTemplate.
 
-import std/json
 import std/random
 import std/tables
 
@@ -56,8 +55,15 @@ testCase propSessionCoreCapabilitiesTotal:
   checkPropertyN "coreCapabilities(validSession) never crashes", QuickTrials:
     let args = makeSessionArgs()
     let session = parseSession(
-        args.capabilities, args.accounts, args.primaryAccounts, args.username,
-        args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+        args.capabilities,
+        toWireMap(args.accounts),
+        toWireMap(args.primaryAccounts),
+        args.username,
+        args.apiUrl,
+        args.downloadUrl,
+        args.uploadUrl,
+        args.eventSourceUrl,
+        args.state,
       )
       .get()
     discard session.core
@@ -65,8 +71,15 @@ testCase propSessionCoreCapabilitiesTotal:
 testCase propSessionFindCoreCapability:
   let args = makeSessionArgs()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert findCapability(session, ckCore).isSome
@@ -74,8 +87,15 @@ testCase propSessionFindCoreCapability:
 testCase propSessionPrimaryAccountUnknown:
   let args = makeSessionArgs()
   let session = parseSession(
-      args.capabilities, args.accounts, args.primaryAccounts, args.username,
-      args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(args.accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert primaryAccount(session, ckUnknown).isNone
@@ -87,8 +107,15 @@ testCase propSessionFindCapabilityAgreesWithByUri:
     ## For known kinds, findCapability and findCapabilityByUri agree.
     let args = makeSessionArgs()
     let session = parseSession(
-        args.capabilities, args.accounts, args.primaryAccounts, args.username,
-        args.apiUrl, args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+        args.capabilities,
+        toWireMap(args.accounts),
+        toWireMap(args.primaryAccounts),
+        args.username,
+        args.apiUrl,
+        args.downloadUrl,
+        args.uploadUrl,
+        args.eventSourceUrl,
+        args.state,
       )
       .get()
     for kind in CapabilityKind:
@@ -171,7 +198,7 @@ testCase propSessionWithRandomCapabilities:
     let coreCap = parseServerCapability(
         "urn:ietf:params:jmap:core",
         Opt.some(genCoreCapabilities(rng)),
-        Opt.none(JsonNode),
+        Opt.none(RawJson),
       )
       .get()
     var caps = @[coreCap]
@@ -191,7 +218,7 @@ testCase propSessionCoreCapabilitiesPreserved:
     var args = makeSessionArgs()
     args.capabilities = @[
       parseServerCapability(
-        "urn:ietf:params:jmap:core", Opt.some(randomCore), Opt.none(JsonNode)
+        "urn:ietf:params:jmap:core", Opt.some(randomCore), Opt.none(RawJson)
       )
         .get()
     ]

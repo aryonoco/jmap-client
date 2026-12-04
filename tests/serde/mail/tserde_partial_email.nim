@@ -5,7 +5,7 @@
 ##   * absent / null / value three-state distinction for wire-nullable
 ##     fields (``FieldEcho``);
 ##   * absent vs value two-state for wire-non-nullable fields (``Opt``);
-##   * strict-on-wrong-kind rejection for present fields;
+##   * a present field of the wrong kind read as none or absent;
 ##   * lossless round-trip through ``parse(emit(parse(json))) ==
 ##     parse(json)``.
 
@@ -27,7 +27,7 @@ testCase emptyObject:
   ## Every field absent — ``Opt.none`` for the two-state fields,
   ## ``fekAbsent`` for the three-state fields.
   let node = %*{}
-  let res = PartialEmail.fromJson(node)
+  let res = PartialEmail.fromWire(node)
   assertOk res
   let p = res.get()
   doAssert p.id.isNone
@@ -44,17 +44,17 @@ testCase emptyObject:
 
 testCase subjectAbsent:
   let node = %*{}
-  let p = PartialEmail.fromJson(node).get()
+  let p = PartialEmail.fromWire(node).get()
   doAssert p.subject.kind == fekAbsent
 
 testCase subjectNull:
   let node = %*{"subject": nil}
-  let p = PartialEmail.fromJson(node).get()
+  let p = PartialEmail.fromWire(node).get()
   doAssert p.subject.kind == fekNull
 
 testCase subjectValue:
   let node = %*{"subject": "Hello"}
-  let p = PartialEmail.fromJson(node).get()
+  let p = PartialEmail.fromWire(node).get()
   doAssert p.subject.kind == fekValue
   doAssert p.subject.value == "Hello"
 
@@ -62,38 +62,37 @@ testCase subjectValue:
 
 testCase idAbsent:
   let node = %*{}
-  let p = PartialEmail.fromJson(node).get()
+  let p = PartialEmail.fromWire(node).get()
   doAssert p.id.isNone
 
 testCase idValue:
   let node = %*{"id": "e1"}
-  let p = PartialEmail.fromJson(node).get()
+  let p = PartialEmail.fromWire(node).get()
   doAssert p.id.isSome
   doAssert p.id.get() == parseIdFromServer("e1").get()
 
-# ============= D. Strict-on-wrong-kind for present fields =============
+# ============= D. Wrong kind reads as none or absent (spec §5.4) =============
 
-testCase idWrongKindRejected:
-  ## A present ``id`` of the wrong kind (here: integer) surfaces as a
-  ## SerdeViolation per A4 D4.
-  let node = %*{"id": 42}
-  let res = PartialEmail.fromJson(node)
-  doAssert res.isErr
+testCase idWrongKindReadsAsNone:
+  ## A present ``id`` of the wrong kind (here: integer) reads as none; a
+  ## string that is not an id is still refused.
+  let p = PartialEmail.fromWire(%*{"id": 42}).get()
+  doAssert p.id.isNone
+  doAssert PartialEmail.fromWire(%*{"id": ""}).isErr
 
-testCase subjectWrongKindRejected:
-  ## A present ``subject`` of the wrong kind (here: integer) surfaces
-  ## as a SerdeViolation.
-  let node = %*{"subject": 42}
-  let res = PartialEmail.fromJson(node)
-  doAssert res.isErr
+testCase subjectWrongKindReadsAsAbsent:
+  ## A present ``subject`` of the wrong kind (here: integer) reads as
+  ## absent, which keeps it apart from ``null``.
+  let p = PartialEmail.fromWire(%*{"subject": 42}).get()
+  doAssert p.subject.kind == fekAbsent
 
 # ============= E. Round-trip =============
 
 testCase roundTripEmpty:
   let original = %*{}
-  let p1 = PartialEmail.fromJson(original).get()
+  let p1 = PartialEmail.fromWire(original).get()
   let emitted = p1.toJson()
-  let p2 = PartialEmail.fromJson(emitted).get()
+  let p2 = PartialEmail.fromWire(emitted).get()
   # Structural equality on field discriminators
   doAssert p1.id.isNone == p2.id.isNone
   doAssert p1.subject.kind == p2.subject.kind
@@ -101,9 +100,9 @@ testCase roundTripEmpty:
 testCase roundTripMixed:
   let original =
     %*{"id": "e1", "subject": nil, "size": 1024, "from": [{"email": "a@example.com"}]}
-  let p1 = PartialEmail.fromJson(original).get()
+  let p1 = PartialEmail.fromWire(original).get()
   let emitted = p1.toJson()
-  let p2 = PartialEmail.fromJson(emitted).get()
+  let p2 = PartialEmail.fromWire(emitted).get()
   doAssert p1.id == p2.id
   doAssert p1.subject.kind == p2.subject.kind
   doAssert p1.size == p2.size

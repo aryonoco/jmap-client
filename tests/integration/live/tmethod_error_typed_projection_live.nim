@@ -32,11 +32,12 @@ import std/json
 import results
 import jmap_client
 import jmap_client/internal/types/envelope
-import ../../m_l2_serde
 import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
+import ../../m_l2_serde
 
 testCase tmethodErrorTypedProjectionLive:
   forEachLiveTarget(target):
@@ -65,7 +66,7 @@ testCase tmethodErrorTypedProjectionLive:
       assertOn target,
         inv.rawName == "error",
         "method-level errors arrive on the literal 'error' rawName"
-      let me = MethodError.fromJson(inv.arguments).expect(
+      let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
           "MethodError.fromJson[" & $target.kind & "]"
         )
       assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -106,7 +107,7 @@ testCase tmethodErrorTypedProjectionLive:
         inv.rawName == "error",
         "Email/get with broken back-reference must surface as 'error', got " &
           inv.rawName
-      let me = MethodError.fromJson(inv.arguments).expect(
+      let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
           "MethodError.fromJson[" & $target.kind & "]"
         )
       assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -136,7 +137,7 @@ testCase tmethodErrorTypedProjectionLive:
       assertOn target,
         inv.rawName == "error",
         "unsupported-sort must surface as 'error', got " & inv.rawName
-      let me = MethodError.fromJson(inv.arguments).expect(
+      let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
           "MethodError.fromJson[" & $target.kind & "]"
         )
       assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"
@@ -167,7 +168,7 @@ testCase tmethodErrorTypedProjectionLive:
       assertOn target,
         inv.rawName == "error",
         "unsupported-filter must surface as 'error', got " & inv.rawName
-      let me = MethodError.fromJson(inv.arguments).expect(
+      let me = MethodError.fromWire(resp.argumentsNode(0)).expect(
           "MethodError.fromJson[" & $target.kind & "]"
         )
       assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

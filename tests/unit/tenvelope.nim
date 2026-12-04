@@ -9,9 +9,11 @@ import std/tables
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/envelope
+import jmap_client/internal/types/span
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/types/validation
 import ../mtestblock
+import ../mwire_shims
 
 # --- Invocation ---
 
@@ -68,46 +70,46 @@ testCase requestEmptyMethodCalls:
 
 # --- Response ---
 
+testCase responseInvocationConstruction:
+  let mcid = parseMethodCallId("c1").get()
+  let inv = parseResponseInvocation("Mailbox/get", mcid, Span(a: 3, b: 5)).get()
+  doAssert inv.name == mnMailboxGet
+  doAssert inv.rawName == "Mailbox/get"
+  doAssert inv.methodCallId == mcid
+  doAssert inv.argumentsSpan == Span(a: 3, b: 5)
+
+testCase responseInvocationRefusesAnEmptyName:
+  let mcid = parseMethodCallId("c1").get()
+  doAssert parseResponseInvocation("", mcid, Span(a: 0, b: 2)).isErr
+
+testCase responseInvocationKeepsAnUnknownName:
+  let mcid = parseMethodCallId("c1").get()
+  let inv = parseResponseInvocation("Vendor/thing", mcid, Span(a: 0, b: 2)).get()
+  doAssert inv.name == mnUnknown and inv.rawName == "Vendor/thing"
+
 testCase responseConstruction:
   let mcid = parseMethodCallId("c1").get()
   let state = parseJmapState("state1").get()
-  let resp = initResponse(
-    @[initInvocation(mnMailboxGet, %*{"list": []}, mcid)],
-    Opt.none(Table[CreationId, Id]),
-    state,
-  )
+  const body = """[["Mailbox/get",{"list":[]},"c1"]]"""
+  let at = body.find('{')
+  let inv = parseResponseInvocation("Mailbox/get", mcid, Span(a: at, b: at + 11)).get()
+  let resp = initResponse(body, @[inv], Opt.none(WireMap[CreationId, Id]), state)
   doAssert resp.methodResponses.len == 1
   doAssert resp.methodResponses[0].name == mnMailboxGet
   doAssert resp.methodResponses[0].methodCallId == mcid
   doAssert resp.sessionState == state
   doAssert resp.createdIds.isNone
+  doAssert resp.body == body
+  doAssert resp.argumentsText(0) == """{"list":[]}"""
 
-testCase responseRfcExample:
-  let c1 = parseMethodCallId("c1").get()
-  let c2 = parseMethodCallId("c2").get()
-  let c3 = parseMethodCallId("c3").get()
-  let state = parseJmapState("75128aab4b1b").get()
-  let resp = initResponse(
-    @[
-      parseInvocation("method1", %*{"arg1": 3, "arg2": "foo"}, c1).get(),
-      parseInvocation("method2", %*{"isBlah": true}, c2).get(),
-      parseInvocation(
-        "anotherResponseFromMethod2", %*{"data": 10, "yetmoredata": "Hello"}, c2
-      )
-        .get(),
-      parseInvocation("error", %*{"type": "unknownMethod"}, c3).get(),
-    ],
-    Opt.none(Table[CreationId, Id]),
-    state,
-  )
-  doAssert resp.methodResponses.len == 4
-  doAssert resp.methodResponses[0].methodCallId == c1
-  doAssert resp.methodResponses[1].methodCallId == c2
-  doAssert resp.methodResponses[2].methodCallId == c2
-  doAssert resp.methodResponses[3].rawName == "error"
-  doAssert resp.methodResponses[3].methodCallId == c3
-  doAssert resp.sessionState == state
-  doAssert resp.createdIds.isNone
+testCase argumentsTextOutOfRangeIsEmpty:
+  let mcid = parseMethodCallId("c1").get()
+  let state = parseJmapState("state1").get()
+  let inv = parseResponseInvocation("A/b", mcid, Span(a: 0, b: 99)).get()
+  let resp = initResponse("{}", @[inv], Opt.none(WireMap[CreationId, Id]), state)
+  doAssert resp.argumentsText(0) == ""
+  doAssert resp.argumentsText(1) == ""
+  doAssert resp.argumentsText(-1) == ""
 
 testCase responseWithCreatedIds:
   let cid = parseCreationId("k1").get()
@@ -115,7 +117,7 @@ testCase responseWithCreatedIds:
   let state = parseJmapState("state2").get()
   var tbl = initTable[CreationId, Id]()
   tbl[cid] = id
-  let resp = initResponse(@[], Opt.some(tbl), state)
+  let resp = initResponse("", @[], Opt.some(toWireMap(tbl)), state)
   doAssert resp.createdIds.isSome
   let extracted = resp.createdIds.get()
   doAssert extracted.len == 1

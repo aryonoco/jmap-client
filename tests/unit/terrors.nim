@@ -138,7 +138,7 @@ testCase requestErrorLimitWithExtras:
   let e = requestError(
     "urn:ietf:params:jmap:error:limit",
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(%*{"requestId": "abc"}),
+    extras = Opt.some(toRaw(%*{"requestId": "abc"})),
   )
   doAssert e.extras.isSome
 
@@ -204,7 +204,7 @@ testCase methodErrorKnown:
   doAssert e.extras.isNone
 
 testCase methodErrorUnknownWithExtras:
-  let e = methodError("custom", extras = Opt.some(%*{"hint": "retry"}))
+  let e = methodError("custom", extras = Opt.some(toRaw(%*{"hint": "retry"})))
   doAssert e.kind == metUnknown
   doAssert e.rawType == "custom"
   doAssert e.extras.isSome
@@ -226,7 +226,7 @@ testCase setErrorWithDescriptionAndExtras:
   let e = setError(
     "overQuota",
     description = Opt.some("quota exceeded"),
-    extras = Opt.some(%*{"limit": 100}),
+    extras = Opt.some(toRaw(%*{"limit": 100})),
   )
   doAssert e.kind == setOverQuota
   doAssert e.description.isSome
@@ -379,7 +379,7 @@ testCase requestErrorAllFieldsPopulated:
     title = Opt.some("Request Limit"),
     detail = Opt.some("Too many calls"),
     limit = Opt.some("maxCallsInRequest"),
-    extras = Opt.some(%*{"requestId": "abc"}),
+    extras = Opt.some(toRaw(%*{"requestId": "abc"})),
   )
   doAssert e.status.isSome
   doAssert e.status.get() == 400
@@ -416,10 +416,7 @@ testCase parseRequestErrorKindUnderscore:
 
 testCase setErrorInvalidPropertiesMultiple:
   let se = setErrorInvalidProperties(
-    "invalidProperties",
-    @["from", "to", "subject"],
-    Opt.none(string),
-    Opt.none(JsonNode),
+    "invalidProperties", @["from", "to", "subject"], Opt.none(string), Opt.none(RawJson)
   )
   doAssert se.kind == setInvalidProperties
   doAssert se.properties.len == 3
@@ -433,7 +430,7 @@ testCase setErrorAllVariantsThroughGenericConstructor:
   # and must preserve rawType
   for variant in SetErrorKind:
     let rawType = $variant
-    let se = setError(rawType, Opt.none(string), Opt.none(JsonNode))
+    let se = setError(rawType, Opt.none(string), Opt.none(RawJson))
     doAssert se.rawType == rawType
 
 # --- JmapError request-arm message cascade ---
@@ -446,7 +443,7 @@ testCase clientErrorMessageCascadeDetail:
     Opt.some("Rate Limited"),
     Opt.some("Too many requests"),
     Opt.some("maxCallsInRequest"),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
   let ce = jmapRequest(re)
   assertEq message(ce), "Too many requests"
@@ -459,7 +456,7 @@ testCase clientErrorMessageCascadeTitle:
     Opt.some("Rate Limited"),
     Opt.none(string),
     Opt.none(string),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
   let ce = jmapRequest(re)
   assertEq message(ce), "Rate Limited"
@@ -472,7 +469,7 @@ testCase clientErrorMessageCascadeRawType:
     Opt.none(string),
     Opt.none(string),
     Opt.none(string),
-    Opt.none(JsonNode),
+    Opt.none(RawJson),
   )
   let ce = jmapRequest(re)
   assertEq message(ce), "urn:ietf:params:jmap:error:limit"
@@ -492,7 +489,7 @@ testCase setErrorInvalidPropertiesAllFields:
     "invalidProperties",
     @["from", "to"],
     description = Opt.some("bad properties"),
-    extras = Opt.some(%*{"hint": "check format"}),
+    extras = Opt.some(toRaw(%*{"hint": "check format"})),
   )
   doAssert se.kind == setInvalidProperties
   doAssert se.properties == @["from", "to"]
@@ -507,7 +504,7 @@ testCase setErrorAlreadyExistsAllFields:
     "alreadyExists",
     existId,
     description = Opt.some("duplicate detected"),
-    extras = Opt.some(%*{"server": "info"}),
+    extras = Opt.some(toRaw(%*{"server": "info"})),
   )
   doAssert se.kind == setAlreadyExists
   doAssert se.existingId == existId

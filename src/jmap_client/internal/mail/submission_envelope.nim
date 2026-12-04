@@ -23,10 +23,14 @@ import ./submission_mailbox
 export submission_mailbox
 
 import ../types/submission_atoms
-export submission_atoms
+export submission_atoms except submissionExtensionMapFromOwned
 
 import ./submission_param
-export submission_param
+# ``submissionParamsFromOwned`` is the decoder's constructor: it hands over
+# parameters it read and charged. ``paramKindOf`` and ``parseParamValue``
+# are the decoders' reading of a parameter as sent; a consumer builds one
+# through its typed constructor.
+export submission_param except submissionParamsFromOwned, paramKindOf, parseParamValue
 
 type
   SubmissionAddress* {.ruleOff: "objects".} = object

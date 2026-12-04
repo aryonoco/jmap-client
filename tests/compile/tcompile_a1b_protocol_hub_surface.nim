@@ -38,14 +38,21 @@ static:
   doAssert declared(CopyResponse)
   doAssert declared(QueryResponse)
   doAssert declared(QueryChangesResponse)
+  # serde.nim / serde_diagnostics.nim — the element of every result's
+  # ``failures`` list and its renderer, nothing more of the decode layer
+  doAssert declared(ItemFailure)
+  doAssert declared(ItemPositionKind)
+  doAssert declared(ipIndex)
+  doAssert declared(ipKey)
   # methods.nim — copy disposition
   doAssert declared(CopyDestroyModeKind)
   doAssert declared(CopyDestroyMode)
   doAssert declared(keepOriginals)
   doAssert declared(destroyAfterSuccess)
-  # methods.nim — serde
+  # methods.nim — serde: the request toJson only; responses are decoded by
+  # the typed reader, which no hub reaches
   doAssert declared(toJson)
-  doAssert declared(fromJson)
+  doAssert not declared(fromJson)
 
   # dispatch.nim — handle types
   doAssert declared(ResponseHandle)
@@ -93,6 +100,7 @@ static:
   doAssert declared(ProtocolFault)
   doAssert declared(MethodFault)
   doAssert declared(SetFault)
+  doAssert declared(LimitFault)
   # identifiers.nim — BuilderId accessors stay public
   doAssert declared(clientBrand)
   doAssert declared(serial)
@@ -187,6 +195,8 @@ static:
   doAssert not declared(jmapProtocol)
   doAssert not declared(jmapMethod)
   doAssert not declared(jmapSet)
+  doAssert not declared(jmapLimit)
+  doAssert not declared(responseTooLarge)
   doAssert not declared(protocolMissingCall)
   doAssert not declared(protocolMalformedError)
   doAssert not declared(protocolDecode)

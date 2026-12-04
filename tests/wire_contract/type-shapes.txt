@@ -235,7 +235,8 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[T, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
+  failures*: seq[ItemFailure]
 
 ## CoreCapabilities [jmap_client/internal/types/capabilities]
   maxSizeUpload*: UnsignedInt
@@ -245,7 +246,7 @@
   maxCallsInRequest*: UnsignedInt
   maxObjectsInGet*: UnsignedInt
   maxObjectsInSet*: UnsignedInt
-  collationAlgorithms*: HashSet[CollationAlgorithm]
+  collationAlgorithms*: WireSet[CollationAlgorithm]
 
 ## CreationId [jmap_client/internal/types/identifiers]
 
@@ -325,10 +326,10 @@
   subject*: Opt[string]
   sentAt*: Opt[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: Opt[EmailBodyPart]
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
   textBody*: seq[EmailBodyPart]
   htmlBody*: seq[EmailBodyPart]
   attachments*: seq[EmailBodyPart]
@@ -514,13 +515,15 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[EmailCreatedItem, SetError]]
+  createResults*: WireMap[CreationId, Result[EmailCreatedItem, SetError]]
+  failures*: seq[ItemFailure]
 
-## EmailParseResponse [jmap_client/internal/mail/mail_methods]
+## EmailParseResponse [jmap_client/internal/mail/email]
   accountId*: AccountId
-  parsed*: Table[BlobId, ParsedEmail]
+  parsed*: WireMap[BlobId, ParsedEmail]
   notParseable*: seq[BlobId]
   notFound*: seq[BlobId]
+  failures*: seq[ItemFailure]
 
 ## EmailQuerySnippetChain [jmap_client/internal/mail/mail_methods]
   queryH*: ResponseHandle[QueryResponse[Email]]
@@ -688,6 +691,7 @@
   state*: JmapState
   list*: seq[T]
   notFound*: seq[Id]
+  failures*: seq[ItemFailure]
 
 ## HasAnyRoleFilter [jmap_client/internal/mail/mail_filters]
   hrfNoConstraint
@@ -817,6 +821,19 @@
 
 ## Idx [jmap_client/internal/types/validation]
 
+## ItemFailure [jmap_client/internal/serialisation/serde]
+  id*: Opt[Id]
+  violation*: SerdeViolation
+  case positionKind*: ItemPositionKind
+  of ipIndex:
+    index*: int
+  of ipKey:
+    key*: string
+
+## ItemPositionKind [jmap_client/internal/serialisation/serde]
+  ipIndex
+  ipKey
+
 ## JmapClient [jmap_client/internal/client]
 
 ## JmapError [jmap_client/internal/protocol/jmap_error]
@@ -837,6 +854,8 @@
     methodFault*: MethodFault
   of jeSet:
     setFault*: SetFault
+  of jeLimit:
+    limit*: LimitFault
 
 ## JmapErrorKind [jmap_client/internal/protocol/jmap_error]
   jeValidation
@@ -847,6 +866,7 @@
   jeProtocol
   jeMethod
   jeSet
+  jeLimit
 
 ## JmapInt [jmap_client/internal/types/primitives]
 
@@ -864,12 +884,27 @@
   kspAllInThreadHaveKeyword = "allInThreadHaveKeyword"
   kspSomeInThreadHaveKeyword = "someInThreadHaveKeyword"
 
+## LimitFault [jmap_client/internal/protocol/jmap_error]
+  limit*: LimitKind
+  configured*: int
+  path*: JsonPath
+  offset*: Opt[int]
+
+## LimitKind [jmap_client/internal/types/limits]
+  lkResponseBytes = "maxResponseBytes"
+  lkDepth = "maxDepth"
+  lkStringBytes = "maxStringBytes"
+  lkListLength = "maxListLength"
+  lkMemoryBytes = "maxMemoryBytes"
+
+## Limits [jmap_client/internal/types/limits]
+
 ## MailAccountCapabilities [jmap_client/internal/types/account_capability_schemas]
   maxMailboxesPerEmail*: Opt[UnsignedInt]
   maxMailboxDepth*: Opt[UnsignedInt]
   maxSizeMailboxName*: Opt[UnsignedInt]
   maxSizeAttachmentsPerEmail*: UnsignedInt
-  emailQuerySortOptions*: HashSet[string]
+  emailQuerySortOptions*: WireSet[string]
   mayCreateTopLevelMailbox*: bool
 
 ## Mailbox [jmap_client/internal/mail/mailbox]
@@ -1008,7 +1043,7 @@
 ## MethodError [jmap_client/internal/types/errors]
   rawType*: string
   description*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
 
 ## MethodErrorKind [jmap_client/internal/types/errors]
   metServerUnavailable = "serverUnavailable"
@@ -1116,9 +1151,6 @@
 
 ## OrcptAddrType [jmap_client/internal/types/submission_atoms]
 
-## ParseProc [jmap_client/internal/protocol/dispatch]
-  proc (args: JsonNode): Result[T, SerdeViolation] {.noSideEffect, raises: [].}
-
 ## ParsedDeliveredState [jmap_client/internal/mail/submission_status]
   state*: DeliveredState
   rawBacking*: string
@@ -1141,10 +1173,10 @@
   subject*: Opt[string]
   sentAt*: Opt[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: Opt[EmailBodyPart]
-  bodyValues*: Table[PartId, EmailBodyValue]
+  bodyValues*: WireMap[PartId, EmailBodyValue]
   textBody*: seq[EmailBodyPart]
   htmlBody*: seq[EmailBodyPart]
   attachments*: seq[EmailBodyPart]
@@ -1179,10 +1211,10 @@
   subject*: FieldEcho[string]
   sentAt*: FieldEcho[Date]
   headers*: Opt[seq[EmailHeader]]
-  requestedHeaders*: Opt[Table[HeaderPropertyKey, HeaderValue]]
-  requestedHeadersAll*: Opt[Table[HeaderPropertyKey, seq[HeaderValue]]]
+  requestedHeaders*: Opt[WireMap[HeaderPropertyKey, HeaderValue]]
+  requestedHeadersAll*: Opt[WireMap[HeaderPropertyKey, seq[HeaderValue]]]
   bodyStructure*: FieldEcho[EmailBodyPart]
-  bodyValues*: Opt[Table[PartId, EmailBodyValue]]
+  bodyValues*: Opt[WireMap[PartId, EmailBodyValue]]
   textBody*: Opt[seq[EmailBodyPart]]
   htmlBody*: Opt[seq[EmailBodyPart]]
   attachments*: Opt[seq[EmailBodyPart]]
@@ -1309,6 +1341,8 @@
 
 ## RFC5321Mailbox [jmap_client/internal/mail/submission_mailbox]
 
+## RawJson [jmap_client/internal/types/raw_json]
+
 ## RefPath [jmap_client/internal/types/methods_enum]
   rpUnknown
   rpIds = "/ids"
@@ -1335,7 +1369,7 @@
   title*: Opt[string]
   detail*: Opt[string]
   limit*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
 
 ## RequestErrorKind [jmap_client/internal/types/errors]
   retUnknownCapability = "urn:ietf:params:jmap:error:unknownCapability"
@@ -1362,10 +1396,11 @@
   subject*: Opt[string]
   preview*: Opt[string]
 
-## SearchSnippetGetResponse [jmap_client/internal/mail/mail_methods]
+## SearchSnippetGetResponse [jmap_client/internal/mail/snippet]
   accountId*: AccountId
   list*: seq[SearchSnippet]
   notFound*: seq[Id]
+  failures*: seq[ItemFailure]
 
 ## SendMailboxes [jmap_client/internal/one_shot]
   drafts*: Id
@@ -1399,8 +1434,8 @@
 ## Session [jmap_client/internal/types/session]
   core*: CoreCapabilities
   additional*: seq[ServerCapability]
-  accounts*: Table[AccountId, Account]
-  primaryAccounts*: Table[string, AccountId]
+  accounts*: WireMap[AccountId, Account]
+  primaryAccounts*: WireMap[string, AccountId]
   username*: string
   apiUrl*: ApiUrl
   downloadUrl*: UriTemplate
@@ -1423,7 +1458,7 @@
 ## SetError [jmap_client/internal/types/errors]
   rawType*: string
   description*: Opt[string]
-  extras*: Opt[JsonNode]
+  extras*: Opt[RawJson]
   case kind*: SetErrorKind
   of setInvalidProperties:
     properties*: seq[string]
@@ -1482,9 +1517,10 @@
   accountId*: AccountId
   oldState*: Opt[JmapState]
   newState*: Opt[JmapState]
-  createResults*: Table[CreationId, Result[T, SetError]]
-  updateResults*: Table[Id, Result[Opt[U], SetError]]
-  destroyResults*: Table[Id, Result[void, SetError]]
+  createResults*: WireMap[CreationId, Result[T, SetError]]
+  updateResults*: WireMap[Id, Result[Opt[U], SetError]]
+  destroyResults*: WireMap[Id, Result[void, SetError]]
+  failures*: seq[ItemFailure]
 
 ## SortDirection [jmap_client/internal/types/framework]
   sdServerDefault
@@ -1571,6 +1607,8 @@
   case kind*: TransportErrorKind
   of tekHttpStatus:
     httpStatus*: int
+  of tekResponseTooLarge:
+    limitBytes*: int
   of tekNetwork, tekTls, tekTimeout:
 
 ## TransportErrorKind [jmap_client/internal/types/errors]
@@ -1578,6 +1616,7 @@
   tekTls
   tekTimeout
   tekHttpStatus
+  tekResponseTooLarge
 
 ## UTCDate [jmap_client/internal/types/primitives]
 
@@ -1658,3 +1697,7 @@
 ## WireDirection [jmap_client/internal/client]
   wdSend
   wdReceive
+
+## WireMap [jmap_client/internal/types/wire_containers]
+
+## WireSet [jmap_client/internal/types/wire_containers]

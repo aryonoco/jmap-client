@@ -30,7 +30,6 @@
 ## via ``just test-integration`` after ``just stalwart-up``.
 
 import std/strutils
-import std/tables
 
 import results
 import jmap_client
@@ -93,7 +92,7 @@ testCase temailGetTextBodyLive:
       "textBody[0].charset must be utf-8 or us-ascii case-insensitive (got " &
         textLeaf.charset.unsafeGet & ")"
 
-    let bodyValues = email.bodyValues.valueOr(initTable[PartId, EmailBodyValue]())
+    let bodyValues = email.bodyValues.valueOr(default(WireMap[PartId, EmailBodyValue]))
     assertOn target,
       bodyValues.len == 1,
       "bvsText must yield exactly one bodyValues entry (got " & $bodyValues.len & ")"

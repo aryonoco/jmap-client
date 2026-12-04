@@ -2,11 +2,11 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## The single consumer-facing error rail (P13). ``JmapError`` is a flat
-## eight-arm sum covering every way a JMAP *call* can fail at the call level:
+## nine-arm sum covering every way a JMAP *call* can fail at the call level:
 ## invalid client input, transport failure, whole-request rejection, an
 ## absent session capability, consumer misuse, a malformed server response,
-## a single method's collapsed one-shot error, or a single /set create's
-## collapsed one-shot SetError. The whole
+## a single method's collapsed one-shot error, a single /set create's
+## collapsed one-shot SetError, or a configured limit exceeded. The whole
 ## ``freeze -> send -> get`` pipeline returns this one type, so it composes
 ## under a single ``?``.
 ##
@@ -48,6 +48,7 @@ import ../types/identifiers
 import ../types/capabilities
 import ../types/methods_enum
 import ../types/errors
+import ../types/limits
 import ../serialisation/serde
 import ../serialisation/serde_diagnostics
 
@@ -210,12 +211,46 @@ func `$`*(sf: SetFault): string =
   ## Delegates to ``message`` for the single canonical projection.
   sf.message
 
+type LimitFault* = object
+  ## ``jeLimit`` payload. One of the client's configured ``Limits`` ended the
+  ## call: the response was too large, or decoding it would pass a bound
+  ## outside any single entity (inside one, the entity fails alone, as data).
+  limit*: LimitKind
+  configured*: int
+  path*: JsonPath ## empty when not inside a body
+  offset*: Opt[int] ## octet offset in the body, when known
+
+func message*(lf: LimitFault): string =
+  ## Human-readable diagnostic — names the limit by its ``Limits`` field so
+  ## the reader knows which setting to raise.
+  let pathStr = $lf.path
+  var loc = ""
+  if pathStr.len > 0:
+    loc.add(" at " & pathStr)
+  for o in lf.offset:
+    loc.add(" at octet " & $o)
+  "limit exceeded: " & $lf.limit & " (" & $lf.configured & ")" & loc
+
+func `$`*(lf: LimitFault): string =
+  ## Delegates to ``message`` for the single canonical projection.
+  lf.message
+
+func responseTooLarge*(configured: int): LimitFault =
+  ## The response-size cap, met before any of the body was read as JSON, so
+  ## there is neither a path nor an offset to report.
+  LimitFault(
+    limit: lkResponseBytes,
+    configured: configured,
+    path: emptyJsonPath(),
+    offset: Opt.none(int),
+  )
+
 # =============================================================================
 # JmapError — the one consumer rail
 # =============================================================================
 
 type JmapErrorKind* = enum
-  ## Discriminator for ``JmapError`` — the eight ways a JMAP call fails at the
+  ## Discriminator for ``JmapError`` — the nine ways a JMAP call fails at the
   ## call level. Additive: a new arm forces a compile error at every
   ## exhaustive ``case`` (here and in any FFI projection), never a silent gap.
   jeValidation ## client-supplied input was invalid (construction)
@@ -226,6 +261,7 @@ type JmapErrorKind* = enum
   jeProtocol ## the server's response was malformed or did not conform
   jeMethod ## a single method returned a server method-level error (one-shot path)
   jeSet ## a single /set create was refused with a typed SetError (one-shot path)
+  jeLimit ## a configured limit was exceeded
 
 type JmapError* = object
   ## The single error rail for the public pipeline. Flat top-level arms (not a
@@ -249,6 +285,8 @@ type JmapError* = object
     methodFault*: MethodFault
   of jeSet:
     setFault*: SetFault
+  of jeLimit:
+    limit*: LimitFault
 
 func jmapValidation*(violation: ValidationError): JmapError =
   ## Lifts a single construction failure onto the rail. ``@[violation]`` has
@@ -292,6 +330,10 @@ func jmapSet*(fault: SetFault): JmapError =
   ## it as data (RFC 8620 §5.3).
   JmapError(kind: jeSet, setFault: fault)
 
+func jmapLimit*(fault: LimitFault): JmapError =
+  ## Lifts a limit overrun onto the rail.
+  JmapError(kind: jeLimit, limit: fault)
+
 func message*(err: JmapError): string =
   ## Canonical human-readable diagnostic. Exhaustive over ``JmapErrorKind`` —
   ## adding an arm forces a compile error here. The validation arm joins every
@@ -316,6 +358,8 @@ func message*(err: JmapError): string =
     err.methodFault.message
   of jeSet:
     err.setFault.message
+  of jeLimit:
+    err.limit.message
 
 func `$`*(err: JmapError): string =
   ## Delegates to ``message`` for the single canonical projection.
@@ -339,8 +383,14 @@ func toJmapError*(violations: NonEmptySeq[ValidationError]): JmapError =
   jmapValidation(violations)
 
 func toJmapError*(transport: TransportError): JmapError =
-  ## Leaf lift: the pluggable-transport plug-in contract's error type.
-  jmapTransport(transport)
+  ## Leaf lift: the pluggable-transport plug-in contract's error type. A
+  ## transport's own size cap is the response-size limit, so it reads the
+  ## same as the classifier's refusal of an over-long body.
+  case transport.kind
+  of tekResponseTooLarge:
+    jmapLimit(responseTooLarge(transport.limitBytes))
+  of tekNetwork, tekTls, tekTimeout, tekHttpStatus:
+    jmapTransport(transport)
 
 func toJmapError*(request: RequestError): JmapError =
   ## Leaf lift: an RFC 7807 request rejection.

@@ -7,7 +7,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/types/envelope
@@ -15,8 +14,6 @@ import jmap_client/internal/protocol/entity
 import jmap_client/internal/protocol/methods
 import jmap_client/internal/protocol/dispatch
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_helpers
 
 import ../massertions
 import ../mfixtures
@@ -47,12 +44,13 @@ proc getMethodName*(T: typedesc[MockFoo]): MethodName =
 proc changesMethodName*(T: typedesc[MockFoo]): MethodName =
   mnMailboxChanges
 
-func fromJson*(
-    T: typedesc[MockFoo], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[MockFoo, SerdeViolation] =
-  discard $T
-  ?expectKind(node, JObject, path)
-  ok(MockFoo())
+proc readValue*(
+    r: var JmapReader, v: var MockFoo
+) {.raises: [IOError, JmapReadError].} =
+  ## Permissive MockFoo reader: any object.
+  r.expectKind(jkObject)
+  r.skipValue()
+  v = MockFoo()
 
 registerJmapEntity(MockFoo)
 
@@ -108,7 +106,7 @@ testCase getExtractsCorrectInvocation:
   let inv1 =
     initInvocation(mnMailboxGet, makeGetResponseJson("acct1", "s1"), makeMcid("c1"))
   let resp =
-    initResponse(@[inv0, inv1], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    responseFrom(@[inv0, inv1], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let dr = makeDispatchedResponse(resp)
   let handle = makeResponseHandle[GetResponse[MockFoo]](makeMcid("c1"))
   let result = dr.get(handle)
@@ -153,11 +151,16 @@ testCase getMethodError:
   doAssert outcome.error.rawType == "unknownMethod"
 
 testCase getMalformedErrorResponse:
-  ## Error invocation with non-object arguments cannot parse as a MethodError,
-  ## so it is a protocol fault: ``jeProtocol`` / ``pfMalformedError``.
-  let malformedInv = parseInvocation("error", newJArray(), makeMcid("c0")).get()
+  ## Error invocation whose arguments cannot decode as a MethodError (a
+  ## ``type`` that is not a string) is a protocol fault: ``jeProtocol`` /
+  ## ``pfMalformedError``. Arguments that are not an object at all no longer
+  ## reach dispatch: the envelope refuses them.
+  doAssert decodeResponse(
+    """{"methodResponses":[["error",[],"c0"]],"sessionState":"rs1"}""", defaultLimits()
+  ).isErr
+  let malformedInv = parseInvocation("error", %*{"type": 5}, makeMcid("c0")).get()
   let resp =
-    initResponse(@[malformedInv], Opt.none(Table[CreationId, Id]), makeState("rs1"))
+    responseFrom(@[malformedInv], Opt.none(WireMap[CreationId, Id]), makeState("rs1"))
   let dr = makeDispatchedResponse(resp)
   let handle = makeResponseHandle[GetResponse[MockFoo]](makeMcid("c0"))
   let result = dr.get(handle)
@@ -247,18 +250,17 @@ testCase getHandleMismatchCrossClient:
 # ===========================================================================
 
 testCase getEchoHappyPath:
-  ## Response with Core/echo invocation. ``JsonNode.fromJson`` is the
-  ## pass-through identity shim in ``methods.nim`` so the handle parses
-  ## back the raw arguments unchanged.
+  ## Response with Core/echo invocation. The handle hands the arguments
+  ## back as ``RawJson`` text.
   let echoArgs = %*{"tag": "hello"}
   let resp = makeTypedResponse("Core/echo", echoArgs, makeMcid("c0"))
   let dr = makeDispatchedResponse(resp)
-  let handle = makeResponseHandle[JsonNode](makeMcid("c0"))
+  let handle = makeResponseHandle[RawJson](makeMcid("c0"))
   let result = dr.get(handle)
   assertOk result
   let outcome = result.get()
   doAssert outcome.kind == mokValue
-  doAssert outcome.value{"tag"}.getStr("") == "hello"
+  doAssert parseJson(outcome.value.text){"tag"}.getStr("") == "hello"
 
 # ===========================================================================
 # G. Generic reference (escape hatch)

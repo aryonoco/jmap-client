@@ -51,6 +51,7 @@ enum jmap_status
   JMAP_E_PROTOCOL = 6
   JMAP_E_METHOD = 7
   JMAP_E_SET = 8
+  JMAP_E_LIMIT = 9
 enum jmap_http_method
   JMAP_HTTP_GET = 0
   JMAP_HTTP_POST = 1

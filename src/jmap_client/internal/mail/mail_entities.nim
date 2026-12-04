@@ -34,17 +34,11 @@ import ./serde_mail_filters
 import ./vacation
 import ../protocol/dispatch
 
-# Serde leaves imported so ``registerExtractableEntity`` (B5) can verify each
-# full read-model entity's ``fromJson`` is in scope at registration time.
-# Mirrors ``serde_mail_filters`` / ``serde_email_submission`` already imported
-# above for ``registerQueryableEntity``'s filter-``toJson`` probe.
-# (``AnyEmailSubmission.fromJson`` comes from the ``serde_email_submission``
-# import above.) These imports stay hub-private — ``mail.nim`` never re-exports
-# ``mail_entities`` (A1d), so no serde leaks to ``import jmap_client``.
-import ./serde_thread
-import ./serde_identity
-import ./serde_mailbox
-import ./serde_email
+# The mail door is imported so ``registerExtractableEntity`` (B5) can verify
+# each full read-model entity decodes through ``decodeMethod`` at
+# registration time. It stays hub-private — ``mail.nim`` never re-exports
+# ``mail_entities`` (A1d), so no reader leaks to ``import jmap_client``.
+import ./decode_mail
 
 # ---------------------------------------------------------------------------
 # Thread (RFC 8621 section 3) — supports /get, /changes

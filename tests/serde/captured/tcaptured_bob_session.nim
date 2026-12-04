@@ -11,16 +11,16 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import ./mloader
 import ../../mtestblock
+import ../../mwire_encode
+import ../../mwire_shims
 
 testCase tcapturedBobSession:
-  forEachCapturedServer("bob-session", j):
-    let sessRes = Session.fromJson(j)
-    doAssert sessRes.isOk, "Session.fromJson must succeed on bob's Stalwart capture"
+  forEachCapturedServer("bob-session", j, text):
+    let sessRes = Session.fromWireText(text)
+    doAssert sessRes.isOk, "Session.fromWireText must succeed on bob's Stalwart capture"
     let s = sessRes.unsafeValue
 
     doAssert s.accounts.len >= 1,
@@ -40,6 +40,6 @@ testCase tcapturedBobSession:
     doAssert not acc.unsafeGet.isReadOnly,
       "bob's primary mail account must not be read-only"
 
-    let rt = Session.fromJson(s.toJson()).unsafeValue
+    let rt = Session.fromWire(s.toJson()).unsafeValue
     doAssert rt.username == s.username, "username must round-trip"
     doAssert rt.accounts.len == s.accounts.len, "accounts.len must round-trip"

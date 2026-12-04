@@ -14,21 +14,21 @@ import jmap_client/internal/types/framework
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 
 import ../massertions
 import ../mfixtures
 import ../mtestblock
+import ../mwire_sent
+import ../mwire_encode
 
 # =============================================================================
 # A. Shared helpers (from serde)
 # =============================================================================
 
 testCase sharedHelpers:
-  ## Verifies that the ``SerdeViolation`` translator and ``collectExtras``
-  ## flow through the ``serialisation`` re-export. Construction of a
+  ## Verifies that the ``SerdeViolation`` translator flows through the
+  ## ``serialisation`` re-export. Construction of a
   ## ``svkMissingField`` violation mirrors the old ``parseError`` shape
   ## check — after translation the ``typeName`` is the passed rootType.
   let v =
@@ -36,59 +36,55 @@ testCase sharedHelpers:
   let e = toValidationError(v, "Test")
   doAssert e.typeName == "Test"
 
-  let node = %*{"a": 1, "extra": 2}
-  let extras = collectExtras(node, ["a"])
-  assertSome extras
-
 # =============================================================================
 # B. Primitive and identifier round-trips (from serde)
 # =============================================================================
 
 testCase primitiveRoundTrips:
   let id = makeId()
-  assertOkEq Id.fromJson(id.toJson()), id
+  assertOkEq Id.fromWire(id.toJson()), id
 
   let aid = makeAccountId()
-  assertOkEq AccountId.fromJson(aid.toJson()), aid
+  assertOkEq AccountId.fromWire(aid.toJson()), aid
 
   let state = makeState()
-  assertOkEq JmapState.fromJson(state.toJson()), state
+  assertOkEq JmapState.fromWire(state.toJson()), state
 
   let mcid = makeMcid()
-  assertOkEq MethodCallId.fromJson(mcid.toJson()), mcid
+  assertOkEq MethodCallId.fromWire(mcid.toJson()), mcid
 
   let cid = makeCreationId()
-  assertOkEq CreationId.fromJson(cid.toJson()), cid
+  assertOkEq CreationId.fromWire(cid.toJson()), cid
 
   let tmpl = makeUriTemplate()
-  assertOkEq UriTemplate.fromJson(tmpl.toJson()), tmpl
+  assertOkEq UriTemplate.fromWire(tmpl.toJson()), tmpl
 
   let pn = makePropertyName()
-  assertOkEq PropertyName.fromJson(pn.toJson()), pn
+  assertOkEq PropertyName.fromWire(pn.toJson()), pn
 
   let d = parseDate("2014-10-30T14:12:00+08:00").get()
-  assertOkEq Date.fromJson(d.toJson()), d
+  assertOkEq Date.fromWire(d.toJson()), d
 
   let ud = parseUtcDate("2014-10-30T06:12:00Z").get()
-  assertOkEq UTCDate.fromJson(ud.toJson()), ud
+  assertOkEq UTCDate.fromWire(ud.toJson()), ud
 
   let ui = zeroUint()
-  assertOkEq UnsignedInt.fromJson(ui.toJson()), ui
+  assertOkEq UnsignedInt.fromWire(ui.toJson()), ui
 
   let ji = parseJmapInt(42).get()
-  assertOkEq JmapInt.fromJson(ji.toJson()), ji
+  assertOkEq JmapInt.fromWire(ji.toJson()), ji
 
 # =============================================================================
-# C. Session types (from serde_session)
+# C. Session types (from mwire_encode)
 # =============================================================================
 
 testCase sessionTypes:
   let caps = zeroCoreCaps()
-  let rtCaps = CoreCapabilities.fromJson(caps.toJson()).get()
+  let rtCaps = CoreCapabilities.fromWire(caps.toJson()).get()
   doAssert coreCapEq(rtCaps, caps), "CoreCapabilities round-trip values differ"
 
   let acct = parseAccount("test", isPersonal = true, isReadOnly = false, @[]).get()
-  assertOkEq Account.fromJson(acct.toJson()), acct
+  assertOkEq Account.fromWire(acct.toJson()), acct
 
 # =============================================================================
 # D. Envelope types (from serde_envelope)
@@ -99,7 +95,7 @@ testCase envelopeTypes:
   assertOkEq Invocation.fromJson(inv.toJson()), inv
 
   let rref = makeResultReference()
-  assertOkEq ResultReference.fromJson(rref.toJson()), rref
+  assertOkEq ResultReference.fromWire(rref.toJson()), rref
 
   let req = makeRequest()
   assertOk Request.fromJson(req.toJson())
@@ -112,13 +108,13 @@ testCase envelopeTypes:
 # =============================================================================
 
 testCase frameworkTypes:
-  assertOkEq FilterOperator.fromJson(foAnd.toJson()), foAnd
+  assertOkEq FilterOperator.fromWire(foAnd.toJson()), foAnd
 
   let comp = makeComparator()
-  assertOk Comparator.fromJson(comp.toJson())
+  assertOk Comparator.fromWire(comp.toJson())
 
   let item = makeAddedItem()
-  assertOk AddedItem.fromJson(item.toJson())
+  assertOk AddedItem.fromWire(item.toJson())
 
 # =============================================================================
 # F. Error types (from serde_errors)
@@ -126,13 +122,13 @@ testCase frameworkTypes:
 
 testCase errorTypes:
   let re = makeRequestError()
-  assertOkEq RequestError.fromJson(re.toJson()), re
+  assertOkEq RequestError.fromWire(re.toJson()), re
 
   let me = makeMethodError()
-  assertOkEq MethodError.fromJson(me.toJson()), me
+  assertOkEq MethodError.fromWire(me.toJson()), me
 
   let se = setError("forbidden")
-  assertOk SetError.fromJson(se.toJson())
+  assertOk SetError.fromWire(se.toJson())
 
 # =============================================================================
 # G. All type pairs accessible — comprehensive verification
@@ -142,14 +138,14 @@ testCase allTypePairsAccessible:
   ## Every toJson/fromJson pair callable through the serialisation re-export.
   # ServerCapability (requires uri parameter)
   let capData = newJObject()
-  let cap = ServerCapability.fromJson("urn:ietf:params:jmap:mail", capData).get()
+  let cap = ServerCapability.fromWire("urn:ietf:params:jmap:mail", capData).get()
   discard cap.toJson()
   # AccountCapabilityEntry (requires uri parameter). Use a vendor URI
   # so the typed-payload schemas don't gate construction.
   let entry =
-    AccountCapabilityEntry.fromJson("https://vendor.example/ext", newJObject()).get()
+    AccountCapabilityEntry.fromWire("https://vendor.example/ext", newJObject()).get()
   discard entry.toJson()
   # Session (full round-trip via golden JSON)
   let sj = goldenSessionJson()
-  let session = Session.fromJson(sj).get()
+  let session = Session.fromWire(sj).get()
   discard session.toJson()

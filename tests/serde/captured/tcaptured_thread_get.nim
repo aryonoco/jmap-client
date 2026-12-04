@@ -17,11 +17,11 @@ import ../../mtestblock
 
 testCase tcapturedThreadGet:
   forEachCapturedServer("thread-get", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Thread/get"
-    let getResp = GetResponse[jthread.Thread].fromJson(inv.arguments).expect(
+    let getResp = GetResponse[jthread.Thread].fromWire(resp.argumentsNode(0)).expect(
         "GetResponse[Thread].fromJson"
       )
     doAssert getResp.list.len == 1,
@@ -30,6 +30,6 @@ testCase tcapturedThreadGet:
     doAssert ($t.id).len > 0, "Thread.id must be non-empty"
     doAssert t.emailIds.len >= 1,
       "RFC 8621 §3 invariant — Thread.emailIds must carry at least one entry"
-    let rt = jthread.Thread.fromJson(t.toJson()).expect("Thread round-trip")
+    let rt = jthread.Thread.fromWire(t.toJson()).expect("Thread round-trip")
     doAssert rt.id == t.id, "Thread.id must round-trip"
     doAssert rt.emailIds == t.emailIds, "Thread.emailIds must round-trip"

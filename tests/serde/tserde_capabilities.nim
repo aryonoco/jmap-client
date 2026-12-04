@@ -5,11 +5,9 @@
 ## round-trip, structural, golden, and edge-case tests.
 
 import std/json
-import std/sets
 import std/tables
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/capabilities
@@ -20,6 +18,7 @@ import ../massertions
 import ../mfixtures
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 func validCoreCapsJson(): JsonNode =
   ## Reference valid CoreCapabilities JSON used by per-field tests.
@@ -40,11 +39,11 @@ func validCoreCapsJson(): JsonNode =
 
 testCase roundTripCoreCapabilitiesZero:
   let original = zeroCoreCaps()
-  assertOkEq CoreCapabilities.fromJson(original.toJson()), original
+  assertOkEq CoreCapabilities.fromWire(original.toJson()), original
 
 testCase roundTripCoreCapabilitiesRealistic:
   let original = realisticCoreCaps()
-  assertOkEq CoreCapabilities.fromJson(original.toJson()), original
+  assertOkEq CoreCapabilities.fromWire(original.toJson()), original
 
 testCase coreCapabilitiesToJsonFieldNames:
   let caps = realisticCoreCaps()
@@ -74,7 +73,7 @@ testCase coreCapabilitiesDeserValid:
     "maxObjectsInSet": 128,
     "collationAlgorithms": ["i;ascii-numeric"],
   }
-  let caps = CoreCapabilities.fromJson(j).get()
+  let caps = CoreCapabilities.fromWire(j).get()
   assertEq caps.maxSizeUpload.toInt64, 50000000'i64
   assertEq caps.maxCallsInRequest.toInt64, 32'i64
   doAssert caps.collationAlgorithms.contains(CollationAsciiNumeric)
@@ -89,7 +88,7 @@ testCase coreCapabilitiesDeserMissingField:
     "maxObjectsInSet": 128,
     "collationAlgorithms": [],
   }
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapabilitiesDeserWrongKindString:
   let j = %*{
@@ -102,7 +101,7 @@ testCase coreCapabilitiesDeserWrongKindString:
     "maxObjectsInSet": 128,
     "collationAlgorithms": [],
   }
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapabilitiesDeserNegativeValue:
   let j = %*{
@@ -115,7 +114,7 @@ testCase coreCapabilitiesDeserNegativeValue:
     "maxObjectsInSet": 128,
     "collationAlgorithms": [],
   }
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapabilitiesDeserEmptyCollation:
   let j = %*{
@@ -128,7 +127,7 @@ testCase coreCapabilitiesDeserEmptyCollation:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.collationAlgorithms.len, 0
 
 testCase coreCapabilitiesDeserCollationNonString:
@@ -142,7 +141,7 @@ testCase coreCapabilitiesDeserCollationNonString:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [42],
   }
-  assertErrContains CoreCapabilities.fromJson(j), "at /collationAlgorithms/"
+  assertErrContains CoreCapabilities.fromWire(j), "at /collationAlgorithms/"
 
 testCase coreCapabilitiesDeserCollationWrongKind:
   let j = %*{
@@ -155,12 +154,12 @@ testCase coreCapabilitiesDeserCollationWrongKind:
     "maxObjectsInSet": 1,
     "collationAlgorithms": "notarray",
   }
-  assertErrContains CoreCapabilities.fromJson(j), "collationAlgorithms"
+  assertErrContains CoreCapabilities.fromWire(j), "collationAlgorithms"
 
 testCase coreCapabilitiesDeserNotObjectOrNil:
-  assertErr CoreCapabilities.fromJson(%*[1, 2, 3])
+  assertErr CoreCapabilities.fromWire(%*[1, 2, 3])
   const nilNode: JsonNode = nil
-  assertErr CoreCapabilities.fromJson(nilNode)
+  assertErr CoreCapabilities.fromWire(nilNode)
 
 testCase coreCapabilitiesDeserSingularOnly:
   let j = %*{
@@ -173,7 +172,7 @@ testCase coreCapabilitiesDeserSingularOnly:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.maxConcurrentRequests.toInt64, 5'i64
 
 testCase coreCapabilitiesDeserBothDifferentValues:
@@ -188,7 +187,7 @@ testCase coreCapabilitiesDeserBothDifferentValues:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   # Plural form takes precedence
   assertEq r.maxConcurrentRequests.toInt64, 10'i64
 
@@ -202,7 +201,7 @@ testCase coreCapabilitiesDeserNeitherPresent:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  assertErrContains CoreCapabilities.fromJson(j), "maxConcurrentRequests"
+  assertErrContains CoreCapabilities.fromWire(j), "maxConcurrentRequests"
 
 # =============================================================================
 # B. ServerCapability
@@ -210,7 +209,7 @@ testCase coreCapabilitiesDeserNeitherPresent:
 
 testCase roundTripServerCapabilityCkCore:
   let original = makeCoreServerCap(realisticCoreCaps())
-  assertCapOkEq ServerCapability.fromJson(original.uri, original.toJson()).get(),
+  assertCapOkEq ServerCapability.fromWire(original.uri, original.toJson()).get(),
     original
 
 testCase serverCapabilityDeserCkCoreValid:
@@ -224,31 +223,29 @@ testCase serverCapabilityDeserCkCoreValid:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  let r = ServerCapability.fromJson("urn:ietf:params:jmap:core", j).get()
+  let r = ServerCapability.fromWire("urn:ietf:params:jmap:core", j).get()
   doAssert r.kind == ckCore
   assertEq r.uri, "urn:ietf:params:jmap:core"
 
 testCase serverCapabilityDeserCkCoreMissingField:
   let j = %*{"maxSizeUpload": 1}
-  ## Missing required field surfaces as ``svkNilNode`` (the field wasn't
-  ## present, so the descent into the distinct-int fromJson sees a nil
-  ## node). Path carries the field name for diagnostic precision.
-  let res = ServerCapability.fromJson("urn:ietf:params:jmap:core", j)
+  ## A missing required member is named at the object that lacks it.
+  let res = ServerCapability.fromWire("urn:ietf:params:jmap:core", j)
   doAssert res.isErr
-  doAssert res.error.kind == svkNilNode
-  doAssert res.error.expectedKindForNil == JInt
+  doAssert res.error.kind == svkMissingField
+  doAssert res.error.missingFieldName == "maxConcurrentUpload"
 
 testCase serverCapabilityDeserUnknownUri:
   let data = %*{"maxFoosFinangled": 42}
-  let cap = ServerCapability.fromJson("https://vendor.example/ext", data).get()
+  let cap = ServerCapability.fromWire("https://vendor.example/ext", data).get()
   doAssert cap.kind == ckUnknown
   assertEq cap.uri, "https://vendor.example/ext"
   let raw = cap.asRawData()
   assertSome raw
-  doAssert raw.get(){"maxFoosFinangled"} != nil
+  doAssert parseJson(raw.get().text){"maxFoosFinangled"} != nil
 
 testCase serverCapabilityDeserKnownNonCoreUri:
-  let r = ServerCapability.fromJson("urn:ietf:params:jmap:mail", newJObject()).get()
+  let r = ServerCapability.fromWire("urn:ietf:params:jmap:mail", newJObject()).get()
   doAssert r.kind == ckMail
 
 testCase serverCapabilityToJsonCkCoreStructure:
@@ -261,7 +258,7 @@ testCase serverCapabilityToJsonDiscardArmEmitsEmpty:
   ## ckMail is a discard arm at session scope — RFC 8621 §1.3.1 declares
   ## it empty; toJson emits the empty object regardless of payload.
   let mailCap = parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
     .get()
   let j = mailCap.toJson()
@@ -270,11 +267,11 @@ testCase serverCapabilityToJsonDiscardArmEmitsEmpty:
 
 testCase serverCapabilityCoreBranchInvalidCoreData:
   ## Passing a JArray instead of JObject for ckCore capability data must return err.
-  let res = ServerCapability.fromJson("urn:ietf:params:jmap:core", %*[1, 2, 3])
+  let res = ServerCapability.fromWire("urn:ietf:params:jmap:core", %*[1, 2, 3])
   doAssert res.isErr
   doAssert res.error.kind == svkWrongKind
-  doAssert res.error.expectedKind == JObject
-  doAssert res.error.actualKind == JArray
+  doAssert res.error.expectedKind == jkObject
+  doAssert res.error.actualKind == jkArray
 
 # =============================================================================
 # C. ServerCapability variant round-trips and edge cases
@@ -297,7 +294,7 @@ testCase serverCapabilityAllVariantsDeserRoundTrip:
     ("urn:ietf:params:jmap:sieve", ckSieve),
   ]
   for (uri, expectedKind) in variants:
-    let r = ServerCapability.fromJson(uri, testData).get()
+    let r = ServerCapability.fromWire(uri, testData).get()
     doAssert r.kind == expectedKind, "wrong kind for " & uri
     assertEq r.uri, uri
     # Verify rawData preserved (deep copy)
@@ -316,7 +313,7 @@ testCase serverCapabilityDiscardArmsDropPayload:
     ("urn:ietf:params:jmap:vacationresponse", ckVacationResponse),
   ]
   for (uri, expectedKind) in discardArms:
-    let r = ServerCapability.fromJson(uri, %*{"junk": 1}).get()
+    let r = ServerCapability.fromWire(uri, %*{"junk": 1}).get()
     doAssert r.kind == expectedKind
     let j = r.toJson()
     doAssert j.kind == JObject
@@ -327,8 +324,8 @@ testCase serverCapabilityArcSharedRefSafety:
   ## must not cause ARC double-free on destruction.
   let sharedData = %*{"shared": 42, "nested": {"a": 1}}
   # Both capabilities point to the same JsonNode — ownData() must deep-copy
-  let r1 = ServerCapability.fromJson("urn:ietf:params:jmap:quota", sharedData).get()
-  let r2 = ServerCapability.fromJson("urn:ietf:params:jmap:contacts", sharedData).get()
+  let r1 = ServerCapability.fromWire("urn:ietf:params:jmap:quota", sharedData).get()
+  let r2 = ServerCapability.fromWire("urn:ietf:params:jmap:contacts", sharedData).get()
   # Verify they are independent copies, not the same ref
   let json1 = r1.toJson()
   let json2 = r2.toJson()
@@ -348,7 +345,7 @@ testCase coreCapabilitiesDeserMaxUnsignedIntBoundary:
     "maxObjectsInSet": 1,
     "collationAlgorithms": [],
   }
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.maxSizeUpload.toInt64, maxVal
 
 testCase coreCapabilitiesCollationDuplicatesDeduplication:
@@ -363,7 +360,7 @@ testCase coreCapabilitiesCollationDuplicatesDeduplication:
     "maxObjectsInSet": 1,
     "collationAlgorithms": ["i;ascii-casemap", "i;ascii-casemap", "i;octet"],
   }
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.collationAlgorithms.len, 2
 
 testCase coreCapabilitiesCollationVendorExtensionRoundTrip:
@@ -371,12 +368,12 @@ testCase coreCapabilitiesCollationVendorExtensionRoundTrip:
   ## preserving identity (``caOther`` branch).
   var j = validCoreCapsJson()
   j["collationAlgorithms"] = %*["x-foo", "i;octet"]
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.collationAlgorithms.len, 2
   doAssert r.collationAlgorithms.contains(CollationOctet)
   doAssert r.collationAlgorithms.contains(parseCollationAlgorithm("x-foo").get())
   # Round-trip preserves wire identifier
-  let rt = CoreCapabilities.fromJson(r.toJson()).get()
+  let rt = CoreCapabilities.fromWire(r.toJson()).get()
   doAssert rt.collationAlgorithms.contains(parseCollationAlgorithm("x-foo").get())
 
 testCase coreCapabilitiesCollationEmptyStringElementErr:
@@ -384,22 +381,21 @@ testCase coreCapabilitiesCollationEmptyStringElementErr:
   ## invariant and surfaces a SerdeViolation with the element-index path.
   var j = validCoreCapsJson()
   j["collationAlgorithms"] = %*[""]
-  assertErrContains CoreCapabilities.fromJson(j), "/collationAlgorithms/0"
+  assertErrContains CoreCapabilities.fromWire(j), "/collationAlgorithms/0"
 
 testCase serverCapabilityNestedRawDataRoundTrip:
   let data = %*{"foo": {"bar": [1, 2, {"baz": true}]}}
-  let cap = ServerCapability.fromJson("https://vendor.example/ext", data).get()
-  let rt = ServerCapability.fromJson(cap.uri, cap.toJson()).get()
+  let cap = ServerCapability.fromWire("https://vendor.example/ext", data).get()
+  let rt = ServerCapability.fromWire(cap.uri, cap.toJson()).get()
   doAssert rt == cap
 
 testCase serverCapabilityJNullDataNonDiscardArm:
-  ## Documents behaviour when server sends null for a rawXxxData arm.
-  ## JNull projects through ownData to be replaced by newJObject() (the
-  ## valueOr fallback in parseServerCapability).
-  let r = ServerCapability.fromJson("urn:ietf:params:jmap:mdn", newJNull()).get()
+  ## Documents behaviour when server sends null for a rawXxxData arm: the
+  ## null is kept as its text; only an absent node becomes ``{}``.
+  let r = ServerCapability.fromWire("urn:ietf:params:jmap:mdn", newJNull()).get()
   let raw = r.asRawData()
   assertSome raw
-  doAssert raw.get().kind == JNull
+  doAssert raw.get().text == "null"
 
 # =============================================================================
 # D. Deep-copy mutation isolation
@@ -408,9 +404,9 @@ testCase serverCapabilityJNullDataNonDiscardArm:
 testCase serverCapabilityOwnDataMutationIsolation:
   ## Deserialise a ServerCapability for a non-core, non-discard kind from
   ## a shared JsonNode, then mutate the original JsonNode and verify the
-  ## capability's payload is unaffected (proving ownData deep-copies).
+  ## capability's payload is unaffected (the payload is text, not a ref).
   let sharedData = %*{"key": "original", "nested": {"inner": 42}}
-  let cap = ServerCapability.fromJson("urn:ietf:params:jmap:quota", sharedData).get()
+  let cap = ServerCapability.fromWire("urn:ietf:params:jmap:quota", sharedData).get()
   # Mutate the original shared JsonNode
   sharedData["key"] = %"mutated"
   sharedData["nested"]["inner"] = %999
@@ -418,7 +414,7 @@ testCase serverCapabilityOwnDataMutationIsolation:
   # Verify the capability's rawData is unaffected by the mutation
   let rawOpt = cap.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   assertEq raw{"key"}.getStr(""), "original"
   assertEq raw{"nested"}{"inner"}.getBiggestInt(0), 42
   doAssert raw{"newField"}.isNil,
@@ -436,10 +432,10 @@ testCase collationAlgorithmsLarge1000:
   for i in 0 ..< 1000:
     algArr.add(%("alg" & $i))
   j["collationAlgorithms"] = algArr
-  let r = CoreCapabilities.fromJson(j).get()
+  let r = CoreCapabilities.fromWire(j).get()
   assertEq r.collationAlgorithms.len, 1000
   # Round-trip
-  let rt = CoreCapabilities.fromJson(r.toJson()).get()
+  let rt = CoreCapabilities.fromWire(r.toJson()).get()
   assertEq rt.collationAlgorithms.len, 1000
 
 # =============================================================================
@@ -448,11 +444,11 @@ testCase collationAlgorithmsLarge1000:
 
 checkProperty "CoreCapabilities round-trip":
   let caps = rng.genCoreCapabilities()
-  assertOkEq CoreCapabilities.fromJson(caps.toJson()), caps
+  assertOkEq CoreCapabilities.fromWire(caps.toJson()), caps
 
 checkProperty "ServerCapability round-trip":
   let cap = rng.genServerCapability()
-  assertCapOkEq ServerCapability.fromJson(cap.uri, cap.toJson()).get(), cap
+  assertCapOkEq ServerCapability.fromWire(cap.uri, cap.toJson()).get(), cap
 
 # =============================================================================
 # G. Equality helper verification
@@ -462,7 +458,7 @@ testCase equalityHelperCapEqDifferentKind:
   ## Verify capEq returns false for capabilities with different kinds.
   let coreCap = makeCoreServerCap(zeroCoreCaps())
   let mailCap = parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
     .get()
   doAssert not capEq(coreCap, mailCap), "capEq must return false for different kinds"
@@ -474,17 +470,17 @@ testCase equalityHelperCapEqDifferentKind:
 testCase coreCapsMissingMaxSizeUpload:
   var j = validCoreCapsJson()
   j.delete("maxSizeUpload")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingMaxConcurrentUpload:
   var j = validCoreCapsJson()
   j.delete("maxConcurrentUpload")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingMaxSizeRequest:
   var j = validCoreCapsJson()
   j.delete("maxSizeRequest")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingMaxConcurrentRequests:
   ## Removing both plural and singular forms must cause err.
@@ -492,27 +488,27 @@ testCase coreCapsMissingMaxConcurrentRequests:
   j.delete("maxConcurrentRequests")
   doAssert j{"maxConcurrentRequests"}.isNil
   doAssert j{"maxConcurrentRequest"}.isNil
-  assertErrContains CoreCapabilities.fromJson(j), "maxConcurrentRequests"
+  assertErrContains CoreCapabilities.fromWire(j), "maxConcurrentRequests"
 
 testCase coreCapsMissingMaxCallsInRequest:
   var j = validCoreCapsJson()
   j.delete("maxCallsInRequest")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingMaxObjectsInGet:
   var j = validCoreCapsJson()
   j.delete("maxObjectsInGet")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingMaxObjectsInSet:
   var j = validCoreCapsJson()
   j.delete("maxObjectsInSet")
-  assertErr CoreCapabilities.fromJson(j)
+  assertErr CoreCapabilities.fromWire(j)
 
 testCase coreCapsMissingCollationAlgorithms:
   var j = validCoreCapsJson()
   j.delete("collationAlgorithms")
-  assertErrContains CoreCapabilities.fromJson(j), "collationAlgorithms"
+  assertErrContains CoreCapabilities.fromWire(j), "collationAlgorithms"
 
 # =============================================================================
 # I. AccountCapabilityEntry boundary tests
@@ -520,13 +516,13 @@ testCase coreCapsMissingCollationAlgorithms:
 
 testCase accountCapabilityEntryEmptyUriRejectsMutation:
   ## Empty URI string must be rejected by AccountCapabilityEntry.fromJson.
-  assertErrContains AccountCapabilityEntry.fromJson("", newJObject()), "empty"
+  assertErrContains AccountCapabilityEntry.fromWire("", newJObject()), "empty"
 
 testCase accountCapabilityEntryNilDataToJson:
   ## Constructing an AccountCapabilityEntry through fromJson with a nil
   ## payload for a rawXxxData arm must produce a JObject toJson (not crash).
   let entry =
-    AccountCapabilityEntry.fromJson("https://vendor.example/ext", newJObject()).get()
+    AccountCapabilityEntry.fromWire("https://vendor.example/ext", newJObject()).get()
   let j = entry.toJson()
   doAssert j != nil
   doAssert j.kind == JObject
@@ -539,12 +535,12 @@ testCase serverCapabilityToJsonReturnsIndependentCopy:
   ## Mutating the JsonNode returned by toJson must not corrupt the capability.
   let vendorData = newJObject()
   vendorData["original"] = %"value"
-  let cap = ServerCapability.fromJson("urn:vendor:example", vendorData).get()
+  let cap = ServerCapability.fromWire("urn:vendor:example", vendorData).get()
   let j = cap.toJson()
   j["injected"] = %"corrupted"
   let rawOpt = cap.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   doAssert raw{"injected"}.isNil,
     "toJson must return an independent copy — mutation must not propagate"
   doAssert raw{"original"}.getStr("") == "value", "original data must be intact"
@@ -554,12 +550,12 @@ testCase accountCapabilityEntryToJsonReturnsIndependentCopy:
   let entryData = newJObject()
   entryData["original"] = %"value"
   let entry =
-    AccountCapabilityEntry.fromJson("https://vendor.example/ext", entryData).get()
+    AccountCapabilityEntry.fromWire("https://vendor.example/ext", entryData).get()
   let j = entry.toJson()
   j["injected"] = %"corrupted"
   let rawOpt = entry.asRawData()
   assertSome rawOpt
-  let raw = rawOpt.get()
+  let raw = parseJson(rawOpt.get().text)
   doAssert raw{"injected"}.isNil,
     "toJson must return an independent copy — mutation must not propagate"
   doAssert raw{"original"}.getStr("") == "value", "original data must be intact"

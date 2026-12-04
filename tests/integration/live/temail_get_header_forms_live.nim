@@ -134,7 +134,7 @@ testCase temailGetHeaderFormsLive:
 
     let email = getResp.list[0]
     let requestedHeaders =
-      email.requestedHeaders.valueOr(initTable[HeaderPropertyKey, HeaderValue]())
+      email.requestedHeaders.valueOr(default(WireMap[HeaderPropertyKey, HeaderValue]))
 
     let listPostKey = parseHeaderPropertyName("header:List-Post:asURLs").expect(
         "listPostKey[" & $target.kind & "]"

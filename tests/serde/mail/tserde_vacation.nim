@@ -27,7 +27,7 @@ testCase fromJsonAllFields: # scenario 38
     "textBody": "I am on holiday.",
     "htmlBody": "<p>I am on holiday.</p>",
   }
-  let res = VacationResponse.fromJson(node)
+  let res = VacationResponse.fromWire(node)
   assertOk res
   let vr = res.get()
   assertEq vr.isEnabled, true
@@ -49,7 +49,7 @@ testCase fromJsonOptionalFieldsNull: # scenario 39
     "textBody": nil,
     "htmlBody": nil,
   }
-  let res = VacationResponse.fromJson(node)
+  let res = VacationResponse.fromWire(node)
   assertOk res
   let vr = res.get()
   assertEq vr.isEnabled, false
@@ -61,11 +61,11 @@ testCase fromJsonOptionalFieldsNull: # scenario 39
 
 testCase fromJsonWrongId: # scenario 40
   let node = %*{"id": "wrong", "isEnabled": true}
-  assertErr VacationResponse.fromJson(node)
+  assertErr VacationResponse.fromWire(node)
 
 testCase fromJsonIdAbsent: # scenario 41
   let node = %*{"isEnabled": true}
-  assertErr VacationResponse.fromJson(node)
+  assertErr VacationResponse.fromWire(node)
 
 testCase toJsonEmitsSingletonId: # scenario 42
   let vr = VacationResponse(
@@ -92,7 +92,7 @@ testCase roundTrip: # scenario 43
     textBody: Opt.some("Gone fishing."),
     htmlBody: Opt.some("<p>Gone fishing.</p>"),
   )
-  let roundTripped = VacationResponse.fromJson(vr.toJson()).get()
+  let roundTripped = VacationResponse.fromWire(vr.toJson()).get()
   assertEq roundTripped.isEnabled, vr.isEnabled
   assertSome roundTripped.fromDate
   assertEq $roundTripped.fromDate.get(), $vr.fromDate.get()
@@ -114,20 +114,20 @@ testCase noIdField: # scenario 44
 # ============= D. VacationResponse fromJson — validation =============
 
 testCase fromJsonNotObject:
-  assertErr VacationResponse.fromJson(%"string")
-  assertErr VacationResponse.fromJson(newJArray())
+  assertErr VacationResponse.fromWire(%"string")
+  assertErr VacationResponse.fromWire(newJArray())
 
 testCase fromJsonMissingIsEnabled:
   let node = %*{"id": "singleton"}
-  assertErr VacationResponse.fromJson(node)
+  assertErr VacationResponse.fromWire(node)
 
 testCase fromJsonWrongTypeIsEnabled:
   let node = %*{"id": "singleton", "isEnabled": "true"}
-  assertErr VacationResponse.fromJson(node)
+  assertErr VacationResponse.fromWire(node)
 
 testCase fromJsonInvalidUtcDate:
   let node = %*{"id": "singleton", "isEnabled": true, "fromDate": "not-a-date"}
-  assertErr VacationResponse.fromJson(node)
+  assertErr VacationResponse.fromWire(node)
 
 # ============= E. VacationResponse toJson =============
 

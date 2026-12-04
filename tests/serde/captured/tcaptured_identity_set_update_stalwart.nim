@@ -11,8 +11,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
@@ -20,7 +18,7 @@ import ../../mtestblock
 
 testCase tcapturedIdentitySetUpdateStalwart:
   forEachCapturedServer("identity-set-update", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     # Two server-specific shapes are RFC-conformant here:
@@ -33,7 +31,7 @@ testCase tcapturedIdentitySetUpdateStalwart:
     #     error projection.
     if inv.rawName == "Identity/set":
       let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-        .fromJson(inv.arguments)
+        .fromWire(resp.argumentsNode(0))
         .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
       doAssert setResp.updateResults.len == 1,
         "exactly one update outcome expected (got " & $setResp.updateResults.len & ")"

@@ -11,7 +11,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/builder
@@ -154,14 +153,14 @@ testCase getBothQueryGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailQueryThenGet(b0, makeAccountId("a1"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnEmailQuery, makeQueryResponseJson(accountId = "a1"), makeMcid("c0")
       ),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -178,14 +177,14 @@ testCase getBothChangesGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailChangesToGet(b0, makeAccountId("a1"), makeState("s0"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnEmailChanges, makeChangesResponseJson(accountId = "a1"), makeMcid("c0")
       ),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -200,7 +199,7 @@ testCase getBothMailboxChangesGetSuccess:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addMailboxChangesToGet(b0, makeAccountId("a1"), makeState("s0"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       initInvocation(
         mnMailboxChanges, makeChangesResponseJson(accountId = "a1"), makeMcid("c0")
@@ -209,7 +208,7 @@ testCase getBothMailboxChangesGetSuccess:
         mnMailboxGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")
       ),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)
@@ -227,12 +226,12 @@ testCase getBothMethodErrorRidesDataNotRail:
   let b0 = initRequestBuilder(makeBuilderId())
   let bid = b0.builderId
   let (_, handles) = addEmailQueryThenGet(b0, makeAccountId("a1"))
-  let resp = initResponse(
+  let resp = responseFrom(
     @[
       parseInvocation("error", %*{"type": "serverFail"}, makeMcid("c0")).get(),
       initInvocation(mnEmailGet, makeGetResponseJson(accountId = "a1"), makeMcid("c1")),
     ],
-    Opt.none(Table[CreationId, Id]),
+    Opt.none(WireMap[CreationId, Id]),
     makeState("rs1"),
   )
   let dr = makeDispatchedResponse(resp, bid)

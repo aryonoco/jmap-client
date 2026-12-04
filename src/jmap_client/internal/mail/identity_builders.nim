@@ -4,9 +4,9 @@
 ## Builder functions for Identity (RFC 8621 §6). Thin wrappers over the
 ## generic ``addGet`` / ``addChanges`` / ``addSet``;
 ## ``SetResponse[IdentityCreatedItem, PartialIdentity]`` carries typed
-## ``createResults`` via ``IdentityCreatedItem.fromJson`` (RFC 8620 §5.3
+## ``createResults`` read as ``IdentityCreatedItem`` (RFC 8620 §5.3
 ## server-set subset, contrast ``Identity`` returned by ``Identity/get``)
-## and typed ``updateResults`` via ``PartialIdentity.fromJson`` (A4 D2).
+## and typed ``updateResults`` read as ``PartialIdentity`` (A4 D2).
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}
@@ -14,17 +14,13 @@
 import std/tables
 
 import ../types
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_errors
-import ../serialisation/serde_field_echo
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../protocol/methods
 import ../protocol/dispatch
 import ../protocol/builder
-import ./addresses
 import ./identity
 import ./mail_entities
+import ./decode_mail
 import ./serde_identity
 import ./serde_identity_update
 

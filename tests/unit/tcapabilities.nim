@@ -3,7 +3,6 @@
 
 ## Tests for CapabilityKind parsing, URI round-trip, and CoreCapabilities queries.
 
-import std/sets
 import std/json
 
 import jmap_client/internal/types/primitives
@@ -60,7 +59,7 @@ testCase coreCapabilitiesHasCollation:
       zero,
       zero,
       zero,
-      toHashSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
+      toWireSet([CollationAsciiCasemap, CollationUnicodeCasemap]),
     )
     .get()
   doAssert caps.hasCollation(CollationAsciiCasemap)
@@ -69,7 +68,7 @@ testCase coreCapabilitiesHasCollation:
 testCase hasCollationEmptySet:
   let zero = parseUnsignedInt(0).get()
   let caps = parseCoreCapabilities(
-      zero, zero, zero, zero, zero, zero, zero, initHashSet[CollationAlgorithm]()
+      zero, zero, zero, zero, zero, zero, zero, default(WireSet[CollationAlgorithm])
     )
     .get()
   doAssert not caps.hasCollation(CollationAsciiCasemap)
@@ -79,11 +78,11 @@ testCase hasCollationEmptySet:
 testCase serverCapabilityCore:
   let zero = parseUnsignedInt(0).get()
   let caps = parseCoreCapabilities(
-      zero, zero, zero, zero, zero, zero, zero, initHashSet[CollationAlgorithm]()
+      zero, zero, zero, zero, zero, zero, zero, default(WireSet[CollationAlgorithm])
     )
     .get()
   let sc = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(caps), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(caps), Opt.none(RawJson)
     )
     .get()
   doAssert sc.uri == "urn:ietf:params:jmap:core"
@@ -93,7 +92,9 @@ testCase serverCapabilityDiscardArm:
   ## ckMail is a discard arm at session scope; the L1 smart constructor
   ## silently drops any provided payload (Postel-receive).
   let sc = parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.some(newJNull())
+      "urn:ietf:params:jmap:mail",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJNull())),
     )
     .get()
   doAssert sc.uri == "urn:ietf:params:jmap:mail"
@@ -102,7 +103,9 @@ testCase serverCapabilityDiscardArm:
 
 testCase serverCapabilityUnknown:
   let sc = parseServerCapability(
-      "https://vendor.example/ext", Opt.none(CoreCapabilities), Opt.some(newJNull())
+      "https://vendor.example/ext",
+      Opt.none(CoreCapabilities),
+      Opt.some(toRaw(newJNull())),
     )
     .get()
   doAssert sc.uri == "https://vendor.example/ext"
@@ -165,7 +168,7 @@ testCase coreCapabilitiesRealisticValues:
 
 testCase serverCapabilityRawUriPreserved:
   let sc = parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(zeroCoreCaps()), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(zeroCoreCaps()), Opt.none(RawJson)
     )
     .get()
   doAssert sc.uri == "urn:ietf:params:jmap:core"
@@ -199,7 +202,7 @@ testCase capabilityKindStringBacking:
 testCase serverCapabilityVendorExtension:
   let data = %*{"maxFoo": 42, "version": "1.0"}
   let sc = parseServerCapability(
-      "https://vendor.example/ext", Opt.none(CoreCapabilities), Opt.some(data)
+      "https://vendor.example/ext", Opt.none(CoreCapabilities), Opt.some(toRaw(data))
     )
     .get()
   doAssert sc.uri == "https://vendor.example/ext"

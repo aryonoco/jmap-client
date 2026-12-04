@@ -36,12 +36,11 @@ import ../types
 import ../types/envelope
 import ../types/validation
 import ../serialisation/serde_envelope
-import ../serialisation/serde_errors
 import ../serialisation/serde_field_echo
 import ../serialisation/serde_framework
 import ../serialisation/serde_primitives
-import ../serialisation/serde_session
 import ./methods
+import ./decode_methods
 import ./dispatch
 import ./call_meta
 
@@ -321,9 +320,11 @@ template addMethodImpl(
 
 func addEcho*(
     b: sink RequestBuilder, args: JsonNode
-): (RequestBuilder, ResponseHandle[JsonNode]) =
+): (RequestBuilder, ResponseHandle[RawJson]) =
   ## Adds a Core/echo invocation (RFC 8620 section 4). The server echoes
-  ## the arguments back unchanged. Useful for connectivity testing.
+  ## the arguments back unchanged. Useful for connectivity testing. The
+  ## echo comes back as ``RawJson`` text: what is received never reaches a
+  ## ``JsonNode``.
   ##
   ## ``args`` is ``JsonNode``: P19 exception (A22b): RFC 8620 §4 Core/echo
   ## returns input verbatim, so no typed schema can constrain the payload.
@@ -334,7 +335,7 @@ func addEcho*(
     parseCapabilityUri("urn:ietf:params:jmap:core").get(),
   )
   let brand = newBuilder.id
-  return (newBuilder, initResponseHandle[JsonNode](callId, brand))
+  return (newBuilder, initResponseHandle[RawJson](callId, brand))
 
 # =============================================================================
 # addCapabilityInvocation — RFC 8620 §2.5 vendor capability escape
@@ -375,7 +376,7 @@ func addCapabilityInvocation*(
     capability: CapabilityUri,
     methodName: MethodNameLiteral,
     args: JsonNode,
-): Result[(RequestBuilder, ResponseHandle[JsonNode]), ValidationError] =
+): Result[(RequestBuilder, ResponseHandle[RawJson]), ValidationError] =
   ## RFC 8620 §2.5 vendor-capability escape — 2nd documented send-side
   ## P19 exception (alongside ``addEcho``).
   ##
@@ -400,7 +401,7 @@ func addCapabilityInvocation*(
   ## ``parseMethodNameLiteral`` (P15). ``args`` must be a non-nil
   ## JObject (RFC 8620 §3.2); a nil or non-JObject node fails on the
   ## Result rail before reaching ``parseInvocation`` (which does not
-  ## validate ``arguments``). Returns ``ResponseHandle[JsonNode]``
+  ## validate ``arguments``). Returns ``ResponseHandle[RawJson]``
   ## because the response shape is vendor-defined.
   if args.isNil:
     return err(validationError("VendorInvocation", "args must be a JSON object", "nil"))
@@ -409,7 +410,7 @@ func addCapabilityInvocation*(
       err(validationError("VendorInvocation", "args must be a JSON object", $args.kind))
   let (b1, callId) = ?addRawInvocation(b, $methodName, args, capability)
   let brand = b1.id
-  ok((b1, initResponseHandle[JsonNode](callId, brand)))
+  ok((b1, initResponseHandle[RawJson](callId, brand)))
 
 # =============================================================================
 # addGet — Foo/get (RFC 8620 section 5.1)

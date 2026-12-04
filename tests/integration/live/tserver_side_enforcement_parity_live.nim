@@ -22,7 +22,6 @@
 
 import std/json
 import std/strutils
-import std/tables
 
 import results
 import jmap_client
@@ -31,6 +30,7 @@ import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
 
 testCase tserverSideEnforcementParityLive:
   forEachLiveTarget(target):
@@ -98,7 +98,7 @@ testCase tserverSideEnforcementParityLive:
         assertOn target, env.methodResponses.len == 1
         let inv = env.methodResponses[0]
         if inv.rawName == "error":
-          let me = MethodError.fromJson(inv.arguments).expect(
+          let me = MethodError.fromWire(env.argumentsNode(0)).expect(
               "MethodError.fromJson[" & $target.kind & "]"
             )
           assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

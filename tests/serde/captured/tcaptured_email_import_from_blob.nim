@@ -9,21 +9,21 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedEmailImportFromBlob:
   let j = loadCapturedFixture("email-import-from-blob-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/import", "expected Email/import, got " & inv.rawName
-  let importResp =
-    EmailImportResponse.fromJson(inv.arguments).expect("EmailImportResponse.fromJson")
+  let importResp = EmailImportResponse.fromWire(resp.argumentsNode(0)).expect(
+      "EmailImportResponse.fromJson"
+    )
   let cid = parseCreationId("import27").expect("parseCreationId import27")
   var sawOk = false
   importResp.createResults.withValue(cid, outcome):

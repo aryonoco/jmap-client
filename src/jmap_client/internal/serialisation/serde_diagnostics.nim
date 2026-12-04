@@ -43,10 +43,6 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
     return validationError(
       rootType, "expected " & $v.expectedKind & ", got " & $v.actualKind & suffix, ""
     )
-  of svkNilNode:
-    return validationError(
-      rootType, "expected " & $v.expectedKindForNil & ", got nil" & suffix, ""
-    )
   of svkMissingField:
     return
       validationError(rootType, "missing field: " & v.missingFieldName & suffix, "")
@@ -72,7 +68,26 @@ func toValidationError*(v: SerdeViolation, rootType: string): ValidationError =
     return validationError(
       rootType, "unknown " & v.enumTypeLabel & ": " & v.rawValue & suffix, v.rawValue
     )
-  of svkDepthExceeded:
+  of svkInvalidUtf8:
+    return validationError(rootType, "invalid UTF-8" & suffix, "")
+  of svkSyntax:
+    return validationError(rootType, "invalid JSON: " & v.syntaxDetail & suffix, "")
+  of svkTrailingData:
+    return validationError(rootType, "data after the JSON value" & suffix, "")
+  of svkLimit:
     return validationError(
-      rootType, "maximum nesting depth (" & $v.maxDepth & ") exceeded" & suffix, ""
+      rootType, $v.limit & " (" & $v.configured & ") exceeded" & suffix, ""
     )
+
+func message*(f: ItemFailure): string =
+  ## The failed entity's JSON Pointer, then the violation in its own words.
+  ## The path leads once, so the translator's trailing " at <path>" is left
+  ## off by rendering a copy whose path is empty.
+  var bare = f.violation # a local copy; only its path differs
+  bare.path = emptyJsonPath()
+  let reason = toValidationError(bare, "record").message
+  let pointer = $f.violation.path
+  if pointer.len == 0:
+    reason
+  else:
+    pointer & ": " & reason

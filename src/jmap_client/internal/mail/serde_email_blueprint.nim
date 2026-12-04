@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## Serialisation for ``EmailBlueprint`` (Design §3.6). Creation type —
-## ``toJson`` only (R1-3); no ``fromJson``. ``Opt.none`` fields and empty
+## ``toJson`` only (R1-3); never decoded. ``Opt.none`` fields and empty
 ## collections are omitted from wire output (R4-2, R4-3).
 
 {.push raises: [], noSideEffect.}

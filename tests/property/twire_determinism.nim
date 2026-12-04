@@ -14,11 +14,11 @@ import std/[json, random]
 import results
 import jmap_client
 import jmap_client/internal/protocol/builder
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/types/envelope
 
 import ../mproperty
 import ../mtestblock
+import ../mwire_sent
 
 const trials = 100
 

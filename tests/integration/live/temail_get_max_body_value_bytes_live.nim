@@ -119,7 +119,7 @@ testCase temailGetMaxBodyValueBytesLive:
       )
     assertOn target, getResp.list.len == 1, "Email/get must return the seeded message"
     let email = getResp.list[0]
-    let bodyValues = email.bodyValues.valueOr(initTable[PartId, EmailBodyValue]())
+    let bodyValues = email.bodyValues.valueOr(default(WireMap[PartId, EmailBodyValue]))
     assertOn target,
       bodyValues.len >= 1,
       "fetchBodyValues=bvsText must populate at least the text leaf"

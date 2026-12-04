@@ -18,8 +18,6 @@
 ## Stalwart strict-rejects the synthetic Id format upfront for any
 ## sub-test; the captured fixture pins the chosen rail.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture

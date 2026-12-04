@@ -16,7 +16,7 @@ import ./mail/identity_builders
 import ./mail/submission_builders
 import ./mail/combinators
 
-export types except fromJson
+export types
 export mail_methods
 export mail_builders
 export identity_builders

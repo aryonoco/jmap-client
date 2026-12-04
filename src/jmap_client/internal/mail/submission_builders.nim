@@ -17,11 +17,7 @@ import std/tables
 
 import ../types
 import ../types/validation
-import ../serialisation/serde_diagnostics
-import ../serialisation/serde_errors
-import ../serialisation/serde_field_echo
 import ../serialisation/serde_framework
-import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../protocol/methods
 import ../protocol/dispatch
@@ -30,6 +26,7 @@ import ../protocol/call_meta
 import ./email_submission
 import ./email
 import ./mail_entities
+import ./decode_mail
 import ./serde_email_submission
 
 # =============================================================================

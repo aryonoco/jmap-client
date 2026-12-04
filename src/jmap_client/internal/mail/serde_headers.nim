@@ -9,7 +9,6 @@
 import std/json
 
 import ../serialisation/serde
-import ../serialisation/serde_diagnostics
 import ../serialisation/serde_helpers
 import ../serialisation/serde_primitives
 import ../types
@@ -27,112 +26,6 @@ func toJson*(eh: EmailHeader): JsonNode =
   node["name"] = %eh.name
   node["value"] = %eh.value
   return node
-
-func fromJson*(
-    T: typedesc[EmailHeader], node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[EmailHeader, SerdeViolation] =
-  ## Deserialise JSON object to EmailHeader. Rejects absent, null, or
-  ## non-string ``name`` and ``value``.
-  discard $T # consumed for nimalyzer params rule
-  ?expectKind(node, JObject, path)
-  let nameNode = ?fieldJString(node, "name", path)
-  let name = nameNode.getStr("")
-  let valueNode = ?fieldJString(node, "value", path)
-  let value = valueNode.getStr("")
-  return wrapInner(parseEmailHeader(name, value), path)
-
-# =============================================================================
-# HeaderValue — parseHeaderValue
-# =============================================================================
-
-func parseNullableStringArray(
-    node: JsonNode, path: JsonPath
-): Result[Opt[seq[string]], SerdeViolation] =
-  ## Shared parser for nullable string array forms (hfMessageIds, hfUrls).
-  ## JNull → Opt.none. JArray of JString → Opt.some(seq).
-  if node.isNil or node.kind == JNull:
-    return ok(Opt.none(seq[string]))
-  ?expectKind(node, JArray, path)
-  var strs: seq[string] = @[]
-  for i, elem in node.getElems(@[]):
-    ?expectKind(elem, JString, path / i)
-    strs.add(elem.getStr(""))
-  return ok(Opt.some(strs))
-
-func noneHeaderValue(form: HeaderForm): HeaderValue =
-  ## The ``Opt.none`` variant for each form — the wire shape of a requested
-  ## single-instance header the message lacks (RFC 8621 §4.1.3, ``null``).
-  case form
-  of hfRaw:
-    HeaderValue(form: hfRaw, rawValue: Opt.none(string))
-  of hfText:
-    HeaderValue(form: hfText, textValue: Opt.none(string))
-  of hfAddresses:
-    HeaderValue(form: hfAddresses, addresses: Opt.none(seq[EmailAddress]))
-  of hfGroupedAddresses:
-    HeaderValue(form: hfGroupedAddresses, groups: Opt.none(seq[EmailAddressGroup]))
-  of hfMessageIds:
-    HeaderValue(form: hfMessageIds, messageIds: Opt.none(seq[string]))
-  of hfDate:
-    HeaderValue(form: hfDate, date: Opt.none(Date))
-  of hfUrls:
-    HeaderValue(form: hfUrls, urls: Opt.none(seq[string]))
-
-func parseAddressArray(
-    node: JsonNode, path: JsonPath
-): Result[seq[EmailAddress], SerdeViolation] =
-  ## Parse a present JSON array of address objects (RFC 8621 §4.1.2.3). The
-  ## caller's top-level null guard guarantees ``node`` is non-null.
-  ?expectKind(node, JArray, path)
-  var addrs: seq[EmailAddress] = @[]
-  for i, elem in node.getElems(@[]):
-    addrs.add(?EmailAddress.fromJson(elem, path / i))
-  return ok(addrs)
-
-func parseGroupArray(
-    node: JsonNode, path: JsonPath
-): Result[seq[EmailAddressGroup], SerdeViolation] =
-  ## Parse a present JSON array of grouped-address objects (RFC 8621
-  ## §4.1.2.4). The caller's top-level null guard guarantees ``node`` is
-  ## non-null.
-  ?expectKind(node, JArray, path)
-  var groups: seq[EmailAddressGroup] = @[]
-  for i, elem in node.getElems(@[]):
-    groups.add(?EmailAddressGroup.fromJson(elem, path / i))
-  return ok(groups)
-
-func parseHeaderValue*(
-    form: HeaderForm, node: JsonNode, path: JsonPath = emptyJsonPath()
-): Result[HeaderValue, SerdeViolation] =
-  ## Parses a JSON value into the correct ``HeaderValue`` variant based on
-  ## the given form. Every form accepts JNull as ``Opt.none``: RFC 8621
-  ## §4.1.3 returns ``null`` for a requested single-instance header the
-  ## message lacks. The single null guard below covers all seven forms, so
-  ## each ``case`` arm handles only the present-value shape.
-  if node.isNil or node.kind == JNull:
-    return ok(noneHeaderValue(form))
-  case form
-  of hfRaw:
-    ?expectKind(node, JString, path)
-    return ok(HeaderValue(form: hfRaw, rawValue: Opt.some(node.getStr(""))))
-  of hfText:
-    ?expectKind(node, JString, path)
-    return ok(HeaderValue(form: hfText, textValue: Opt.some(node.getStr(""))))
-  of hfAddresses:
-    let addrs = ?parseAddressArray(node, path)
-    return ok(HeaderValue(form: hfAddresses, addresses: Opt.some(addrs)))
-  of hfGroupedAddresses:
-    let groups = ?parseGroupArray(node, path)
-    return ok(HeaderValue(form: hfGroupedAddresses, groups: Opt.some(groups)))
-  of hfMessageIds:
-    let ids = ?parseNullableStringArray(node, path)
-    return ok(HeaderValue(form: hfMessageIds, messageIds: ids))
-  of hfDate:
-    let d = ?Date.fromJson(node, path)
-    return ok(HeaderValue(form: hfDate, date: Opt.some(d)))
-  of hfUrls:
-    let urls = ?parseNullableStringArray(node, path)
-    return ok(HeaderValue(form: hfUrls, urls: urls))
 
 # =============================================================================
 # HeaderValue — toJson
@@ -182,19 +75,17 @@ func toJson*(v: HeaderValue): JsonNode =
 # BlueprintEmailHeaderName (Design §4.3.3)
 # =============================================================================
 # Distinct-string wire projection: ``toJson`` emits the wrapped lowercase
-# name; ``fromJson`` routes through the strict smart constructor. The
+# name; the type is sent only, so it has no decoder. The
 # wire-key composition (``"header:<name>:as<Form>[:all]"``) is performed
 # at the consumer aggregate (``EmailBlueprint.toJson``), not here.
 
 defineDistinctStringToJson(BlueprintEmailHeaderName)
-defineDistinctStringFromJson(BlueprintEmailHeaderName, parseBlueprintEmailHeaderName)
 
 # =============================================================================
 # BlueprintBodyHeaderName (Design §4.4.3)
 # =============================================================================
 
 defineDistinctStringToJson(BlueprintBodyHeaderName)
-defineDistinctStringFromJson(BlueprintBodyHeaderName, parseBlueprintBodyHeaderName)
 
 # =============================================================================
 # BlueprintHeaderMultiValue wire composition (Design §4.5.3)

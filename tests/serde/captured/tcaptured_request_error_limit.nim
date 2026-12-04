@@ -18,8 +18,8 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedRequestErrorLimit:
-  forEachCapturedServer("request-error-limit", j):
-    let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+  forEachCapturedServer("request-error-limit", j, text):
+    let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
     doAssert re.rawType == "urn:ietf:params:jmap:error:limit",
       "Stalwart returns limit URI for over-size request; got " & re.rawType
     doAssert re.kind == retLimit,

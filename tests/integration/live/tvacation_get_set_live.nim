@@ -24,8 +24,6 @@
 ## ``urn:ietf:params:jmap:mail`` lookup pattern from the other live
 ## tests.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture

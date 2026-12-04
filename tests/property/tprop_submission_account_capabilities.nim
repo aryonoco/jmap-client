@@ -6,16 +6,17 @@
 
 import std/random
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 testCase propSubmissionAccountCapabilitiesRoundTrip:
   checkProperty "SubmissionAccountCapabilities round-trip preserves all fields":
     let caps = rng.genSubmissionAccountCapabilities()
-    let rt = SubmissionAccountCapabilities.fromJson(caps.toJson())
+    let rt = SubmissionAccountCapabilities.fromWire(caps.toJson())
     doAssert rt.isOk, "fromJson failed"
     doAssert rt.get() == caps, "round-trip mismatch"

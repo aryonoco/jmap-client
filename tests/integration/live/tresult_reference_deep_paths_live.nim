@@ -32,6 +32,7 @@ import ./mcapture
 import ./mconfig
 import ./mlive
 import ../../mtestblock
+import ../../mdecode
 
 testCase tresultReferenceDeepPathsLive:
   forEachLiveTarget(target):
@@ -211,7 +212,7 @@ testCase tresultReferenceDeepPathsLive:
       assertOn target,
         brokenInvResp.rawName == "error",
         "broken back-reference must surface as 'error', got " & brokenInvResp.rawName
-      let me = MethodError.fromJson(brokenInvResp.arguments).expect(
+      let me = MethodError.fromWire(resp.argumentsNode(1)).expect(
           "MethodError.fromJson[" & $target.kind & "]"
         )
       assertOn target, me.rawType.len > 0, "rawType must be losslessly preserved"

@@ -22,20 +22,20 @@ import ../../mtestblock
 testCase fromJsonEmpty:
   ## Empty object parses to NoCreate() successfully.
   let node = %*{}
-  let res = NoCreate.fromJson(node)
+  let res = NoCreate.fromWire(node)
   assertOk res
 
 testCase fromJsonArbitraryObject:
   ## Any wire payload parses successfully — NoCreate ignores the body
   ## per D6 (tolerate-gracefully for singleton-only entities).
   let node = %*{"unexpectedField": "value", "anotherField": 42}
-  let res = NoCreate.fromJson(node)
+  let res = NoCreate.fromWire(node)
   assertOk res
 
 testCase fromJsonNull:
   ## Even a null node parses successfully.
   let node = newJNull()
-  let res = NoCreate.fromJson(node)
+  let res = NoCreate.fromWire(node)
   assertOk res
 
 # ============= B. toJson =============
@@ -53,5 +53,5 @@ testCase toJsonProducesEmptyObject:
 testCase roundTripPreservesShape:
   ## fromJson(toJson(NoCreate())) → ok(NoCreate()).
   let original = NoCreate()
-  let res = NoCreate.fromJson(original.toJson())
+  let res = NoCreate.fromWire(original.toJson())
   assertOk res

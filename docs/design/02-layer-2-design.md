@@ -1,5 +1,21 @@
 # Layer 2: Serialisation — Detailed Design (RFC 8620)
 
+> **Currency banner — 2026-12-03.** The decode half of this document is
+> superseded by phase 2 of the C ABI uplift (typed decoding). No response
+> is parsed into a `std/json` tree any more and no `fromJson` remains
+> under `src/`: each type has a `readValue` overload in a reader module
+> (`read_*.nim`) beside its `serde_*.nim`, reached only through three
+> pure doors, and decodes straight from the body. `SerdeViolation`'s
+> kinds changed (no tree-only kinds; invalid UTF-8, syntax, trailing data
+> and limits added), the decoded maps and sets are `WireMap` and
+> `WireSet`, unknown values are kept as `RawJson`, and one bad entity
+> record is an item failure on the result. See
+> [doc 18 §6.5](18-C-ABI-Uplift-Design.md#65-strings-data-and-decoding-d15-d37-d38)
+> for the design as built and
+> [doc 20](20-Phase-2-Probe-Results.md) for the measurements behind it.
+> The encode half (`toJson` over `std/json` for what the client sends)
+> still holds. Until this document is rewritten, read `src/` for decoding.
+
 ## Preface
 
 This document specifies every `toJson`/`fromJson` pair, the parse boundary,

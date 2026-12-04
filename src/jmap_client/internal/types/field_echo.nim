@@ -14,9 +14,9 @@
 ## whose ``/set`` has no create rail (singleton entities — currently
 ## only ``VacationResponse``).
 ##
-## Serde (``NoCreate.fromJson``/``toJson`` plus the ``parsePartialOptField``
-## / ``parsePartialFieldEcho`` / ``emitPartialFieldEcho`` helper templates)
-## lives in ``internal/serialisation/serde_field_echo.nim`` — keeping this
+## Its readers live in ``internal/serialisation/read_field_echo.nim`` and its
+## emitters (``NoCreate.toJson``, ``emitPartialFieldEcho``) in
+## ``internal/serialisation/serde_field_echo.nim`` — keeping this
 ## L1 module free of ``JsonNode`` / ``SerdeViolation`` dependencies.
 
 {.push raises: [], noSideEffect.}

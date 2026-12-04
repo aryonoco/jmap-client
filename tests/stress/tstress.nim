@@ -51,8 +51,15 @@ testCase stressSession100Accounts:
     accounts[id] =
       parseAccount("Account " & $i, isPersonal = i == 0, isReadOnly = false, @[]).get()
   let session = parseSession(
-      args.capabilities, accounts, args.primaryAccounts, args.username, args.apiUrl,
-      args.downloadUrl, args.uploadUrl, args.eventSourceUrl, args.state,
+      args.capabilities,
+      toWireMap(accounts),
+      toWireMap(args.primaryAccounts),
+      args.username,
+      args.apiUrl,
+      args.downloadUrl,
+      args.uploadUrl,
+      args.eventSourceUrl,
+      args.state,
     )
     .get()
   doAssert session.accounts.len == 100
@@ -64,7 +71,8 @@ testCase stressResponse100Invocations:
   var invocations: seq[Invocation] = @[]
   for i in 0 ..< 100:
     invocations.add makeInvocation("Method/" & $i, makeMcid("c" & $i))
-  let resp = initResponse(invocations, Opt.none(Table[CreationId, Id]), makeState("s1"))
+  let resp =
+    responseFrom(invocations, Opt.none(WireMap[CreationId, Id]), makeState("s1"))
   doAssert resp.methodResponses.len == 100
   doAssert resp.methodResponses[99].rawName == "Method/99"
 
@@ -132,26 +140,26 @@ testCase stressCombinatorialSession:
   let caps = @[
     makeCoreServerCap(realisticCoreCaps()),
     parseServerCapability(
-      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:mail", Opt.none(CoreCapabilities), Opt.none(RawJson)
     )
       .get(),
     parseServerCapability(
       "https://vendor.example.com/ext1",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
     parseServerCapability(
       "https://vendor.example.com/ext2",
       Opt.none(CoreCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get(),
   ]
   let session = parseSession(
       caps,
-      accounts,
-      primaryAccounts,
+      toWireMap(accounts),
+      toWireMap(primaryAccounts),
       "user@example.com",
       "https://jmap.example.com/api/",
       makeGoldenDownloadUrl(),
@@ -187,22 +195,20 @@ testCase stressFilterExponentialSharing:
 
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
-import jmap_client/internal/serialisation/serde_helpers
-import jmap_client/internal/serialisation/serde_session
-import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_framework
 # ``toJson*(c: int)`` — the leaf-condition serialiser the ``Filter[int].toJson``
 # mixin cascade resolves at instantiation (see stressFilterDeep100Serde).
 import ../mserde_fixtures
+import ../mwire_sent
 
 testCase stressArcSharedRefSessionParse:
   ## Parse 100 sessions where capabilities share a JsonNode ref.
   ## Validates Phase 1A ARC safety fix under repeated destruction.
   let sharedData = %*{"limit": 42}
   for i in 0 ..< 100:
-    let cap1 = ServerCapability.fromJson("urn:ietf:params:jmap:mail", sharedData).get()
+    let cap1 = ServerCapability.fromWire("urn:ietf:params:jmap:mail", sharedData).get()
     let cap2 =
-      ServerCapability.fromJson("urn:ietf:params:jmap:contacts", sharedData).get()
+      ServerCapability.fromWire("urn:ietf:params:jmap:contacts", sharedData).get()
     discard cap1
     discard cap2
     # Both destroyed at end of iteration — ARC must not double-free
@@ -222,18 +228,10 @@ testCase stressRequestWith1000MethodCalls:
 
 testCase stressFilterDeep100Serde:
   ## Filter tree 100 levels deep through serde round-trip.
-  proc fromIntCond(
-      n: JsonNode, path: JsonPath = emptyJsonPath()
-  ): Result[int, SerdeViolation] {.raises: [].} =
-    ## Deserialise int condition from {"value": N}.
-    ?expectKind(n, JObject, path)
-    let vNode = ?fieldJInt(n, "value", path)
-    ok(vNode.getInt(0))
-
   var f = filterCondition(0)
   for i in 1 .. 100:
     f = filterAnd(@[f]).get()
   # ``int.toJson`` lives in mserde_fixtures (UFCS) — the mixin cascade in
   # Filter[int].toJson picks it up at instantiation.
   let j = f.toJson()
-  discard Filter[int].fromJson(j, fromIntCond).get()
+  discard Filter[int].fromWire(j).get()

@@ -6,20 +6,20 @@
 
 import std/json
 import std/random
-import std/sets
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/validation
 
+import ../mdecode
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 testCase propMailAccountCapabilitiesRoundTrip:
   checkProperty "MailAccountCapabilities round-trip preserves all fields":
     let caps = rng.genMailAccountCapabilities()
-    let rt = MailAccountCapabilities.fromJson(caps.toJson())
+    let rt = MailAccountCapabilities.fromWire(caps.toJson())
     doAssert rt.isOk, "fromJson failed"
     doAssert rt.get() == caps, "round-trip mismatch"
 
@@ -32,7 +32,7 @@ testCase propMailAccountCapabilitiesMinValueInvariants:
     Opt.none(UnsignedInt),
     Opt.none(UnsignedInt),
     parseUnsignedInt(0).get(),
-    initHashSet[string](),
+    default(WireSet[string]),
     false,
   )
   doAssert tooSmallMb.isErr, "maxMailboxesPerEmail = 0 must be rejected"
@@ -42,7 +42,7 @@ testCase propMailAccountCapabilitiesMinValueInvariants:
     Opt.none(UnsignedInt),
     Opt.some(parseUnsignedInt(99).get()),
     parseUnsignedInt(0).get(),
-    initHashSet[string](),
+    default(WireSet[string]),
     false,
   )
   doAssert tooSmallName.isErr, "maxSizeMailboxName = 99 must be rejected"
@@ -52,7 +52,7 @@ testCase propMailAccountCapabilitiesMinValueInvariants:
     Opt.none(UnsignedInt),
     Opt.some(parseUnsignedInt(100).get()),
     parseUnsignedInt(0).get(),
-    initHashSet[string](),
+    default(WireSet[string]),
     false,
   )
   doAssert boundaryOk.isOk, "boundary values (1, 100) must be accepted"

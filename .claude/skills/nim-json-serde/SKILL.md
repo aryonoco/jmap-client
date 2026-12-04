@@ -1,43 +1,58 @@
 ---
 name: nim-json-serde
-description: "Nim std/json serialisation and deserialisation reference — idiomatic accessors (node[\"key\"], node{\"key\"}, getStr, getInt, to(T)), toJson and fromJson patterns for objects and case objects, enum serialisation ($ returns backing string, symbolName returns identifier), Opt[T] field handling, and Invocation as JSON array. Use when writing or reviewing JSON serialisation code in Nim."
+description: "JSON serialisation and deserialisation in this project — encoders are toJson over std/json (send side only: object, case object, enum, Opt[T], Invocation as a JSON array, #-prefixed references); decoders are readValue(r: var JmapReader, v: var T) overloads in read_*.nim reader modules reached through three pure doors (readRecord, forMembers/forElements, the optional rule, charging capacity before allocating, returning through var, WireMap/WireSet, RawJson). Use when writing or reviewing serialisation or decoding code in Nim."
 user-invocable: false
 ---
 
-# std/json Serialisation Reference
+# JSON Serialisation Reference
 
-This skill complements `.claude/rules/nim-conventions.md` — it provides
-`std/json` API patterns and serialisation conventions for this project.
+This skill complements `.claude/rules/nim-conventions.md` ("Serde
+Conventions" and "Readers"). It gives the patterns for both directions.
 
 ## Approach
 
-Serialisation and deserialisation use `func` (pure) with standard `std/json`
-nil-safe accessors (`node{"key"}`, `getStr`, `getBiggestInt`, etc.) and return
-`Result[T, ValidationError]` via nim-results. The `?` operator provides
-early-return error propagation. Functions taking `proc` callback parameters
-(e.g., `Filter[C].toJson`) use `proc` instead due to hidden pointer
-indirection. `{.push raises: [], noSideEffect.}` is on every serde module
-(L1–L3); L4–L5 use `{.push raises: [].}` without `noSideEffect`.
+The two directions use different machinery.
+
+- **Encoding (what the client sends).** Pure `func toJson` over
+  `std/json`, in the `serde_*.nim` modules (L2) and the builders (L3),
+  under `{.push raises: [], noSideEffect.}`. Requests are small, bounded
+  and ours. No encoder under `src/` parses JSON text, so the received
+  types that hold raw JSON text (the three error types, `/set` and
+  `/copy` results, capabilities, `Account`, `Session`) have their
+  encoders in test support (`tests/mwire_encode.nim`).
+- **Decoding (what the server sends).** No `std/json` tree exists on the
+  receive path: `parseJson` and tree `fromJson` appear nowhere under
+  `src/` (H23). Each type has a `readValue(r: var JmapReader, v: var T)`
+  overload in the `read_*.nim` reader module beside its `serde_*.nim`.
+  Readers are `proc` under `{.push raises: [].}`, the one exception to
+  L1–L3 purity, because faststreams' stream procs are not `noSideEffect`.
+  They are reached only through the pure doors `serialisation/decode.nim`
+  (`decodeBody`, `decodeSlice`, `decodeResponse`),
+  `protocol/decode_methods.nim` (`decodeMethod`) and
+  `mail/decode_mail.nim`, which return `Result[…, DecodeError]`.
 
 ## References
 
-- [Accessor categorisation](accessor-reference.md) — idiomatic, nil-safe, and dangerous accessors
-- [Serialisation patterns for this project](serde-patterns.md)
-- `.nim-reference/lib/pure/json.nim` — authoritative stdlib source (1398 lines)
+- [Patterns for this project](serde-patterns.md): encoders and readers
+- [std/json accessor reference](accessor-reference.md): for encoders and
+  test support only
+- `src/jmap_client/internal/serialisation/read_core.nim`: the reader, its
+  charging, and the readers of built-in shapes
+- `.nim-reference/lib/pure/json.nim`: authoritative stdlib source for the
+  encode side
 
 ## Decision Tree
 
 | Question | Action |
 |----------|--------|
-| Which accessor for required fields? | `node{"key"}` + `checkJsonKind` returning `Result`. See [serde-patterns.md](serde-patterns.md) |
-| Which accessor for optional fields? | `node{"key"}` + nil-safe extractors. See [accessor-reference.md](accessor-reference.md) |
-| How to parse a raw JSON string? | `parseJson(s)` in L4 `proc` (side-effectful). See [serde-patterns.md](serde-patterns.md) |
-| How to write toJson for an object? | See Object Pattern in [serde-patterns.md](serde-patterns.md) |
-| How to write fromJson for a case object? | See Case Object Pattern in [serde-patterns.md](serde-patterns.md) |
-| How to serialise/deserialise enums? | See Enum Serialisation in [serde-patterns.md](serde-patterns.md) |
-| How to handle Invocation as JSON array? | See Array Tuple Pattern in [serde-patterns.md](serde-patterns.md) |
-| How to handle Opt[T] fields? | See Optional Fields in [serde-patterns.md](serde-patterns.md) |
-| How to handle `#`-prefixed reference keys? | See Referencable Pattern in [serde-patterns.md](serde-patterns.md) |
-
-When these references are insufficient, read the stdlib source directly:
-`.nim-reference/lib/pure/json.nim`.
+| How to write toJson for an object? | See "Object toJson" in [serde-patterns.md](serde-patterns.md) |
+| How to serialise an enum? | See "Enum serialisation" |
+| How to emit Opt[T] fields, or `#`-prefixed references? | See "Optional fields (encoding)" and "Referencable fields" |
+| How to decode a record whose member names are its wire names? | `readRecord` into a wire object, then the smart constructor. See "Record reader" |
+| How to decode a string-backed distinct type? | `defineStringReader(T, parseTFromServer)`. See "String-backed types" |
+| How to decode a type with its own wire shape (case object, map, set)? | `forMembers` / `forElements`. See "Walking an object" |
+| How do optional members behave? | Absent, `null` or wrong kind read as none. See "The optional rule" |
+| How to stay inside the memory budget? | Count, charge, then allocate once. See "Charging" |
+| How to keep a value the library does not model? | `RawJson`, read by `read_core`. Never `JsonNode` |
+| How to decode in a test? | `tests/mdecode.nim`: `fromWire` renders a `%*` literal to text and decodes through a door; `fromWireText` takes text |
+| How to parse a raw JSON string in `src/`? | You don't. Call a door |

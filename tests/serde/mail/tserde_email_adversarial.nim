@@ -10,18 +10,15 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 import std/strutils
 
 import jmap_client/internal/mail/email
-import jmap_client/internal/mail/headers
 import jmap_client/internal/mail/body
 import jmap_client/internal/mail/keyword
 import jmap_client/internal/mail/addresses
 import jmap_client/internal/mail/snippet
 import jmap_client/internal/mail/mail_filters
 import jmap_client/internal/mail/serde_email
-import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/mail/serde_mail_filters
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/types/validation
@@ -41,7 +38,7 @@ testCase twoPhaseFromCoexist: # scenario 91
   var j = makeEmailJson()
   j["from"] = %*[{"name": "Alice", "email": "alice@test.com"}]
   j["header:From:asAddresses"] = %*[{"name": nil, "email": "bob@test.com"}]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   assertSome e.fromAddr
@@ -54,7 +51,7 @@ testCase twoPhaseStress100Headers: # scenario 92
   var j = makeEmailJson()
   for i in 0 ..< 100:
     j["header:X-Custom-" & $i & ":asText"] = %("value" & $i)
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().requestedHeaders
   assertEq res.get().requestedHeaders.unsafeGet.len, 100
@@ -69,7 +66,7 @@ testCase headerEmptyName: # scenario 93
   ## wraps it in ``svkFieldParserFailed``.
   var j = makeEmailJson()
   j["header:"] = %"test"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   doAssert res.isErr, "expected Err for empty header name"
   doAssert res.unsafeError.kind == svkFieldParserFailed
   doAssert res.unsafeError.inner.reason.contains("empty header name"),
@@ -79,7 +76,7 @@ testCase headerTooManySegments: # scenario 94
   ## 5 colon-separated segments -> err.
   var j = makeEmailJson()
   j["header:From:asAddresses:all:extra"] = %"test"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   doAssert res.isErr, "expected Err for too many segments"
   doAssert res.unsafeError.kind == svkFieldParserFailed
   doAssert res.unsafeError.inner.reason.contains("too many segments"),
@@ -89,7 +86,7 @@ testCase headerInvalidForm: # scenario 95
   ## Unknown form suffix -> err.
   var j = makeEmailJson()
   j["header:From:asUnknown"] = %"test"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   doAssert res.isErr, "expected Err for unknown form"
   doAssert res.unsafeError.kind == svkFieldParserFailed
   doAssert res.unsafeError.inner.reason.contains("unknown header form suffix"),
@@ -99,7 +96,7 @@ testCase headerKeyWithoutColon: # scenario 96
   ## Key "header" (no colon) does not start with "header:" — ignored.
   var j = makeEmailJson()
   j["header"] = %"test"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
 
 # =============================================================================
@@ -108,38 +105,38 @@ testCase headerKeyWithoutColon: # scenario 96
 
 testCase comparatorUnderscoreProperty: # scenario 97
   ## Underscore variant "received_At" does not match "receivedAt".
-  assertErr emailComparatorFromJson(%*{"property": "received_At"})
+  assertErr EmailComparator.fromWire(%*{"property": "received_At"})
 
 testCase comparatorWrongCase: # scenario 98
   ## All-caps "RECEIVERAT" does not match "receivedAt".
-  assertErr emailComparatorFromJson(%*{"property": "RECEIVERAT"})
+  assertErr EmailComparator.fromWire(%*{"property": "RECEIVERAT"})
 
 testCase comparatorLeadingSpace: # scenario 99
   ## Leading space " receivedAt" does not match "receivedAt".
-  assertErr emailComparatorFromJson(%*{"property": " receivedAt"})
+  assertErr EmailComparator.fromWire(%*{"property": " receivedAt"})
 
 testCase comparatorEmptyKeyword: # scenario 100
   ## Empty keyword string fails server-assigned token validation — inner
   ## smart-constructor error propagates as ``svkFieldParserFailed``.
-  let res = emailComparatorFromJson(%*{"property": "hasKeyword", "keyword": ""})
+  let res = EmailComparator.fromWire(%*{"property": "hasKeyword", "keyword": ""})
   doAssert res.isErr
   doAssert res.unsafeError.kind == svkFieldParserFailed
   doAssert res.unsafeError.inner.reason.contains("length must be 1-255")
 
 testCase comparatorPlainSpuriousKeyword: # scenario 101
   ## Keyword field ignored when property is a plain sort property.
-  let res = emailComparatorFromJson(%*{"property": "receivedAt", "keyword": "$seen"})
+  let res = EmailComparator.fromWire(%*{"property": "receivedAt", "keyword": "$seen"})
   assertOk res
   assertEq res.get().kind, eckPlain
   assertEq res.get().property, pspReceivedAt
 
 testCase comparatorMissingProperty: # scenario 102
   ## No property key at all -> err.
-  assertErr emailComparatorFromJson(%*{"isAscending": true})
+  assertErr EmailComparator.fromWire(%*{"isAscending": true})
 
 testCase comparatorPropertyNull: # scenario 103
   ## property: null (JNull != JString) -> err.
-  assertErr emailComparatorFromJson(%*{"property": nil})
+  assertErr EmailComparator.fromWire(%*{"property": nil})
 
 # =============================================================================
 # D. EmailHeaderFilter (scenarios 104–106)
@@ -179,7 +176,7 @@ testCase bodyValuesDuplicatePartId: # scenario 107
     """{"1": {"value": "first", "isEncodingProblem": false, "isTruncated": false}, "1": {"value": "second", "isEncodingProblem": false, "isTruncated": false}}"""
   )
   j["bodyValues"] = bv
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let pid = parsePartIdFromServer("1").get()
   assertEq res.get().bodyValues[pid].value, "second"
@@ -190,7 +187,7 @@ testCase bodyValuesEmptyPartId: # scenario 108
   var j = makeEmailJson()
   j["bodyValues"] =
     %*{"": {"value": "test", "isEncodingProblem": false, "isTruncated": false}}
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   doAssert res.isErr, "expected Err for empty PartId"
   doAssert res.unsafeError.kind == svkFieldParserFailed
   doAssert res.unsafeError.inner.reason.contains("must not be empty"),
@@ -227,18 +224,18 @@ testCase filterHeaderColonPreserved: # scenario 110
 testCase snippetXssInSubject: # scenario 112
   ## HTML in subject preserved verbatim — no sanitisation at serde layer.
   let j = %*{"emailId": "e1", "subject": "<script>alert(1)</script>", "preview": nil}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   assertSomeEq res.get().subject, "<script>alert(1)</script>"
 
 testCase snippetExtraFieldIgnored: # scenario 113
   ## Extra unknown field preserved under Postel's law.
   let j = %*{"emailId": "e1", "subject": nil, "preview": nil, "unknownField": 42}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
 
 testCase emailAllWrongTypes: # scenario 114
-  ## All required metadata fields set to wrong JSON types — err on first failure.
+  ## Every member set to a wrong JSON type.
   let j = %*{
     "id": 42,
     "blobId": 42,
@@ -267,8 +264,37 @@ testCase emailAllWrongTypes: # scenario 114
     "subject": 42,
     "sentAt": 42,
   }
-  let res = emailFromJson(j)
-  doAssert res.isErr, "expected Err for all wrong types"
+  # Spec §5.4: every member the wire may omit reads as none or as its
+  # default when it is of the wrong kind, so the email reads as empty.
+  let res = Email.fromWire(j)
+  assertOk res
+  let e = res.get()
+  assertNone e.id
+  assertNone e.blobId
+  assertNone e.threadId
+  assertNone e.mailboxIds
+  assertNone e.keywords
+  assertNone e.size
+  assertNone e.receivedAt
+  assertNone e.bodyStructure
+  assertNone e.headers
+  assertNone e.messageId
+  assertNone e.inReplyTo
+  assertNone e.references
+  assertNone e.sender
+  assertNone e.fromAddr
+  assertNone e.to
+  assertNone e.cc
+  assertNone e.bcc
+  assertNone e.replyTo
+  assertNone e.subject
+  assertNone e.sentAt
+  assertEq e.bodyValues.len, 0
+  assertLen e.textBody, 0
+  assertLen e.htmlBody, 0
+  assertLen e.attachments, 0
+  assertEq e.hasAttachment, false
+  assertEq e.preview, ""
 
 # =============================================================================
 # H. Recursive/Resource (scenarios 115–117)
@@ -282,7 +308,7 @@ testCase deepNestedBody50: # scenario 115
   for i in 0 ..< 50:
     body = %*{"type": "multipart/mixed", "subParts": [body], "size": 0, "headers": []}
   j["bodyStructure"] = body
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
 
 testCase cyrillicHomoglyphHeader: # scenario 116
@@ -291,7 +317,7 @@ testCase cyrillicHomoglyphHeader: # scenario 116
   var j = makeEmailJson()
   j["\xD2\xBBeader:Subject:asText"] = %"fake"
   j["header:Subject:asText"] = %"real"
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().requestedHeaders
   assertEq res.get().requestedHeaders.unsafeGet.len, 1
@@ -300,7 +326,7 @@ testCase maxUnsignedIntSize: # scenario 117
   ## size = 2^53-1 (max safe JSON integer) — parses successfully.
   var j = makeEmailJson()
   j["size"] = newJInt(9007199254740991'i64)
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().size
   assertEq res.get().size.unsafeGet.toInt64, 9007199254740991'i64
@@ -315,7 +341,7 @@ testCase sameHeaderDifferentForms: # scenario 118
   var j = makeEmailJson()
   j["header:From:asText"] = %"Alice <alice@test.com>"
   j["header:From:asAddresses"] = %*[{"name": "Alice", "email": "alice@test.com"}]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().requestedHeaders
   assertEq res.get().requestedHeaders.unsafeGet.len, 2
@@ -325,7 +351,7 @@ testCase bodyValueAllFlagsTrue: # scenario 119
   var j = makeEmailJson()
   j["bodyValues"] =
     %*{"1": {"value": "", "isEncodingProblem": true, "isTruncated": true}}
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let pid = parsePartIdFromServer("1").get()
   let bv = res.get().bodyValues[pid]
@@ -337,7 +363,7 @@ testCase keywordDraftNonDraftMailbox: # scenario 120
   var j = makeEmailJson()
   j["keywords"] = %*{"$draft": true}
   j["mailboxIds"] = %*{"inbox1": true}
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   assertSome res.get().keywords
   doAssert kwDraft in res.get().keywords.unsafeGet, "$draft must be in keywords"
@@ -349,7 +375,7 @@ testCase hasAttachmentFalseWithAttachments: # scenario 121
   j["attachments"] = %*[
     {"type": "image/png", "partId": "att1", "blobId": "b2", "size": 1024, "headers": []}
   ]
-  let res = emailFromJson(j)
+  let res = Email.fromWire(j)
   assertOk res
   let e = res.get()
   doAssert not e.hasAttachment, "hasAttachment must be false"
@@ -369,6 +395,6 @@ testCase filterBeforeAfterContradiction: # scenario 122
 testCase snippetDanglingEmailId: # scenario 123
   ## Snippet with emailId not in any result set — no referential integrity check.
   let j = %*{"emailId": "nonExistentEmailId999", "subject": "orphan", "preview": nil}
-  let res = searchSnippetFromJson(j)
+  let res = SearchSnippet.fromWire(j)
   assertOk res
   assertEq $res.get().emailId, "nonExistentEmailId999"

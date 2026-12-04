@@ -36,7 +36,7 @@ proc searchEmails(text: string): JmapResult[int] =
       for s in results.snippets.value.list:
         # SearchSnippet: emailId bare Id, subject/preview Opt.
         echo $s.emailId, "  ", s.subject.valueOr(""), "  ", s.preview.valueOr("")
-      ok(0)
+      ok(reportFailures(results.snippets.value.failures))
 
 proc run*(args: seq[string]): int =
   if args.len < 1:

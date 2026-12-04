@@ -12,22 +12,21 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedEmailSubmissionMultiRecipient:
   let j = loadCapturedFixture("email-submission-multi-recipient-delivery-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "EmailSubmission/get",
     "expected EmailSubmission/get, got " & inv.rawName
 
-  let getResp = GetResponse[AnyEmailSubmission].fromJson(inv.arguments).expect(
+  let getResp = GetResponse[AnyEmailSubmission].fromWire(resp.argumentsNode(0)).expect(
       "GetResponse[AnyEmailSubmission].fromJson"
     )
   doAssert getResp.list.len == 1,
@@ -40,7 +39,7 @@ testCase tcapturedEmailSubmissionMultiRecipient:
   let sub = finalOpt.unsafeGet
 
   doAssert sub.deliveryStatus.isSome, "deliveryStatus must be populated"
-  let dsMap = sub.deliveryStatus.unsafeGet.toTable
+  let dsMap = sub.deliveryStatus.unsafeGet.toWireMap
   doAssert dsMap.len == 2,
     "two-recipient envelope must produce two deliveryStatus entries (got " & $dsMap.len &
       ")"

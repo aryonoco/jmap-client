@@ -48,9 +48,9 @@ static:
   doAssert declared(SetError)
   doAssert declared(JmapResult)
 
-  # --- L2: serde toJson/fromJson reachable ---
+  # --- L2: the send-side toJson is reachable; nothing that decodes is ---
   doAssert declared(toJson)
-  doAssert declared(fromJson)
+  doAssert not declared(fromJson)
 
   # --- L3: builder + dispatch (headline API) ---
   doAssert declared(RequestBuilder)

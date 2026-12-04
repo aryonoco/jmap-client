@@ -66,6 +66,7 @@ type JmapStatus {.size: sizeof(cint).} = enum
   jsProtocol = 6
   jsMethod = 7
   jsSet = 8
+  jsLimit = 9
 
 func statusOf(kind: JmapErrorKind): JmapStatus =
   ## The C projection of the error rail: one arm, one ordinal, locked at
@@ -79,6 +80,7 @@ func statusOf(kind: JmapErrorKind): JmapStatus =
   of jeProtocol: jsProtocol
   of jeMethod: jsMethod
   of jeSet: jsSet
+  of jeLimit: jsLimit
 
 func asCint(s: JmapStatus): cint =
   ## The wire-stable ordinal a C caller's switch statement matches on.
@@ -137,6 +139,8 @@ func statusText(s: JmapStatus): cstring =
     cstring"method-level error"
   of jsSet:
     cstring"set-level error"
+  of jsLimit:
+    cstring"limit exceeded"
 
 proc jmapStrerror(
     code: cint
@@ -184,13 +188,16 @@ func wireErrorTypeOf(err: JmapError): string =
   ## sentinel jmap_errtype reads as absent. The status ordinal already
   ## separates the two vocabularies, so one slot serves both. Both
   ## rawType strings reach here only from their own decoder, and each
-  ## decoder guards the wire "type" field with nonEmptyStr, so "" can
+  ## reader refuses an empty wire "type" field, so "" can
   ## only mean "no typed error". Exhaustive over JmapErrorKind so a new
   ## arm is a compile error here, not a silent gap.
   case err.kind
-  of jeValidation, jeTransport, jeRequest, jeSession, jeMisuse, jeProtocol: ""
-  of jeMethod: err.methodFault.error.rawType
-  of jeSet: err.setFault.error.rawType
+  of jeValidation, jeTransport, jeRequest, jeSession, jeMisuse, jeProtocol, jeLimit:
+    ""
+  of jeMethod:
+    err.methodFault.error.rawType
+  of jeSet:
+    err.setFault.error.rawType
 
 proc recordError(h: ptr JmapClientHandle, err: JmapError): cint =
   ## Renders the diagnostic at record time so the errmsg/errtype borrows
@@ -232,6 +239,30 @@ proc clearError(h: ptr JmapClientHandle) =
   ## A fallible call that succeeds resets the slot — jmap_errmsg reports
   ## the MOST RECENT call's outcome, exactly like sqlite3_errmsg.
   h[].err = ErrorSlot(status: jsOk, message: "")
+
+func itemFailureText(lists: openArray[seq[ItemFailure]]): Opt[string] =
+  ## Counts every entity set aside across the result's failure lists and
+  ## names the first one by its JSON Pointer; none when nothing was.
+  var count = 0
+  for list in lists:
+    count += list.len
+  for list in lists:
+    if list.len > 0:
+      return
+        Opt.some($count & " item(s) could not be decoded; first at " & list[0].message)
+  Opt.none(string)
+
+proc refuseItemFailures(
+    h: ptr JmapClientHandle, lists: varargs[seq[ItemFailure]]
+): cint =
+  ## The C surface has no place for an entity the library had to set
+  ## aside, so handing back the records that did decode would pass a
+  ## partial result off as the whole. Any item failure fails the call
+  ## instead, with JMAP_E_PROTOCOL, as a malformed response would.
+  ## Returns jsOk's ordinal when every list is empty.
+  for text in itemFailureText(lists):
+    return recordProtocolFault(h, text)
+  asCint(jsOk)
 
 type JmapHttpMethod {.size: sizeof(cint).} = enum
   ## The C projection of ``HttpMethodKind``: the two verbs RFC 8620 §3
@@ -510,7 +541,7 @@ proc ensureCaches(h: ptr JmapClientHandle): Result[void, JmapError] =
     return ok()
   let session = ?fetchSession(h[].client)
   var ids: seq[string] = @[]
-  for id in tables.keys(session.accounts):
+  for id in session.accounts.keys:
     ids.add($id)
   sort(ids)
   h[].accountIds = ids
@@ -840,6 +871,9 @@ proc jmapGetMailboxes(
   let resp = getMailboxes(client[].client, acct)
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapMailboxesHandle)
   for mb in resp.get().list:
     p[].items.add(toMailboxItem(mb))
@@ -1078,6 +1112,9 @@ proc jmapGetEmails(
   )
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let (items, missing) = toEmailsHandleContent(resp.get())
   let p = createShared(JmapEmailsHandle)
   p[].items = items
@@ -1277,6 +1314,9 @@ proc jmapGetThreads(
   let resp = getThreads(client[].client, acct, ids = directIds(wanted))
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapThreadsHandle)
   for th in resp.get().list:
     var item = ThreadItem(id: $th.id)
@@ -1370,6 +1410,9 @@ proc jmapGetIdentities(
   let resp = getIdentities(client[].client, acct)
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapIdentitiesHandle)
   for ident in resp.get().list:
     p[].items.add(IdentityItem(id: $ident.id, name: ident.name, email: ident.email))
@@ -1469,6 +1512,11 @@ proc jmapGetVacation(
   let resp = getVacationResponse(client[].client, acct)
   if resp.isErr:
     return recordError(client, resp.error)
+  # Before the count check: a record set aside would otherwise read as a
+  # list of the wrong length, which misnames the fault.
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let list = resp.get().list
   if list.len != 1:
     return recordProtocolFault(
@@ -1593,6 +1641,9 @@ proc runEmailWrite(
       destroyEmails(client[].client, acct, wanted)
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapSetResultHandle)
   p[] = toSetResultContent(resp.get())
   clearError(client)
@@ -1654,6 +1705,9 @@ proc jmapMoveEmails(
   let resp = moveEmails(client[].client, acct, wanted, parsedMb.get())
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapSetResultHandle)
   p[] = toSetResultContent(resp.get())
   clearError(client)
@@ -1876,6 +1930,9 @@ proc jmapSetVacation(
   let resp = setVacationResponse(client[].client, acct, updates)
   if resp.isErr:
     return recordError(client, resp.error)
+  let whole = refuseItemFailures(client, resp.get().failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapSetResultHandle)
   p[] = toSetResultContent(resp.get())
   clearError(client)
@@ -1939,6 +1996,9 @@ proc jmapSyncEmails(
   if resp.isErr:
     return recordError(client, resp.error)
   let sync = resp.get()
+  let whole = refuseItemFailures(client, sync.created.failures, sync.updated.failures)
+  if whole != asCint(jsOk):
+    return whole
   let p = createShared(JmapSyncHandle)
   p[].oldState = $sync.changes.oldState
   p[].newState = $sync.changes.newState
@@ -2232,6 +2292,9 @@ proc jmapQueryEmails(
   if resp.isErr:
     return recordError(client, resp.error)
   let qtg = resp.get()
+  let whole = refuseItemFailures(client, qtg.get.failures)
+  if whole != asCint(jsOk):
+    return whole
   let (items, missing) = toEmailsHandleContent(qtg.get)
   let p = createShared(JmapEmailsHandle)
   p[].items = items

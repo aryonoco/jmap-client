@@ -39,8 +39,11 @@ setup:
     nimble setup
     @# Versions come from mise.toml [env]; the guard turns a shell without
     @# mise's environment into a clear error instead of an unpinned install.
-    nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
-    nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    @# The tools install from an empty directory: inside the checkout nimble
+    @# also resolves jmap_client's requirements, and the forks pinned by URL
+    @# and commit fail that solve.
+    cd "$(mktemp -d)" && nimble install "nimalyzer@${NIMALYZER_VERSION:?run via mise (mise exec -- just setup)}" --accept
+    cd "$(mktemp -d)" && nimble install "nph@${NPH_VERSION:?run via mise (mise exec -- just setup)}" --accept
     bash .devcontainer/scripts/setup-agents.sh
     @echo "Dependencies installed"
 
@@ -504,6 +507,141 @@ test-file file:
     @echo "Running test: {{ file }}"
     testament pat {{ file }}
 
+# The decode tests too slow for `test`, which skip-lists them: the 45 MB
+# email list under the default limits, and the no-leak sweep of malformed
+# bodies. Each runs as `test-file` runs it. Not part of `ci`: slow work
+# stays off the merge path, and runs here or through the on-request
+# .github/workflows/slow-tests.yml.
+test-slow-decode:
+    testament pat tests/stress/tbulk_decode.nim
+    testament pat tests/memory/tmem_no_leak.nim
+
+# =============================================================================
+# FUZZING
+# =============================================================================
+
+# Build every libFuzzer target of fuzz/targets.nim into tmp/fuzz/bin/
+# (clang-19, libclang-rt-19-dev and llvm-19 from apt).
+fuzz-build:
+    scripts/build_fuzz.sh
+
+# The short fixed fuzz run. Not part of `ci`: it runs here or through the
+# on-request .github/workflows/fuzz.yml. The planted control runs first
+# and must crash, with libFuzzer's deadly-signal report and an abort
+# frame: a build that lost its coverage counters or its fatal hooks would
+# otherwise pass every target without finding anything. Then each decode
+# target replays the captured fixtures and fuzzes from a fixed seed for a
+# fixed run count, the whole process killed at 10 s. Each corpus is
+# rebuilt from the seeds every time, so two runs fuzz the same inputs.
+# Leak detection is on: every target ran clean with it on Nim 2.2.14,
+# because the readers return through var parameters and the doors bind
+# before ok().
+# A target whose seeds and runs do not fit well inside 8 s on a hosted
+# runner gets a lower count here; the 10 s cap is never raised. The counts
+# below 20,000 each finish in about 3 s on one devcontainer core. A target
+# that runs out of time stops at 8 s with exit 0 but fewer runs than its
+# count, and that fails the gate: the run count is part of what is fixed.
+fuzz-ci: fuzz-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s inherit_errexit
+    declare -A runs=(
+        [fuzz_session]=12000 [fuzz_envelope]=20000 [fuzz_problem]=20000
+        [fuzz_method_error]=20000
+        [fuzz_get_email]=5000 [fuzz_get_partial_email]=5000
+        [fuzz_get_mailbox]=3000 [fuzz_get_thread]=5000 [fuzz_get_identity]=6000
+        [fuzz_get_submission]=5000 [fuzz_get_vacation]=6000
+        [fuzz_set_email]=12000 [fuzz_set_mailbox]=12000 [fuzz_set_identity]=12000
+        [fuzz_set_submission]=12000 [fuzz_set_vacation]=12000
+        [fuzz_copy_email]=12000 [fuzz_import_email]=12000
+        [fuzz_parse_email]=12000 [fuzz_snippets]=5000
+        [fuzz_changes]=12000 [fuzz_mailbox_changes]=12000 [fuzz_query]=5000
+        [fuzz_query_changes]=12000 [fuzz_scanner]=20000
+    )
+    fuzz=tmp/fuzz
+    mkdir -p "$fuzz/logs"
+    # The table and the library must name the same targets: a target added
+    # to fuzz/targets.nim and not here would never run.
+    built=$(scripts/build_fuzz.sh --list | grep -vx fuzz_planted)
+    listed=$(printf '%s\n' "${!runs[@]}" | sort)
+    if [ "$built" != "$listed" ]; then
+        diff <(echo "$listed") <(echo "$built") >&2 || true
+        echo "fuzz-ci: the run table (<) and the built targets (>) differ" >&2
+        exit 1
+    fi
+    log="$fuzz/logs/fuzz_planted.txt"
+    status=0
+    timeout --signal=KILL 10 "$fuzz/bin/fuzz_planted" -seed=1 -max_total_time=8 \
+        -artifact_prefix="$fuzz/" >"$log" 2>&1 || status=$?
+    if [ "$status" -eq 0 ] || [ "$status" -eq 137 ] ||
+        ! grep -q 'ERROR: libFuzzer: deadly signal' "$log" ||
+        ! grep -qE '#[0-9]+ .* in abort ' "$log"; then
+        tail -n 30 "$log" >&2
+        echo "fuzz-ci: the planted control did not crash through abort() (exit $status)" >&2
+        exit 1
+    fi
+    echo "fuzz_planted: crashed as planted (exit $status)"
+    failed=()
+    for name in $listed; do
+        bin="$fuzz/bin/$name"
+        corpus="$fuzz/corpus/$name"
+        log="$fuzz/logs/$name.txt"
+        if [ ! -x "$bin" ]; then
+            echo "$name: no binary at $bin" >&2
+            failed+=("$name")
+            continue
+        fi
+        rm -rf "$corpus"
+        mkdir -p "$corpus"
+        cp tests/testdata/captured/*.json "$corpus/"
+        status=0
+        timeout --signal=KILL 10 "$bin" "$corpus" -seed=1 -runs="${runs[$name]}" \
+            -max_total_time=8 -rss_limit_mb=4096 -detect_leaks=1 \
+            -artifact_prefix="$fuzz/" >"$log" 2>&1 || status=$?
+        case "$status" in
+        0)
+            # A run cut short by -max_total_time also exits 0; only the
+            # configured count is the fixed run the gate promises.
+            done_runs=$(sed -n 's/^Done \([0-9][0-9]*\) runs in .*/\1/p' "$log")
+            if [ -z "$done_runs" ] || [ "$done_runs" -lt "${runs[$name]}" ]; then
+                echo "$name: ran ${done_runs:-no} of ${runs[$name]} runs before -max_total_time (log: $log)" >&2
+                failed+=("$name")
+            else
+                echo "$name: $(grep -E '^Done ' "$log")"
+            fi
+            ;;
+        137)
+            echo "$name: killed at 10 s" >&2
+            failed+=("$name")
+            ;;
+        *)
+            tail -n 40 "$log" >&2
+            echo "$name: exit $status (log: $log)" >&2
+            failed+=("$name")
+            ;;
+        esac
+    done
+    if [ "${#failed[@]}" -gt 0 ]; then
+        echo "fuzz-ci: failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "fuzz-ci passed: $(echo "$listed" | wc -l) targets"
+
+# Fuzz one target for as long as asked, from a corpus kept between runs in
+# tmp/fuzz/campaign/<name>/ (fuzz-ci rebuilds its own every time):
+# `just fuzz get_email 600`. The fuzz workflow runs it on request when
+# given a target and a duration.
+fuzz name seconds: fuzz-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="tmp/fuzz/bin/fuzz_{{ name }}"
+    test -x "$bin" || { echo "no fuzz target {{ name }}: $(scripts/build_fuzz.sh --list | sed 's/^fuzz_//' | tr '\n' ' ')" >&2; exit 1; }
+    corpus="tmp/fuzz/campaign/{{ name }}"
+    mkdir -p "$corpus"
+    cp -n tests/testdata/captured/*.json "$corpus/"
+    "$bin" "$corpus" -max_total_time={{ seconds }} -rss_limit_mb=4096 -detect_leaks=1 \
+        -artifact_prefix=tmp/fuzz/
+
 # Run unit tests only
 test-unit:
     @echo "Running unit tests..."
@@ -542,6 +680,7 @@ test-parallel:
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat property &
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat compliance &
     testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat stress &
+    testament --backendLogging:off --skipFrom:tests/testament_skip.txt cat memory &
     wait
     echo "All parallel tests passed"
 
@@ -560,7 +699,8 @@ test-report:
 # Requires at least one of Stalwart, James, or Cyrus to be up; every
 # configured target is probed before any shard spawns, so a stale
 # /tmp env file naming a stopped server aborts here rather than
-# failing every live test with a DNS error.
+# failing every live test with a DNS error. Not part of `ci`; the
+# on-request slow-tests and integration workflows cover its halves.
 test-full:
     #!/usr/bin/env bash
     set -m
@@ -701,24 +841,24 @@ test-full:
 # hand-curated prose around generated-looking declarations, and leaving it
 # out would mean the one file most often edited by hand is the one file
 # with no mechanical check on its layout.
-c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c"
+c_sources := "include/*.h ctests/*.c ctests/*.h ctests/support/*.h ctests/unit/*.c ctests/links/*.c ctests/hygiene/*.c ctests/flavour/*.c src/jmap_client/internal/*.c src/jmap_client/internal/*.h examples/jmap-c-cli/*.c fuzz/*.c"
 
 # Format all source files (Nim via nph, C via clang-format)
 fmt: fmt-c
     @echo "Formatting source files..."
-    nph src/ tests/ ctests/
+    nph src/ tests/ ctests/ fuzz/
     @echo "Formatting complete"
 
 # Check formatting without modifying (CI-friendly)
 fmt-check: fmt-c-check
     @echo "Checking formatting..."
-    nph --check src/ tests/ ctests/
+    nph --check src/ tests/ ctests/ fuzz/
     @echo "Formatting check passed"
 
 # Show diff of formatting changes
 fmt-diff:
     @echo "Showing formatting diff..."
-    nph --diff src/ tests/ ctests/
+    nph --diff src/ tests/ ctests/ fuzz/
 
 # Format C sources against the stock LLVM style in .clang-format
 fmt-c:
@@ -762,9 +902,9 @@ lint-isolated:
 # Per-file iteration (not a single transitive pass) so orphan modules — files
 # not yet imported from the library entry point — are also covered; that
 # matches lint-isolated's rationale. --errorMax:0 keeps the compiler going
-# past vendored style noise (vendor/nim-results uses non-NEP1 casing we do
-# not control); vendor/ diagnostics are filtered out and any src/-scoped
-# style error fails the recipe. Tests are deliberately excluded — testament
+# so every style error is listed, and any style error fails the recipe,
+# a dependency's included: it is fixed in that dependency's fork, never
+# filtered here. Tests are deliberately excluded — testament
 # specs use underscored block names (rfc8620_S1_2_... / regression_2026_03_...)
 
 # by convention.
@@ -777,13 +917,13 @@ lint-style:
         xargs -0 -n1 -P"$(nproc)" bash -c '
             file="$1"
             output=$(nim check --errorMax:0 --hints:off --styleCheck:error --hintAsError:Name "$file" 2>&1 || true)
-            src_errors=$(echo "$output" | grep -vE "vendor/.*Error: .* should be" | grep -E "Error: .* should be" || true)
+            src_errors=$(echo "$output" | grep -E "Error: .* should be" || true)
             if [[ -n "$src_errors" ]]; then
                 printf "\n=== FAIL: %s ===\n%s\n" "$file" "$src_errors"
                 exit 1
             fi
         ' --
-    echo "Style check passed (vendor/ diagnostics tolerated)"
+    echo "Style check passed"
 
 # Enforce the public/internal boundary (A1, P5). Fails CI on any
 # `import jmap_client/internal/...` outside src/jmap_client/** or
@@ -835,6 +975,66 @@ lint-banned-imports:
     @echo "Running H22 banned-import lint..."
     nim r --hints:off --warnings:off tests/lint/h22_banned_imports.nim
     @echo "H22 banned-import lint passed"
+
+# H23 reader modules. The typed reader is impure and reached only through
+# the pure doors: a read_*.nim module is imported only by another reader
+# module or a door; nothing under src/ casts effects away; readers, doors
+# and the scanner hold no cast and no std/json, and start with their push
+# pragma; no file under src/ calls parseJson.
+lint-reader-modules:
+    @echo "Running H23 reader-module lint..."
+    nim r --hints:off --warnings:off tests/lint/h23_reader_modules.nim
+    @echo "H23 reader-module lint passed"
+
+# H24 one results. Nim drops a repeated --path and lets the last new one
+# win, so a stray copy of `results` on the search path silently replaces
+# the pinned fork. The probe imports every decode dependency; exactly one
+# results.nim may be processed, it must come from a nimble package
+# directory, and that directory must be the one nimble.lock names (nimble
+# keeps every installed copy, so the package name alone does not tell
+# the fork from upstream). json_serialization/pkg/results.nim is that
+# package's adapter module, not a copy of `results`, so it is not counted.
+lint-one-results:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "Running H24 one-results lint..."
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    if ! nim c --compileOnly --processing:filenames --listFullPaths:on \
+        --nimcache:"$tmp/nimcache" tests/lint/h24_deps_probe.nim \
+        > "$tmp/compile.log" 2>&1; then
+        cat "$tmp/compile.log"
+        echo "H24: the dependency probe does not compile" >&2
+        exit 1
+    fi
+    grep -E '/results\.nim' "$tmp/compile.log" \
+        | grep -v '/json_serialization/pkg/' > "$tmp/results.txt" || true
+    test -s "$tmp/results.txt" || { echo "H24: no results.nim was processed" >&2; exit 1; }
+    count="$(wc -l < "$tmp/results.txt")"
+    if [ "$count" -ne 1 ]; then
+        cat "$tmp/results.txt"
+        echo "H24: $count results.nim files processed, expected exactly one" >&2
+        exit 1
+    fi
+    file="$(sed -E 's|.* (/[^ ]*/results\.nim)( .*)?$|\1|' "$tmp/results.txt")"
+    dir="$(dirname "$file")"
+    nimble path results > "$tmp/pkgs.txt"
+    test -s "$tmp/pkgs.txt" || { echo "H24: nimble knows no results package" >&2; exit 1; }
+    if ! grep -qxF -- "$dir" "$tmp/pkgs.txt"; then
+        echo "H24: $file is not in a nimble package directory:" >&2
+        cat "$tmp/pkgs.txt" >&2
+        exit 1
+    fi
+    sum="$(jq -er '.packages.results.checksums.sha1' nimble.lock)"
+    url="$(jq -er '.packages.results.url' nimble.lock)"
+    case "$(basename "$dir")" in
+    *-"$sum") ;;
+    *)
+        echo "H24: $file is not the locked package (checksum $sum, $url)" >&2
+        exit 1
+        ;;
+    esac
+    echo "H24 one-results lint passed: $file ($url)"
 
 # Regenerate the closed-set module-paths snapshot from the
 # filesystem. Developer convenience for legitimate path changes —
@@ -934,7 +1134,7 @@ freeze-api: _api-oracle
     @echo "Regenerating tests/wire_contract/public-api.txt..."
     @mkdir -p tests/wire_contract
     @API_ORACLE_MODE=api /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim \
+      --path:src scripts/api_probe.nim \
       > tests/wire_contract/public-api.txt.new
     @mv tests/wire_contract/public-api.txt.new tests/wire_contract/public-api.txt
     @echo "Snapshot regenerated. Review the diff before committing."
@@ -945,7 +1145,7 @@ freeze-api: _api-oracle
 lint-public-api: _api-oracle
     @echo "Running H16 public-API snapshot lint..."
     @API_ORACLE_MODE=api /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim > /tmp/jmap_api_live.txt
+      --path:src scripts/api_probe.nim > /tmp/jmap_api_live.txt
     nim r --hints:off --warnings:off tests/lint/h16_public_api_snapshot.nim /tmp/jmap_api_live.txt
     @echo "H16 public-API snapshot lint passed"
 
@@ -956,7 +1156,7 @@ freeze-type-shapes: _api-oracle
     @echo "Regenerating tests/wire_contract/type-shapes.txt..."
     @mkdir -p tests/wire_contract
     @API_ORACLE_MODE=type-shapes /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim \
+      --path:src scripts/api_probe.nim \
       > tests/wire_contract/type-shapes.txt.new
     @mv tests/wire_contract/type-shapes.txt.new tests/wire_contract/type-shapes.txt
     @echo "Snapshot regenerated. Review the diff before committing."
@@ -966,7 +1166,7 @@ freeze-type-shapes: _api-oracle
 lint-type-shapes: _api-oracle
     @echo "Running H17 type-shape snapshot lint..."
     @API_ORACLE_MODE=type-shapes /tmp/jmap_api_oracle check --mm:arc --threads:on --panics:on \
-      --path:src --path:vendor/nim-results scripts/api_probe.nim > /tmp/jmap_shapes_live.txt
+      --path:src scripts/api_probe.nim > /tmp/jmap_shapes_live.txt
     nim r --hints:off --warnings:off tests/lint/h17_type_shape_snapshot.nim /tmp/jmap_shapes_live.txt
     @echo "H17 type-shape snapshot lint passed"
 
@@ -1048,7 +1248,7 @@ analyse:
 analyze: analyse
 
 # Run all code quality checks
-check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports analyse
+check: fmt-check lint-nim-version lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes lint-c-header lint-c-header-snapshot lint-c-header-types lint-banned-imports lint-reader-modules analyse
     @echo "All quality checks passed"
 
 # =============================================================================
@@ -1061,8 +1261,10 @@ reuse:
     reuse lint
     @echo "REUSE compliance check passed"
 
-# Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
+# Run full CI pipeline locally (mirrors .github/workflows/ci.yml). Fast
+# gates and tests only: test-slow-decode, fuzz-ci, test-full and
+# test-integration stay out, each with its own on-request workflow.
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"
@@ -1228,7 +1430,8 @@ jmap-logs:
 # --- Test recipes -------------------------------------------------------------
 # Run live integration tests against every configured JMAP target
 # (Stalwart, James, Cyrus). Requires 'just jmap-up' (or per-server
-# variants). Each test iterates ``forEachLiveTarget(target):`` so a
+# variants). Not part of `ci`: it runs here or through the on-request
+# .github/workflows/integration.yml. Each test iterates ``forEachLiveTarget(target):`` so a
 # single testament invocation exercises every configured target;
 # failures attribute to a specific server via the ``[stalwart]`` /
 # ``[james]`` / ``[cyrus]`` suffix that ``mlive.assertOn`` injects

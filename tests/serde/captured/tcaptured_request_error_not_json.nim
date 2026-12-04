@@ -21,8 +21,8 @@ import ./mloader
 import ../../mtestblock
 
 testCase tcapturedRequestErrorNotJson:
-  let j = loadCapturedFixture("request-error-not-json-stalwart")
-  let re = RequestError.fromJson(j).expect("RequestError.fromJson")
+  let text = loadCapturedText("request-error-not-json-stalwart")
+  let re = RequestError.fromWireText(text).expect("RequestError.fromJson")
   doAssert re.rawType == "urn:ietf:params:jmap:error:notRequest",
     "Stalwart 0.15.5 returns notRequest for non-JSON input (RFC mandates notJSON); " &
       "got " & re.rawType

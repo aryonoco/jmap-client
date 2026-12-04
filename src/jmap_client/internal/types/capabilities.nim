@@ -9,12 +9,12 @@
 
 import std/hashes
 import std/strutils
-import std/sets
-from std/json import JsonNode, newJObject, `$`
 
 import results
 
 import ./validation
+import ./raw_json
+import ./wire_containers
 import ./primitives
 import ./collation
 export collation
@@ -66,7 +66,7 @@ type CoreCapabilities* {.ruleOff: "objects".} = object
   maxCallsInRequest*: UnsignedInt ## max method calls per single API request
   maxObjectsInGet*: UnsignedInt ## max objects per single /get call
   maxObjectsInSet*: UnsignedInt ## max create/update/destroy per /set call
-  collationAlgorithms*: HashSet[CollationAlgorithm]
+  collationAlgorithms*: WireSet[CollationAlgorithm]
     ## RFC 4790 collation algorithm identifiers advertised by the server
 
 func parseCoreCapabilities*(
@@ -77,7 +77,7 @@ func parseCoreCapabilities*(
     maxCallsInRequest: UnsignedInt,
     maxObjectsInGet: UnsignedInt,
     maxObjectsInSet: UnsignedInt,
-    collationAlgorithms: HashSet[CollationAlgorithm],
+    collationAlgorithms: WireSet[CollationAlgorithm],
 ): Result[CoreCapabilities, ValidationError] =
   ## Inputs are already typed (``UnsignedInt`` is a validated distinct).
   ## Returns ``ok`` unconditionally; the ``Result`` shape matches the
@@ -101,7 +101,7 @@ type ServerCapability* {.ruleOff: "objects".} = object
   ## kind↔uri consistency is parseServerCapability-guaranteed (Tier-C).
   ## The typed ``core`` arm stays public: ``CoreCapabilities`` carries its
   ## own validated shape, so exposing it cannot forge an illegal value. The
-  ## raw ``JsonNode`` vendor arms stay sealed (H1b/P15/P16): a public raw
+  ## raw ``RawJson`` vendor arms stay sealed (H1b/P15/P16): a public raw
   ## arm would reopen construction and bypass parseServerCapability's
   ## kind↔uri invariant. Read vendor payloads via ``asRawData``.
   ## Threading: value type, immutable after construction, freely
@@ -117,24 +117,23 @@ type ServerCapability* {.ruleOff: "objects".} = object
   of ckVacationResponse:
     discard
   of ckWebsocket:
-    rawWebsocketData: JsonNode ## P19 exception (A22b): RFC 8887 forward-compat
+    rawWebsocketData: RawJson ## RFC 8887 forward-compat
   of ckMdn:
-    rawMdnData: JsonNode ## P19 exception (A22b): RFC 9007 forward-compat
+    rawMdnData: RawJson ## RFC 9007 forward-compat
   of ckSmimeVerify:
-    rawSmimeVerifyData: JsonNode
-      ## P19 exception (A22b): no published RFC, forward-compat
+    rawSmimeVerifyData: RawJson ## no published RFC, forward-compat
   of ckBlob:
-    rawBlobData: JsonNode ## P19 exception (A22b): no published RFC, forward-compat
+    rawBlobData: RawJson ## no published RFC, forward-compat
   of ckQuota:
-    rawQuotaData: JsonNode ## P19 exception (A22b): RFC 8909 forward-compat
+    rawQuotaData: RawJson ## RFC 8909 forward-compat
   of ckContacts:
-    rawContactsData: JsonNode ## P19 exception (A22b): no published RFC, forward-compat
+    rawContactsData: RawJson ## no published RFC, forward-compat
   of ckCalendars:
-    rawCalendarsData: JsonNode ## P19 exception (A22b): no published RFC, forward-compat
+    rawCalendarsData: RawJson ## no published RFC, forward-compat
   of ckSieve:
-    rawSieveData: JsonNode ## P19 exception (A22b): no published RFC, forward-compat
+    rawSieveData: RawJson ## no published RFC, forward-compat
   of ckUnknown:
-    rawUnknownData: JsonNode ## P19 exception (A22b): vendor URN forward-compat
+    rawUnknownData: RawJson ## vendor URN forward-compat
 
 func asCoreCapabilities*(c: ServerCapability): Opt[CoreCapabilities] =
   ## Some only when kind == ckCore; none for every other arm.
@@ -145,13 +144,13 @@ func asCoreCapabilities*(c: ServerCapability): Opt[CoreCapabilities] =
       ckBlob, ckQuota, ckContacts, ckCalendars, ckSieve, ckUnknown:
     Opt.none(CoreCapabilities)
 
-func asRawData*(c: ServerCapability): Opt[JsonNode] =
+func asRawData*(c: ServerCapability): Opt[RawJson] =
   ## Some for every ``xxxData``-bearing arm; none for ckCore and the
   ## three discard arms (ckMail / ckSubmission / ckVacationResponse —
   ## RFC 8621 §1.3 declares them empty at session scope).
   case c.kind
   of ckCore, ckMail, ckSubmission, ckVacationResponse:
-    Opt.none(JsonNode)
+    Opt.none(RawJson)
   of ckWebsocket:
     Opt.some(c.rawWebsocketData)
   of ckMdn:
@@ -172,13 +171,13 @@ func asRawData*(c: ServerCapability): Opt[JsonNode] =
     Opt.some(c.rawUnknownData)
 
 func parseServerCapability*(
-    uri: string, core: Opt[CoreCapabilities], rawData: Opt[JsonNode]
+    uri: string, core: Opt[CoreCapabilities], rawData: Opt[RawJson]
 ): Result[ServerCapability, ValidationError] =
   ## URI dispatches to the arm. ckCore requires ``core.isSome`` (strict).
   ## Discard arms (ckMail/ckSubmission/ckVacationResponse) silently drop
   ## any provided payload (Postel-receive: RFC 8621 §1.3 declares them
-  ## empty at session scope). ``rawData``-bearing arms substitute
-  ## ``newJObject()`` when ``rawData.isNone``.
+  ## empty at session scope). ``rawData``-bearing arms hold the text
+  ## ``{}`` when ``rawData.isNone``.
   case parseCapabilityKind(uri)
   of ckCore:
     let coreVal = core.valueOr:
@@ -194,39 +193,39 @@ func parseServerCapability*(
     ok(ServerCapability(kind: ckVacationResponse, uri: uri))
   of ckWebsocket:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckWebsocket, uri: uri, rawWebsocketData: d))
   of ckMdn:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckMdn, uri: uri, rawMdnData: d))
   of ckSmimeVerify:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckSmimeVerify, uri: uri, rawSmimeVerifyData: d))
   of ckBlob:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckBlob, uri: uri, rawBlobData: d))
   of ckQuota:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckQuota, uri: uri, rawQuotaData: d))
   of ckContacts:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckContacts, uri: uri, rawContactsData: d))
   of ckCalendars:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckCalendars, uri: uri, rawCalendarsData: d))
   of ckSieve:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckSieve, uri: uri, rawSieveData: d))
   of ckUnknown:
     let d = rawData.valueOr:
-      newJObject()
+      rawEmptyObject()
     ok(ServerCapability(kind: ckUnknown, uri: uri, rawUnknownData: d))
 
 func `==`*(a, b: ServerCapability): bool =
@@ -249,63 +248,63 @@ func `==`*(a, b: ServerCapability): bool =
   of ckWebsocket:
     case b.kind
     of ckWebsocket:
-      $a.rawWebsocketData == $b.rawWebsocketData
+      a.rawWebsocketData == b.rawWebsocketData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckMdn, ckSmimeVerify, ckBlob,
         ckQuota, ckContacts, ckCalendars, ckSieve, ckUnknown:
       false
   of ckMdn:
     case b.kind
     of ckMdn:
-      $a.rawMdnData == $b.rawMdnData
+      a.rawMdnData == b.rawMdnData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckSmimeVerify,
         ckBlob, ckQuota, ckContacts, ckCalendars, ckSieve, ckUnknown:
       false
   of ckSmimeVerify:
     case b.kind
     of ckSmimeVerify:
-      $a.rawSmimeVerifyData == $b.rawSmimeVerifyData
+      a.rawSmimeVerifyData == b.rawSmimeVerifyData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn, ckBlob,
         ckQuota, ckContacts, ckCalendars, ckSieve, ckUnknown:
       false
   of ckBlob:
     case b.kind
     of ckBlob:
-      $a.rawBlobData == $b.rawBlobData
+      a.rawBlobData == b.rawBlobData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckQuota, ckContacts, ckCalendars, ckSieve, ckUnknown:
       false
   of ckQuota:
     case b.kind
     of ckQuota:
-      $a.rawQuotaData == $b.rawQuotaData
+      a.rawQuotaData == b.rawQuotaData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckBlob, ckContacts, ckCalendars, ckSieve, ckUnknown:
       false
   of ckContacts:
     case b.kind
     of ckContacts:
-      $a.rawContactsData == $b.rawContactsData
+      a.rawContactsData == b.rawContactsData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckBlob, ckQuota, ckCalendars, ckSieve, ckUnknown:
       false
   of ckCalendars:
     case b.kind
     of ckCalendars:
-      $a.rawCalendarsData == $b.rawCalendarsData
+      a.rawCalendarsData == b.rawCalendarsData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckBlob, ckQuota, ckContacts, ckSieve, ckUnknown:
       false
   of ckSieve:
     case b.kind
     of ckSieve:
-      $a.rawSieveData == $b.rawSieveData
+      a.rawSieveData == b.rawSieveData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckBlob, ckQuota, ckContacts, ckCalendars, ckUnknown:
       false
   of ckUnknown:
     case b.kind
     of ckUnknown:
-      $a.rawUnknownData == $b.rawUnknownData
+      a.rawUnknownData == b.rawUnknownData
     of ckCore, ckMail, ckSubmission, ckVacationResponse, ckWebsocket, ckMdn,
         ckSmimeVerify, ckBlob, ckQuota, ckContacts, ckCalendars, ckSieve:
       false
@@ -315,9 +314,7 @@ func `$`*(c: ServerCapability): string =
   "ServerCapability(uri=" & c.uri & " kind=" & $c.kind & ")"
 
 func hash*(c: ServerCapability): Hash =
-  ## Arm-dispatched hash. ``JsonNode`` has no stdlib ``hash``; rendering
-  ## via ``$`` then hashing preserves structural equivalence at the cost
-  ## of one serialisation per hash. Hash sites are diagnostic, not hot.
+  ## Arm-dispatched hash over the raw arms' octets, agreeing with ``==``.
   var h: Hash = 0
   h = h !& hash(c.uri)
   h = h !& hash(c.kind)
@@ -327,23 +324,23 @@ func hash*(c: ServerCapability): Hash =
   of ckMail, ckSubmission, ckVacationResponse:
     discard
   of ckWebsocket:
-    h = h !& hash($c.rawWebsocketData)
+    h = h !& hash(c.rawWebsocketData.text)
   of ckMdn:
-    h = h !& hash($c.rawMdnData)
+    h = h !& hash(c.rawMdnData.text)
   of ckSmimeVerify:
-    h = h !& hash($c.rawSmimeVerifyData)
+    h = h !& hash(c.rawSmimeVerifyData.text)
   of ckBlob:
-    h = h !& hash($c.rawBlobData)
+    h = h !& hash(c.rawBlobData.text)
   of ckQuota:
-    h = h !& hash($c.rawQuotaData)
+    h = h !& hash(c.rawQuotaData.text)
   of ckContacts:
-    h = h !& hash($c.rawContactsData)
+    h = h !& hash(c.rawContactsData.text)
   of ckCalendars:
-    h = h !& hash($c.rawCalendarsData)
+    h = h !& hash(c.rawCalendarsData.text)
   of ckSieve:
-    h = h !& hash($c.rawSieveData)
+    h = h !& hash(c.rawSieveData.text)
   of ckUnknown:
-    h = h !& hash($c.rawUnknownData)
+    h = h !& hash(c.rawUnknownData.text)
   !$h
 
 func hasCollation*(c: CoreCapabilities, algorithm: CollationAlgorithm): bool =

@@ -21,9 +21,14 @@ proc resolveInbox(ctx: CliContext): JmapResult[Opt[Id]] =
   ## Mailbox/get outcome onto the rail (a method error rides through `?`); an
   ## absent Inbox surfaces as `none`, which the caller treats as a soft failure.
   let resp = ?ctx.client.getMailboxes(ctx.mailAccount)
+  # The Inbox may be the record that would not decode, so a failure is
+  # reported as such, never as an Inbox that is not there.
+  if reportFailures(resp.failures) != 0:
+    return ok(Opt.none(Id))
   for mb in resp.list:
     if mb.isInbox: # role predicate — replaces the role.kind == mrInbox idiom
       return ok(Opt.some(mb.id))
+  stderr.writeLine "no Inbox mailbox resolvable"
   ok(Opt.none(Id))
 
 proc viaOneShot(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
@@ -42,13 +47,12 @@ proc viaOneShot(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
   echo "query matched ", $res.query.ids.len, ", got ", $res.get.list.len, " emails"
   for e in res.get.list: # full Email — subject is Opt[string]
     echo e.subject.valueOr("(no subject)")
-  ok(0)
+  ok(reportFailures(res.get.failures))
 
 proc queryInbox(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
   let inbox = ?resolveInbox(ctx)
   let inboxId = inbox.valueOr:
-    stderr.writeLine "no Inbox mailbox resolvable"
-    return ok(1)
+    return ok(1) # resolveInbox already explained the absence or the failure
 
   # Filter: in Inbox, optionally lacking $seen. Every field is Opt-wrapped.
   var cond = EmailFilterCondition(inMailbox: Opt.some(inboxId))
@@ -110,7 +114,7 @@ proc queryInbox(ctx: CliContext, unreadOnly: bool): JmapResult[int] =
             "(no sender)"
         let preview = pe.preview.valueOr("") # Opt[string]
         echo idStr, "  thread=", tid, "  ", sender, "  ", subject, "  ", preview
-      ok(0)
+      ok(reportFailures(gOutcome.value.failures))
 
 proc queryImpl(args: seq[string]): JmapResult[int] =
   let unreadOnly = "--unread" in args

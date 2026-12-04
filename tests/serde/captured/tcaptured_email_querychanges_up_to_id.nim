@@ -18,12 +18,12 @@ import ../../mtestblock
 
 testCase tcapturedEmailQueryChangesUpToId:
   let j = loadCapturedFixture("email-querychanges-up-to-id-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Email/queryChanges",
     "fixture is the upToId Email/queryChanges leg; got " & inv.rawName
-  let qcResp = QueryChangesResponse[Email].fromJson(inv.arguments).expect(
+  let qcResp = QueryChangesResponse[Email].fromWire(resp.argumentsNode(0)).expect(
       "QueryChangesResponse[Email].fromJson"
     )
   doAssert ($qcResp.oldQueryState).len > 0, "oldQueryState must be populated"

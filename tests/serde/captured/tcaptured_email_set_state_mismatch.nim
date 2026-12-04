@@ -16,13 +16,13 @@ import ../../mtestblock
 
 testCase tcapturedEmailSetStateMismatch:
   let j = loadCapturedFixture("email-set-state-mismatch-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error",
     "method-level errors arrive under the literal rawName 'error' (got " & inv.rawName &
       ")"
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.kind == metStateMismatch,
     "errorType must project as metStateMismatch (got " & $me.kind & ", rawType=" &
       me.rawType & ")"

@@ -9,8 +9,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
@@ -20,13 +18,14 @@ const TruncationCap = 64
 
 testCase tcapturedEmailGetMaxBodyValueBytesTruncated:
   forEachCapturedServer("email-get-max-body-value-bytes-truncated", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 1
     let inv = resp.methodResponses[0]
     doAssert inv.rawName == "Email/get"
 
-    let getResp =
-      GetResponse[Email].fromJson(inv.arguments).expect("GetResponse[Email].fromJson")
+    let getResp = GetResponse[Email].fromWire(resp.argumentsNode(0)).expect(
+        "GetResponse[Email].fromJson"
+      )
     doAssert getResp.list.len == 1, "captured Email/get must carry one record"
     let email = getResp.list[0]
     doAssert email.bodyValues.len >= 1,

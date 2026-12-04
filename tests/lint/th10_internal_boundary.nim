@@ -7,7 +7,9 @@
 ## ``src/jmap_client/`` (the package itself), ``tests/`` (allowed to
 ## reach private helpers), and ``scripts/`` (library tooling such as
 ## A12's ``freeze_error_messages`` regenerator, which legitimately needs
-## the L1 constructors to build the snapshot corpus). Any other
+## the L1 constructors to build the snapshot corpus), and ``fuzz/`` (the
+## fuzz targets, which drive the internal decoders directly and are never
+## part of the shipped library). Any other
 ## location — examples, external consumers, sample apps, downstream
 ## code that lands in this repo — fails CI with a pointer to A1 / P5.
 ##
@@ -18,7 +20,7 @@ import std/[os, strutils]
 const
   RepoRoot = currentSourcePath().parentDir.parentDir.parentDir
   ForbiddenPrefixes = ["import jmap_client/internal/", "from jmap_client/internal/"]
-  AllowedRoots = ["src" / "jmap_client", "tests", "scripts"]
+  AllowedRoots = ["src" / "jmap_client", "tests", "scripts", "fuzz"]
 
 proc isAllowed(path: string): bool =
   ## True when ``path`` lives under one of ``AllowedRoots``. Used to
@@ -58,7 +60,7 @@ proc main() =
       continue
     if isAllowed(path):
       continue
-    if "vendor" in path or ".nim-reference" in path or "scripts/output" in path:
+    if ".nim-reference" in path or "scripts/output" in path:
       continue
     violations.add scanFile(path)
   if violations.len > 0:

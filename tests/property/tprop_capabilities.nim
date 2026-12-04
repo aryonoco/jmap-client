@@ -5,7 +5,6 @@
 
 import std/json
 import std/random
-import std/sets
 
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/primitives
@@ -75,7 +74,7 @@ testCase propServerCapabilityCoreHasCoreData:
     of ckWebsocket, ckMdn, ckSmimeVerify, ckBlob, ckQuota, ckContacts, ckCalendars,
         ckSieve, ckUnknown:
       doAssert sc.asRawData().isSome
-      doAssert sc.asRawData().get() != nil
+      doAssert parseJson(sc.asRawData().get().text) != nil
 
 testCase propCoreCapabilitiesHasCollationConsistency:
   checkProperty "hasCollation agrees with set membership":

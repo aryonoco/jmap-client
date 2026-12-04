@@ -14,7 +14,6 @@
 ## guarded on ``loadLiveTestTargets().isOk`` so the file joins testament's
 ## megatest cleanly under ``just test-full`` when env vars are absent.
 
-import std/sets
 import std/tables
 import std/times
 
@@ -180,7 +179,7 @@ testCase tEmailBobReceivesAliceDeliveryLive:
       ) & ")"
 
     assertOn target, email.mailboxIds.isSome, "Email/get must include mailboxIds"
-    let mbIds = email.mailboxIds.unsafeGet.toHashSet
+    let mbIds = email.mailboxIds.unsafeGet.toWireSet
     assertOn target,
       bobInboxId in mbIds,
       "delivered email must reside in bob's inbox mailbox (mailboxIds=" & $mbIds & ")"

@@ -9,7 +9,6 @@
 {.push raises: [].}
 
 import std/json
-import std/tables
 
 import jmap_client
 import jmap_client/internal/protocol/methods
@@ -142,7 +141,7 @@ testCase emailImportRequestTooLarge:
 
 testCase emailSetForbiddenOnCreate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotCreatedJson("forbidden"))
+    .fromWire(setNotCreatedJson("forbidden"))
     .get()
   let k = makeCreationId("k1")
   doAssert k in r.createResults
@@ -151,7 +150,7 @@ testCase emailSetForbiddenOnCreate:
 
 testCase emailSetForbiddenOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("forbidden"))
+    .fromWire(setNotUpdatedJson("forbidden"))
     .get()
   let id = makeId("e1")
   doAssert id in r.updateResults
@@ -160,7 +159,7 @@ testCase emailSetForbiddenOnUpdate:
 
 testCase emailSetForbiddenOnDestroy:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotDestroyedJson("forbidden"))
+    .fromWire(setNotDestroyedJson("forbidden"))
     .get()
   let id = makeId("e1")
   doAssert id in r.destroyResults
@@ -168,14 +167,14 @@ testCase emailSetForbiddenOnDestroy:
   assertEq r.destroyResults[id].error.kind, setForbidden
 
 testCase emailCopyForbiddenOnCreate:
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("forbidden")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("forbidden")).get()
   let k = makeCreationId("k1")
   doAssert k in r.createResults
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setForbidden
 
 testCase emailImportForbiddenOnCreate:
-  let r = EmailImportResponse.fromJson(importNotCreatedJson("forbidden")).get()
+  let r = EmailImportResponse.fromWire(importNotCreatedJson("forbidden")).get()
   let k = makeCreationId("k1")
   doAssert k in r.createResults
   doAssert r.createResults[k].isErr
@@ -185,7 +184,7 @@ testCase emailImportForbiddenOnCreate:
 
 testCase emailSetOverQuotaOnCreate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotCreatedJson("overQuota"))
+    .fromWire(setNotCreatedJson("overQuota"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -193,18 +192,18 @@ testCase emailSetOverQuotaOnCreate:
 
 testCase emailSetOverQuotaOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("overQuota"))
+    .fromWire(setNotUpdatedJson("overQuota"))
     .get()
   assertEq r.updateResults[makeId("e1")].error.kind, setOverQuota
 
 testCase emailCopyOverQuotaOnCreate:
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("overQuota")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("overQuota")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setOverQuota
 
 testCase emailImportOverQuotaOnCreate:
-  let r = EmailImportResponse.fromJson(importNotCreatedJson("overQuota")).get()
+  let r = EmailImportResponse.fromWire(importNotCreatedJson("overQuota")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setOverQuota
@@ -213,7 +212,7 @@ testCase emailImportOverQuotaOnCreate:
 
 testCase emailSetTooLargeOnCreate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotCreatedJson("tooLarge"))
+    .fromWire(setNotCreatedJson("tooLarge"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -221,18 +220,18 @@ testCase emailSetTooLargeOnCreate:
 
 testCase emailSetTooLargeOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("tooLarge"))
+    .fromWire(setNotUpdatedJson("tooLarge"))
     .get()
   assertEq r.updateResults[makeId("e1")].error.kind, setTooLarge
 
 testCase emailCopyTooLargeOnCreate:
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("tooLarge")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("tooLarge")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setTooLarge
 
 testCase emailImportTooLargeOnCreate:
-  let r = EmailImportResponse.fromJson(importNotCreatedJson("tooLarge")).get()
+  let r = EmailImportResponse.fromWire(importNotCreatedJson("tooLarge")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setTooLarge
@@ -241,20 +240,20 @@ testCase emailImportTooLargeOnCreate:
 
 testCase emailSetRateLimitOnCreate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotCreatedJson("rateLimit"))
+    .fromWire(setNotCreatedJson("rateLimit"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setRateLimit
 
 testCase emailCopyRateLimitOnCreate:
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("rateLimit")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("rateLimit")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setRateLimit
 
 testCase emailImportRateLimitOnCreate:
-  let r = EmailImportResponse.fromJson(importNotCreatedJson("rateLimit")).get()
+  let r = EmailImportResponse.fromWire(importNotCreatedJson("rateLimit")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setRateLimit
@@ -263,19 +262,19 @@ testCase emailImportRateLimitOnCreate:
 
 testCase emailSetNotFoundOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("notFound"))
+    .fromWire(setNotUpdatedJson("notFound"))
     .get()
   assertEq r.updateResults[makeId("e1")].error.kind, setNotFound
 
 testCase emailSetNotFoundOnDestroy:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotDestroyedJson("notFound"))
+    .fromWire(setNotDestroyedJson("notFound"))
     .get()
   assertEq r.destroyResults[makeId("e1")].error.kind, setNotFound
 
 testCase emailCopyNotFoundOnCreate:
   ## RFC 8621 §4.7 blobId-not-found path.
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("notFound")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("notFound")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setNotFound
@@ -284,7 +283,7 @@ testCase emailCopyNotFoundOnCreate:
 
 testCase emailSetInvalidPatchOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("invalidPatch"))
+    .fromWire(setNotUpdatedJson("invalidPatch"))
     .get()
   assertEq r.updateResults[makeId("e1")].error.kind, setInvalidPatch
 
@@ -292,7 +291,7 @@ testCase emailSetInvalidPatchOnUpdate:
 
 testCase emailSetWillDestroyOnUpdate:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotUpdatedJson("willDestroy"))
+    .fromWire(setNotUpdatedJson("willDestroy"))
     .get()
   assertEq r.updateResults[makeId("e1")].error.kind, setWillDestroy
 
@@ -307,7 +306,7 @@ testCase emailSetInvalidPropertiesOnCreate:
     "newState": "s1",
     "notCreated": {"k1": {"type": "invalidProperties", "properties": ["subject"]}},
   }
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setInvalidProperties
@@ -318,7 +317,7 @@ testCase emailSetInvalidPropertiesOnUpdate:
     "newState": "s1",
     "notUpdated": {"e1": {"type": "invalidProperties", "properties": ["from"]}},
   }
-  let r = SetResponse[EmailCreatedItem, PartialEmail].fromJson(node).get()
+  let r = SetResponse[EmailCreatedItem, PartialEmail].fromWire(node).get()
   assertEq r.updateResults[makeId("e1")].error.kind, setInvalidProperties
 
 testCase emailCopyInvalidPropertiesOnCreate:
@@ -328,7 +327,7 @@ testCase emailCopyInvalidPropertiesOnCreate:
     "newState": "s1",
     "notCreated": {"k1": {"type": "invalidProperties", "properties": ["mailboxIds"]}},
   }
-  let r = CopyResponse[EmailCreatedItem].fromJson(node).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setInvalidProperties
@@ -339,7 +338,7 @@ testCase emailImportInvalidPropertiesOnCreate:
     "newState": "s1",
     "notCreated": {"k1": {"type": "invalidProperties", "properties": ["blobId"]}},
   }
-  let r = EmailImportResponse.fromJson(node).get()
+  let r = EmailImportResponse.fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setInvalidProperties
@@ -356,20 +355,20 @@ testCase emailImportInvalidPropertiesOnCreate:
 
 testCase emailSetSingletonParsesButNotEmittable:
   let r = SetResponse[EmailCreatedItem, PartialEmail]
-    .fromJson(setNotCreatedJson("singleton"))
+    .fromWire(setNotCreatedJson("singleton"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setSingleton
 
 testCase emailCopySingletonParsesButNotEmittable:
-  let r = CopyResponse[EmailCreatedItem].fromJson(copyNotCreatedJson("singleton")).get()
+  let r = CopyResponse[EmailCreatedItem].fromWire(copyNotCreatedJson("singleton")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setSingleton
 
 testCase emailImportSingletonParsesButNotEmittable:
-  let r = EmailImportResponse.fromJson(importNotCreatedJson("singleton")).get()
+  let r = EmailImportResponse.fromWire(importNotCreatedJson("singleton")).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setSingleton
@@ -456,7 +455,7 @@ testCase emailSubmissionSetInvalidEmailOnCreate:
     "notCreated": {"k1": {"type": "invalidEmail", "properties": ["emailId"]}},
   }
   let r =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node).get()
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setInvalidEmail
@@ -470,14 +469,14 @@ testCase emailSubmissionSetTooManyRecipientsOnCreate:
     "notCreated": {"k1": {"type": "tooManyRecipients", "maxRecipients": 50}},
   }
   let r =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node).get()
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setTooManyRecipients
 
 testCase emailSubmissionSetNoRecipientsOnCreate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotCreatedJson("noRecipients"))
+    .fromWire(setNotCreatedJson("noRecipients"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -490,14 +489,14 @@ testCase emailSubmissionSetInvalidRecipientsOnCreate:
     "notCreated": {"k1": {"type": "invalidRecipients", "invalidRecipients": ["bogus@"]}},
   }
   let r =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node).get()
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setInvalidRecipients
 
 testCase emailSubmissionSetForbiddenMailFromOnCreate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotCreatedJson("forbiddenMailFrom"))
+    .fromWire(setNotCreatedJson("forbiddenMailFrom"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -505,7 +504,7 @@ testCase emailSubmissionSetForbiddenMailFromOnCreate:
 
 testCase emailSubmissionSetForbiddenFromOnCreate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotCreatedJson("forbiddenFrom"))
+    .fromWire(setNotCreatedJson("forbiddenFrom"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -513,7 +512,7 @@ testCase emailSubmissionSetForbiddenFromOnCreate:
 
 testCase emailSubmissionSetForbiddenToSendOnCreate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotCreatedJson("forbiddenToSend"))
+    .fromWire(setNotCreatedJson("forbiddenToSend"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -528,7 +527,7 @@ testCase emailSubmissionSetTooLargeOnCreate:
     "notCreated": {"k1": {"type": "tooLarge", "maxSize": 1048576}},
   }
   let r =
-    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromJson(node).get()
+    SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission].fromWire(node).get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
   assertEq r.createResults[k].error.kind, setTooLarge
@@ -541,7 +540,7 @@ testCase emailSubmissionSetCannotUnsendOnUpdate:
   ## test — without it the update-only applicability of setCannotUnsend is
   ## untested at the protocol tier.
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotUpdatedJson("cannotUnsend"))
+    .fromWire(setNotUpdatedJson("cannotUnsend"))
     .get()
   let id = makeId("e1") # matches the "e1" key in setNotUpdatedJson
   doAssert id in r.updateResults
@@ -560,7 +559,7 @@ testCase emailSubmissionSetCannotUnsendOnUpdate:
 
 testCase emailSubmissionSetSingletonParsesButNotEmittableOnCreate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotCreatedJson("singleton"))
+    .fromWire(setNotCreatedJson("singleton"))
     .get()
   let k = makeCreationId("k1")
   doAssert r.createResults[k].isErr
@@ -568,7 +567,7 @@ testCase emailSubmissionSetSingletonParsesButNotEmittableOnCreate:
 
 testCase emailSubmissionSetSingletonParsesButNotEmittableOnUpdate:
   let r = SetResponse[EmailSubmissionCreatedItem, PartialEmailSubmission]
-    .fromJson(setNotUpdatedJson("singleton"))
+    .fromWire(setNotUpdatedJson("singleton"))
     .get()
   let id = makeId("e1")
   doAssert id in r.updateResults

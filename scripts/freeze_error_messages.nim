@@ -20,6 +20,9 @@ import jmap_client/internal/types/errors
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/protocol/jmap_error
+import jmap_client/internal/protocol/decode_errors
+import jmap_client/internal/serialisation/serde
+import jmap_client/internal/serialisation/serde_diagnostics
 
 proc emit(label, message: string) =
   echo "[" & label & "]"
@@ -101,6 +104,8 @@ proc main() =
   emit("transportError(tekTimeout, \"operation timed out\")", te3.message)
   let te4 = httpStatusError(503, "Service Unavailable")
   emit("httpStatusError(503, \"Service Unavailable\")", te4.message)
+  let te5 = sizeLimitExceeded("response body", 1001, 1000)
+  emit("sizeLimitExceeded(\"response body\", 1001, 1000)", te5.message)
   echo ""
 
   # --- RequestError -------------------------------------------------------
@@ -246,6 +251,66 @@ proc main() =
   )
   let je9 = jmapSet(setFault(mnEmailSet, setError("overQuota")))
   emit("jmapSet(setFault(mnEmailSet, setError(\"overQuota\")))", je9.message)
+  let je10 = toJmapError(sizeLimitExceeded("response body", 1001, 1000))
+  emit("toJmapError(sizeLimitExceeded(\"response body\", 1001, 1000))", je10.message)
+  let je11 = toJmapError(
+    DecodeError(
+      violation: SerdeViolation(
+        kind: svkLimit,
+        path: emptyJsonPath() / "list" / 3,
+        limit: lkStringBytes,
+        configured: 10,
+      ),
+      offset: 42,
+    )
+  )
+  emit(
+    "toJmapError(DecodeError(violation: SerdeViolation(kind: svkLimit, path: emptyJsonPath() / \"list\" / 3, limit: lkStringBytes, configured: 10), offset: 42))",
+    je11.message,
+  )
+  let je12 = jmapProtocol(
+    protocolDecode(
+      SerdeViolation(
+        kind: svkWrongKind,
+        path: emptyJsonPath() / "methodResponses",
+        expectedKind: jkArray,
+        actualKind: jkObject,
+      )
+    )
+  )
+  emit(
+    "jmapProtocol(protocolDecode(SerdeViolation(kind: svkWrongKind, path: emptyJsonPath() / \"methodResponses\", expectedKind: jkArray, actualKind: jkObject)))",
+    je12.message,
+  )
+  let je13 = jmapProtocol(
+    protocolDecode(
+      SerdeViolation(
+        kind: svkInvalidUtf8, path: emptyJsonPath() / "list" / 0 / "subject"
+      )
+    )
+  )
+  emit(
+    "jmapProtocol(protocolDecode(SerdeViolation(kind: svkInvalidUtf8, path: emptyJsonPath() / \"list\" / 0 / \"subject\")))",
+    je13.message,
+  )
+  let je14 = jmapProtocol(
+    protocolDecode(
+      SerdeViolation(
+        kind: svkSyntax, path: emptyJsonPath(), syntaxDetail: "unexpected end of input"
+      )
+    )
+  )
+  emit(
+    "jmapProtocol(protocolDecode(SerdeViolation(kind: svkSyntax, path: emptyJsonPath(), syntaxDetail: \"unexpected end of input\")))",
+    je14.message,
+  )
+  let je15 = jmapProtocol(
+    protocolDecode(SerdeViolation(kind: svkTrailingData, path: emptyJsonPath()))
+  )
+  emit(
+    "jmapProtocol(protocolDecode(SerdeViolation(kind: svkTrailingData, path: emptyJsonPath())))",
+    je15.message,
+  )
 
 when isMainModule:
   main()

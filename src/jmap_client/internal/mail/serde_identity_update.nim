@@ -4,7 +4,7 @@
 ## Serialisation for IdentityUpdate, IdentityUpdateSet, and
 ## NonEmptyIdentityUpdates (RFC 8621 §6 /set update algebra). Flattens the
 ## typed ADT to an RFC 8620 §5.3 wire patch. Send-side only — creation
-## types admit no ``fromJson`` per the Postel-strict construction rule.
+## types have no decoder, per the Postel-strict construction rule.
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}

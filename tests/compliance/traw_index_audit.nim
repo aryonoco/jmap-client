@@ -172,12 +172,6 @@ const Exempt: seq[tuple[file, expr, why: string]] = @[
   ("internal/mail/submission_status.nim", "allLines[^1]", "`split` yields >= 1"),
   # One code per line, and `splitReplyLines` Errs on zero lines.
   ("internal/mail/submission_status.nim", "codes[0]", "one code per non-empty line"),
-  # `?expectLen` above each read fixes the JSON array's arity, then
-  # `getElems` projects it one-for-one into the seq being indexed.
-  ("internal/serialisation/serde_framework.nim", "children[0]", "`?expectLen(_, 1)`"),
-  ("internal/serialisation/serde_envelope.nim", "elems[0]", "`?expectLen(_, 3)`"),
-  ("internal/serialisation/serde_envelope.nim", "elems[1]", "`?expectLen(_, 3)`"),
-  ("internal/serialisation/serde_envelope.nim", "elems[2]", "`?expectLen(_, 3)`"),
 ]
 
 proc collKey(n: NimNode): string =

@@ -24,8 +24,6 @@
 ## known-good keyword transition without hunting for an arbitrary id.
 ## Inbox lookup and email seed are delegated to ``mlive``.
 
-import std/tables
-
 import results
 import jmap_client
 import ./mcapture

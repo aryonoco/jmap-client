@@ -10,8 +10,6 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
@@ -19,13 +17,13 @@ import ../../mtestblock
 
 testCase tcapturedIdentityChangesWithUpdates:
   let j = loadCapturedFixture("identity-changes-with-updates-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "Identity/set"
 
   let setResp = SetResponse[IdentityCreatedItem, PartialIdentity]
-    .fromJson(inv.arguments)
+    .fromWire(resp.argumentsNode(0))
     .expect("SetResponse[IdentityCreatedItem, PartialIdentity].fromJson")
   doAssert setResp.newState.isSome, "newState must be present in this fixture"
   doAssert setResp.updateResults.len >= 1,

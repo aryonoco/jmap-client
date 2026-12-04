@@ -41,6 +41,7 @@ import ./mail_filters
 import ./mail_builders
 import ./identity_builders
 import ./submission_builders
+import ./decode_mail
 
 # =============================================================================
 # Paired handle bundles

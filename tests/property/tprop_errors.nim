@@ -3,19 +3,19 @@
 
 ## Property-based tests for error type parsers and constructors.
 
-import std/json
 import std/random
-import std/sequtils
-import std/strutils
 
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/errors
-import jmap_client/internal/serialisation/serde_errors
 import jmap_client/internal/types/validation
 import jmap_client/internal/protocol/jmap_error
 import ../mproperty
 import ../mtestblock
+import ../mdecode
+import std/json
+import std/sequtils
+import std/strutils
 
 testCase propParseCapabilityKindTotality:
   checkProperty "parseCapabilityKind never crashes":
@@ -267,12 +267,12 @@ testCase propRequestErrorExtrasPreservation:
     let re = genRequestError(rng)
     lastInput = re.rawType
     let j = re.toJson()
-    let rt = RequestError.fromJson(j).get()
+    let rt = RequestError.fromWire(j).get()
     # If original had extras, verify they survived.
     if re.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in re.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(re.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
     # If limit was set, verify it survived.
     doAssert rt.limit == re.limit, "limit field not preserved"
@@ -283,11 +283,11 @@ testCase propMethodErrorExtrasPreservation:
     let me = genMethodError(rng)
     lastInput = me.rawType
     let j = me.toJson()
-    let rt = MethodError.fromJson(j).get()
+    let rt = MethodError.fromWire(j).get()
     if me.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in me.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(me.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
 
 testCase propSetErrorExtrasPreservation:
@@ -296,11 +296,11 @@ testCase propSetErrorExtrasPreservation:
     let se = genSetError(rng)
     lastInput = se.rawType
     let j = se.toJson()
-    let rt = SetError.fromJson(j).get()
+    let rt = SetError.fromWire(j).get()
     if se.extras.isSome:
       doAssert rt.extras.isSome, "extras lost in round-trip"
-      for key, val in se.extras.get().pairs:
-        doAssert rt.extras.get().hasKey(key),
+      for key, val in parseJson(se.extras.get().text).pairs:
+        doAssert parseJson(rt.extras.get().text).hasKey(key),
           "extras key '" & key & "' lost in round-trip"
 
 # =============================================================================

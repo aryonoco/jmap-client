@@ -21,6 +21,7 @@ import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/envelope
 import jmap_client/internal/types/errors
+import jmap_client/internal/types/raw_json
 import jmap_client/internal/types/framework
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/methods_enum
@@ -45,6 +46,13 @@ import jmap_client/internal/mail/submission_status
 import jmap_client/internal/mail/email_submission
 import jmap_client/internal/protocol/builder
 import jmap_client/internal/protocol/jmap_error
+
+import ./mdecode
+export mdecode
+import ./mwire_encode
+export mwire_encode
+import ./mwire_shims
+export mwire_shims
 
 {.push ruleOff: "hasDoc".}
 {.push ruleOff: "params".}
@@ -538,7 +546,7 @@ proc genMailAccountCapabilities*(rng: var Rand): MailAccountCapabilities =
   if rng.rand(0 .. 1) == 0:
     sortOpts.incl("from")
   parseMailAccountCapabilities(
-    maxMb, maxDepth, maxSizeName, maxAtt, sortOpts, rng.rand(0 .. 1) == 0
+    maxMb, maxDepth, maxSizeName, maxAtt, toWireSet(sortOpts), rng.rand(0 .. 1) == 0
   )
     .get()
 
@@ -560,7 +568,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:mail",
       Opt.some(genMailAccountCapabilities(rng)),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   of 1:
@@ -568,7 +576,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:submission",
       Opt.none(MailAccountCapabilities),
       Opt.some(genSubmissionAccountCapabilities(rng)),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   of 2:
@@ -576,7 +584,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       "urn:ietf:params:jmap:vacationresponse",
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   else:
@@ -592,7 +600,7 @@ proc genAccountCapabilityEntry*(rng: var Rand): AccountCapabilityEntry =
       uri,
       Opt.none(MailAccountCapabilities),
       Opt.none(SubmissionAccountCapabilities),
-      Opt.some(newJObject()),
+      Opt.some(toRaw(newJObject())),
     )
       .get()
 
@@ -642,16 +650,20 @@ proc genValidationError*(rng: var Rand): ValidationError =
   validationError(tn, r, v)
 
 proc genTransportError*(rng: var Rand): TransportError =
-  ## Generates a random TransportError covering all 4 kind variants
-  ## (tekNetwork, tekTls, tekTimeout, tekHttpStatus) with random messages.
+  ## Generates a random TransportError covering all 5 kind variants
+  ## (tekNetwork, tekTls, tekTimeout, tekHttpStatus, tekResponseTooLarge)
+  ## with random messages.
   ## HTTP status codes drawn from common values (400, 401, 403, 404, 500, 502, 503).
   ## Does NOT generate: non-standard HTTP status codes, empty messages.
-  let kinds = [tekNetwork, tekTls, tekTimeout, tekHttpStatus]
+  let kinds = [tekNetwork, tekTls, tekTimeout, tekHttpStatus, tekResponseTooLarge]
   let kind = rng.oneOf(kinds)
   let msg = "error-" & $rng.rand(0 .. 999)
   case kind
   of tekHttpStatus:
     httpStatusError(rng.oneOf([400, 401, 403, 404, 500, 502, 503]), msg)
+  of tekResponseTooLarge:
+    let cap = rng.rand(1 .. 1_000_000)
+    sizeLimitExceeded("response body", cap + 1, cap)
   of tekNetwork, tekTls, tekTimeout:
     transportError(kind, msg)
 
@@ -702,9 +714,9 @@ proc genRequestError*(rng: var Rand): RequestError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["vendor"] = newJString("ext-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   requestError(raw, status, title, detail, limit, extras)
 
 proc genMethodError*(rng: var Rand): MethodError =
@@ -726,9 +738,9 @@ proc genMethodError*(rng: var Rand): MethodError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["extra"] = newJString("value-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   methodError(raw, desc, extras)
 
 proc genSetError*(rng: var Rand): SetError =
@@ -747,9 +759,9 @@ proc genSetError*(rng: var Rand): SetError =
     if rng.rand(0 .. 2) == 0:
       let node = newJObject()
       node["vendorField"] = newJString("value-" & $rng.rand(0 .. 99))
-      Opt.some(node)
+      Opt.some(toRaw(node))
     else:
-      Opt.none(JsonNode)
+      Opt.none(RawJson)
   case branch
   of 0:
     # invalidProperties variant
@@ -815,7 +827,7 @@ proc genCoreCapabilities*(rng: var Rand): CoreCapabilities =
     rng.genUnsignedInt(),
     rng.genUnsignedInt(),
     rng.genUnsignedInt(),
-    collations,
+    toWireSet(collations),
   )
     .get()
 
@@ -849,7 +861,7 @@ proc genServerCapability*(rng: var Rand): ServerCapability =
     parseServerCapability(
       "urn:ietf:params:jmap:core",
       Opt.some(rng.genCoreCapabilities()),
-      Opt.none(JsonNode),
+      Opt.none(RawJson),
     )
       .get()
   else:
@@ -863,7 +875,7 @@ proc genServerCapability*(rng: var Rand): ServerCapability =
     ]
     let uri = rng.oneOf(uris)
     let data = rng.genVendorCapabilityJson()
-    parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.some(data)).get()
+    parseServerCapability(uri, Opt.none(CoreCapabilities), Opt.some(toRaw(data))).get()
 
 proc genComparator*(rng: var Rand): Comparator =
   ## Generates a random Comparator with a random printable PropertyName,
@@ -1148,10 +1160,10 @@ proc genResponse*(rng: var Rand): Response =
         let cid = parseCreationId("new" & $i).get()
         let id = parseIdFromServer("id" & $i).get()
         tbl[cid] = id
-      Opt.some(tbl)
+      Opt.some(toWireMap(tbl))
     else:
-      Opt.none(Table[CreationId, Id])
-  initResponse(resps, createdIds, state)
+      Opt.none(WireMap[CreationId, Id])
+  responseFrom(resps, createdIds, state)
 
 proc genSession*(rng: var Rand): Session =
   ## Generates a random valid Session: always includes ckCore, plus 0-3 additional
@@ -1161,7 +1173,7 @@ proc genSession*(rng: var Rand): Session =
   let core = rng.genCoreCapabilities()
   var caps: seq[ServerCapability] = @[
     parseServerCapability(
-      "urn:ietf:params:jmap:core", Opt.some(core), Opt.none(JsonNode)
+      "urn:ietf:params:jmap:core", Opt.some(core), Opt.none(RawJson)
     )
       .get()
   ]
@@ -1173,7 +1185,7 @@ proc genSession*(rng: var Rand): Session =
   for i in 0 ..< extraCaps:
     let uri = extraUris[min(i, extraUris.high)]
     caps.add parseServerCapability(
-      uri, Opt.none(CoreCapabilities), Opt.some(newJObject())
+      uri, Opt.none(CoreCapabilities), Opt.some(toRaw(newJObject()))
     )
       .get()
   let acctCount = rng.rand(0 .. 3)
@@ -1195,8 +1207,15 @@ proc genSession*(rng: var Rand): Session =
     )
     .get()
   parseSession(
-    caps, accounts, primaryAccounts, "user@example.com",
-    "https://jmap.example.com/api/", downloadUrl, uploadUrl, eventSourceUrl, state,
+    caps,
+    toWireMap(accounts),
+    toWireMap(primaryAccounts),
+    "user@example.com",
+    "https://jmap.example.com/api/",
+    downloadUrl,
+    uploadUrl,
+    eventSourceUrl,
+    state,
   )
     .get()
 
@@ -1707,7 +1726,7 @@ type ConvenienceHeadersGen {.ruleOff: "objects".} = object
 
 type BodyFieldsGen {.ruleOff: "objects".} = object
   bodyStructure: EmailBodyPart
-  bodyValues: Table[PartId, EmailBodyValue]
+  bodyValues: WireMap[PartId, EmailBodyValue]
   textBody: seq[EmailBodyPart]
   htmlBody: seq[EmailBodyPart]
   attachments: seq[EmailBodyPart]
@@ -1849,7 +1868,7 @@ proc genBodyFields(rng: var Rand): BodyFieldsGen =
     attachments.add(rng.genEmailBodyPart(0))
   BodyFieldsGen(
     bodyStructure: rng.genEmailBodyPart(2),
-    bodyValues: bodyValues,
+    bodyValues: toWireMap(bodyValues),
     textBody: textBody,
     htmlBody: htmlBody,
     attachments: attachments,
@@ -1871,15 +1890,15 @@ proc genDynamicHeaders(rng: var Rand): DynamicHeadersGen =
     reqHeadersAll[key] = vals
   DynamicHeadersGen(requestedHeaders: reqHeaders, requestedHeadersAll: reqHeadersAll)
 
-proc promoteHeaders[K, V](tbl: Table[K, V]): Opt[Table[K, V]] =
+proc promoteHeaders[K, V](tbl: Table[K, V]): Opt[WireMap[K, V]] =
   ## Mirrors serde ``promoteRequestedHeaders``: an empty dynamic-header table
   ## means "not requested" (``Opt.none``); a populated one is ``Opt.some``.
   ## Keeps a generated Email round-tripping through toJson/fromJson, since an
   ## empty table serialises to wire absence and parses back as ``Opt.none``.
   if tbl.len == 0:
-    Opt.none(Table[K, V])
+    Opt.none(WireMap[K, V])
   else:
-    Opt.some(tbl)
+    Opt.some(toWireMap(tbl))
 
 # -- Domain type generators --
 

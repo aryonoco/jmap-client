@@ -19,16 +19,15 @@
 
 {.push raises: [].}
 
-import std/tables
-
 import jmap_client
 import jmap_client/internal/types/envelope
 import ./mloader
 import ../../mtestblock
+import ../../mwire_shims
 
 testCase tcapturedCombinedAdversarialRoundTrip:
   forEachCapturedServer("combined-adversarial-round-trip", j):
-    let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+    let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
     doAssert resp.methodResponses.len == 5,
       "envelope must carry five responses; got " & $resp.methodResponses.len
 
@@ -38,26 +37,23 @@ testCase tcapturedCombinedAdversarialRoundTrip:
     doAssert resp.methodResponses[3].rawName == "Email/set"
     doAssert resp.methodResponses[4].rawName == "Identity/get"
 
-    let mb = GetResponse[Mailbox].fromJson(resp.methodResponses[0].arguments).expect(
-        "Mailbox/get extract"
-      )
+    let mb =
+      GetResponse[Mailbox].fromWire(resp.argumentsNode(0)).expect("Mailbox/get extract")
     doAssert mb.list.len >= 1
 
-    let q = QueryResponse[Email].fromJson(resp.methodResponses[1].arguments).expect(
-        "Email/query extract"
-      )
+    let q =
+      QueryResponse[Email].fromWire(resp.argumentsNode(1)).expect("Email/query extract")
     doAssert q.ids.len >= 1
 
-    let me = MethodError.fromJson(resp.methodResponses[2].arguments).expect(
-        "MethodError.fromJson c2"
-      )
+    let me =
+      MethodError.fromWire(resp.argumentsNode(2)).expect("MethodError.fromJson c2")
     doAssert me.rawType.len > 0
     doAssert me.kind in
       {metInvalidResultReference, metInvalidArguments, metServerFail, metUnknown}
 
     # c3 — Stalwart returns notCreated with newDraft → invalidProperties.
     let setResp = SetResponse[EmailCreatedItem, PartialEmail]
-      .fromJson(resp.methodResponses[3].arguments)
+      .fromWire(resp.argumentsNode(3))
       .expect("SetResponse[EmailCreatedItem, PartialEmail].fromJson c3")
     let cidLabel = parseCreationId("newDraft").expect("parseCreationId")
     setResp.createResults.withValue(cidLabel, outcome):
@@ -66,7 +62,7 @@ testCase tcapturedCombinedAdversarialRoundTrip:
     do:
       doAssert false, "createResults must report newDraft outcome"
 
-    let identResp = GetResponse[Identity]
-      .fromJson(resp.methodResponses[4].arguments)
-      .expect("Identity/get extract")
+    let identResp = GetResponse[Identity].fromWire(resp.argumentsNode(4)).expect(
+        "Identity/get extract"
+      )
     doAssert identResp.list.len >= 0

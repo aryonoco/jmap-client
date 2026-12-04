@@ -18,12 +18,12 @@ import ../../mtestblock
 
 testCase tcapturedMethodErrorUnsupportedSort:
   let j = loadCapturedFixture("method-error-unsupported-sort-stalwart")
-  let resp = envelope.Response.fromJson(j).expect("envelope.Response.fromJson")
+  let resp = envelope.Response.fromWire(j).expect("envelope.Response.fromJson")
   doAssert resp.methodResponses.len == 1
   let inv = resp.methodResponses[0]
   doAssert inv.rawName == "error",
     "method-level errors arrive on the literal 'error' rawName, got " & inv.rawName
-  let me = MethodError.fromJson(inv.arguments).expect("MethodError.fromJson")
+  let me = MethodError.fromWire(resp.argumentsNode(0)).expect("MethodError.fromJson")
   doAssert me.rawType == "unsupportedSort",
     "Stalwart returns the canonical 'unsupportedSort' rawType, got " & me.rawType
   doAssert me.kind == metUnsupportedSort,

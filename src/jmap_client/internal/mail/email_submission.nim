@@ -75,6 +75,19 @@ func toAny*(s: EmailSubmission[usCanceled]): AnyEmailSubmission =
   ## Lifts a canceled submission into the existential wrapper.
   AnyEmailSubmission(state: usCanceled, rawCanceled: s)
 
+func toAnyFromOwned*(s: sink EmailSubmission[usPending]): AnyEmailSubmission =
+  ## The decoder's lift: it takes the submission the decoder built and
+  ## charged, so nothing is copied that no budget counted.
+  AnyEmailSubmission(state: usPending, rawPending: s)
+
+func toAnyFromOwned*(s: sink EmailSubmission[usFinal]): AnyEmailSubmission =
+  ## The decoder's lift of a final submission; see the pending overload.
+  AnyEmailSubmission(state: usFinal, rawFinal: s)
+
+func toAnyFromOwned*(s: sink EmailSubmission[usCanceled]): AnyEmailSubmission =
+  ## The decoder's lift of a canceled submission; see the pending overload.
+  AnyEmailSubmission(state: usCanceled, rawCanceled: s)
+
 func `==`*(a, b: AnyEmailSubmission): bool =
   ## Arm-dispatched structural equality. Auto-derived ``==`` on a case
   ## object uses a parallel ``fields`` iterator that rejects the
@@ -376,9 +389,8 @@ type PartialEmailSubmission* {.ruleOff: "objects".} = object
 # EmailSubmissionSetResponse — /set response alias (RFC 8621 §7.5)
 #
 # Typed instantiation of the generic SetResponse[T, U] (methods.nim). ``T``
-# drives ``createResults`` typed payload via ``T.fromJson`` resolved at
-# instantiation through ``mixin``; ``U`` drives ``updateResults`` typed
-# payload via ``U.fromJson`` (A4 D1/D2).
+# types the ``createResults`` payload and ``U`` the ``updateResults``
+# payload, each read by its own reader (A4 D1/D2).
 # -----------------------------------------------------------------------------
 
 type EmailSubmissionSetResponse* =
@@ -759,10 +771,8 @@ func parseEmailSubmissionSet*(
 # Compound handle pair for ``addEmailSubmissionSet``. Aliases of the
 # generic ``CompoundHandles[A, B]`` / ``CompoundResults[A, B]`` from
 # ``dispatch.nim``; the generic ``getBoth[A, B]`` extractor there
-# dispatches by phantom-instantiation, with ``mixin fromJson`` deferring
-# serde lookup until call-site instantiation (where
-# ``SetResponse[EmailCreatedItem].fromJson`` and
-# ``EmailSubmissionSetResponse.fromJson`` are in scope).
+# dispatches by phantom-instantiation, each handle decoding through the
+# reader its door resolved where the handle was built.
 # -----------------------------------------------------------------------------
 
 type EmailSubmissionHandles* = CompoundHandles[
