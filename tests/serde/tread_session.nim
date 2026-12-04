@@ -14,6 +14,7 @@ import jmap_client/internal/types/session as types_session
 
 import ../mdecode
 import ../mtestblock
+import ../mtransport
 
 const
   coreData =
@@ -71,6 +72,34 @@ testCase capturedSessionsDecodeUnderDefaultLimits:
     let decoded = decodeBody[Session](text, defaultLimits())
     doAssert decoded.isOk, $decoded.error().violation.kind
     doAssert decoded.get().value.accounts.len >= 1
+
+proc fetchedUnder(text: string, limits: Limits): JmapResult[Session] =
+  ## ``text`` as the session a canned server sends, fetched under ``limits``.
+  let client = initJmapClient(
+      directEndpoint("https://example.com/jmap").get(),
+      bearerCredential("t").get(),
+      newCannedTransport(text, "{}"),
+      limits,
+    )
+    .get()
+  client.fetchSession()
+
+testCase loweredCapNeedsARaisedBudget:
+  # The derived budget is four times the cap, and a session costs fifteen to
+  # nineteen times its own octets once decoded. A caller who lowers the cap
+  # near the session's size must raise ``maxMemoryBytes`` with it.
+  const text = staticRead("../testdata/captured/session-stalwart.json")
+  let lowered = parseLimits(maxResponseBytes = 2 * text.len).get()
+  let refused = fetchedUnder(text, lowered)
+  doAssert refused.isErr
+  let e = refused.error()
+  doAssert e.kind == jeLimit, $e.kind
+  doAssert e.limit.limit == lkMemoryBytes and e.limit.configured == 8 * text.len
+  let raised = parseLimits(
+      maxResponseBytes = 2 * text.len, maxMemoryBytes = Opt.some(40 * text.len)
+    )
+    .get()
+  doAssert fetchedUnder(text, raised).isOk
 
 testCase singularConcurrencyIsAccepted:
   # RFC 8620 §2 spells the member ``maxConcurrentRequests``; a server that

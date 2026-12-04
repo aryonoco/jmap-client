@@ -684,9 +684,8 @@ built as `std/json` trees; they are small, bounded and ours.
 - **Structural failures** (the envelope, an invocation's shape, a broken
   session, a broken non-entity part of a method result) still fail with
   `jeProtocol`, which C sees as `JMAP_E_PROTOCOL`. A limit that ends a
-  call is `jeLimit` (`JMAP_E_LIMIT`). As built there is one exception: a
-  limit met while decoding an `"error"` invocation's arguments is
-  reported as a malformed method error (`jeProtocol`), not `jeLimit`.
+  call is `jeLimit` (`JMAP_E_LIMIT`), wherever it is met, the arguments
+  of an `"error"` invocation included.
 - **Violations.** `SerdeViolation`'s wrong-kind arm names a JSON kind
   enum of our own, not `std/json`'s, and it has kinds for invalid UTF-8,
   a syntax fault, trailing data and a limit met inside an entity. A
@@ -720,6 +719,16 @@ Diagnostics follow D39. Every owned object is released only by its paired
   | `maxStringBytes` | one string | `maxResponseBytes` |
   | `maxListLength` | elements of one array, members of one object | 1,000,000 |
   | `maxMemoryBytes` | one decode call | 4 × `maxResponseBytes` |
+
+  The derived budget follows a lowered cap, and decoding costs many
+  times the octets it reads: a session 15 to 19 times, a `/set` result
+  over 6, a `/get` of id-only Email records about 50. So a caller who
+  lowers `maxResponseBytes` towards the size of the bodies it receives
+  has them refused with `jeLimit` naming `maxMemoryBytes`
+  (`parseLimits(maxResponseBytes = 64_000)` cannot fetch a 15 KB
+  session). The fix is to raise `maxMemoryBytes` with the cap, to some
+  twenty times the largest body expected. The defaults are far from it;
+  phase 3 derives budgets from the session's caps (§15).
 
   Inside an entity, a depth, string or list overrun is an item failure
   (§6.5); elsewhere, and for the size cap and the memory budget, the

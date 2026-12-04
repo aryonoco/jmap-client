@@ -971,7 +971,7 @@ lint-banned-imports:
 # the pure doors: a read_*.nim module is imported only by another reader
 # module or a door; nothing under src/ casts effects away; readers, doors
 # and the scanner hold no cast and no std/json, and start with their push
-# pragma; parseJson survives only in the files not yet cut over.
+# pragma; no file under src/ calls parseJson.
 lint-reader-modules:
     @echo "Running H23 reader-module lint..."
     nim r --hints:off --warnings:off tests/lint/h23_reader_modules.nim

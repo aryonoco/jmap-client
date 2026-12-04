@@ -26,6 +26,12 @@ type LimitKind* = enum
 type Limits* {.ruleOff: "objects".} = object
   ## Sealed Pattern-A object; the fields are module-private and read through
   ## accessors named as ``LimitKind``'s strings.
+  ##
+  ## The memory budget bounds what a decode holds, which is many times what
+  ## it reads: a session costs fifteen to nineteen times its octets, a
+  ## ``/set`` result over six, a ``/get`` of id-only emails about fifty. The
+  ## derived budget, four times the response cap, leaves room for that only
+  ## while the cap sits far above the bodies actually received.
   rawMaxResponseBytes: int
   rawMaxDepth: int
   rawMaxStringBytes: int
@@ -99,6 +105,12 @@ func parseLimits*(
   ## to four times it; the derived values follow an overridden cap. A depth
   ## above ``maxDepthCeiling`` is refused, and so is a cap whose fourfold
   ## would not fit an ``int``.
+  ##
+  ## A cap lowered near the size of real responses lowers the budget with
+  ## it, below what decoding them costs (see ``Limits``): a cap of twice a
+  ## session's size refuses that session with the memory limit. Raise
+  ## ``maxMemoryBytes`` explicitly with the cap, to some twenty times the
+  ## largest body expected, to keep those responses.
   let response = ?checkPositive(lkResponseBytes, maxResponseBytes)
   ok(
     Limits(

@@ -20,6 +20,10 @@ testCase defaults:
   doAssert l.maxMemoryBytes == 200_000_000
   doAssert l.value(lkDepth) == 300
 
+testCase noArgumentsAreTheDefaults:
+  # The five defaults are written in both constructors; they must agree.
+  doAssert parseLimits().get() == defaultLimits()
+
 testCase derivedFollowTheCap:
   let l = parseLimits(maxResponseBytes = 1000).get()
   doAssert l.maxStringBytes == 1000 and l.maxMemoryBytes == 4000
