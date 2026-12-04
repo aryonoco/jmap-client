@@ -80,11 +80,12 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just test-devcontainer` - Run the devcontainer script tests
 - `just build` / `just build-release` - Build the library through `scripts/build_library.sh` into `bin/debug` / `bin/release`: `libjmap_client.so.0.2` (with the `libjmap_client.so` development symlink), `libjmap_client.a` and `allowlist.txt`
 - `just test` - Run fast suite (skips slow files in `tests/testament_skip.txt`); agents should use this for validation and leave `just test-full` (runs everything) for the user.
+- `just test-full` - Every test, the skip-listed slow files and the live suite included, sharded by server; needs live servers (`just jmap-up`). A dedicated recipe, not part of `just ci`; its halves run on request through the slow-tests and integration workflows
 - `just test-file <path>` - Run a single testament file
-- `just test-slow-decode` - Run the skip-listed slow decode tests (`tbulk_decode`, `tmem_no_leak`); part of `just ci`
+- `just test-slow-decode` - Run the skip-listed slow decode tests (`tbulk_decode`, `tmem_no_leak`). A dedicated recipe with an on-request workflow (`.github/workflows/slow-tests.yml`); not part of `just ci`
 - `just fuzz-build` - Build every libFuzzer target of `fuzz/targets.nim` into `tmp/fuzz/bin/` (`scripts/build_fuzz.sh`; clang-19, `libclang-rt-19-dev` and `llvm-19` from apt), under ASan and UBSan, UBSan failing closed
-- `just fuzz-ci` - Build, check that a planted crash aborts, then run every decode target from the captured fixtures with a fixed seed and run count, leak detection on, under a 10 s cap; a target that stops short of its run count fails. Part of `just ci`
-- `just fuzz <target> <seconds>` - Fuzz one target for as long as asked, from a corpus kept in `tmp/fuzz/campaign/<target>/`
+- `just fuzz-ci` - Build, check that a planted crash aborts, then run every decode target from the captured fixtures with a fixed seed and run count, leak detection on, under a 10 s cap; a target that stops short of its run count fails. A dedicated recipe with an on-request workflow (`.github/workflows/fuzz.yml`, its default); not part of `just ci`
+- `just fuzz <target> <seconds>` - Fuzz one target for as long as asked, from a corpus kept in `tmp/fuzz/campaign/<target>/`. A dedicated recipe; `.github/workflows/fuzz.yml` runs it on request when given a target and seconds; not part of `just ci`
 - `just test-c [flavour]` - Build, then compile and run every `ctests/t*.c` under ASan/UBSan. `flavour` is `debug` (default) or `release`; every recipe below that lists `[flavour]` takes the same argument
 - `just test-c-unit` - Run the C unit test of the runtime file alone (`ctests/unit/`), with the Nim entry points stubbed
 - `just test-c-hygiene [flavour]` - Run `ctests/hygiene/` against the shipped library: first-call race, cleanup, setter rules, allocator hooks under threads, out-of-memory, signals and stderr; each control build must fail
@@ -104,12 +105,12 @@ be combined with `include_domains`, `exclude_domains`, `time_relative`, or
 - `just lint` - Run lint checks
 - `just analyse` - Run nimalyzer static analysis
 - `just check` - Every quality gate except reuse, build and tests
-- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, `lint-nim-version`, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build` and `build-release`, `test-c-unit`, `lint-binary` (both flavours), H21, the H18/H19/H20 C-header gates, `lint-runtime-define`, H22, H23, H24, then `test-c`, `test-c-hygiene`, `test-c-hooks`, `test-c-flavour` and `test-c-links` (each in both flavours), `build-c-bench`, `test`, `test-slow-decode`, `fuzz-ci`. Requires a C toolchain and GNU binutils (`ld`, `objcopy`, `ar`, `nm`, `readelf`), and clang-19 with `libclang-rt-19-dev` and `llvm-19` for the fuzz run, not just Nim.
+- `just ci` - Full pipeline (mirrors `.github/workflows/ci.yml`): reuse, `lint-nim-version`, fmt-check, the lint battery (`lint`, `lint-isolated`, `lint-style`, `lint-defect-audits`, the boundary lints, the H13/H15/H16/H17 snapshot locks), analyse, `build` and `build-release`, `test-c-unit`, `lint-binary` (both flavours), H21, the H18/H19/H20 C-header gates, `lint-runtime-define`, H22, H23, H24, then `test-c`, `test-c-hygiene`, `test-c-hooks`, `test-c-flavour` and `test-c-links` (each in both flavours), `build-c-bench`, `test`. Fast gates and tests only: slow tests, fuzzing and the live integration suite are not part of it. Requires a C toolchain and GNU binutils (`ld`, `objcopy`, `ar`, `nm`, `readelf`), not just Nim.
 - `just stalwart-up` / `stalwart-down` / `stalwart-reset` — Stalwart only
 - `just james-up` / `james-down` / `james-reset` — Apache James only
 - `just cyrus-up` / `cyrus-down` / `cyrus-reset` — Cyrus IMAP only
 - `just jmap-up` / `jmap-down` / `jmap-reset` / `jmap-status` — every configured target (Stalwart, James, Cyrus)
-- `just test-integration` — Run live integration tests against every configured JMAP target (requires `just jmap-up`, or per-server variants)
+- `just test-integration` — Run live integration tests against every configured JMAP target (requires `just jmap-up`, or per-server variants). A dedicated recipe with an on-request workflow (`.github/workflows/integration.yml`, which starts the servers itself); not part of `just ci`
 - `just capture-fixtures` — Capture wire fixtures from every configured target
 - `just clean` - Remove build artifacts
 - `just docs` - Generate HTML documentation
@@ -186,6 +187,7 @@ Access the Nim source code at /.nim-reference
 - `include/jmap_client.h` — The hand-curated C header; the C API's source of truth
 - `ctests/` — Plain-C ABI tests. Deliberately outside `tests/`: testament's `all` mode asserts on a category with no `.nim` files. The canned compliance suite `t*.c` runs under `just test-c`; the sub-directories each have a recipe: `support/` (shared harnesses, the second Nim library `otherlib.nim`), `unit/` (`test-c-unit`), `hygiene/` (`test-c-hygiene`, `test-c-hooks`), `flavour/` (`test-c-flavour`, against the test flavour) and `links/` (`test-c-links`)
 - `scripts/build_library.sh`, `scripts/binary_gates.sh` — The one library build pipeline and the binary gates over its output
+- `.github/workflows/` — `ci.yml` (push and PR, mirrors `just ci`) and the on-request `slow-tests.yml`, `fuzz.yml` and `integration.yml`; `.github/actions/setup/` is the Nim toolchain setup they share
 - `bin/debug/`, `bin/release/` — Build outputs (git-ignored), one directory per flavour; the test flavour and the second library build into `test/` and `other/` beneath them
 - `examples/jmap-cli` (Nim) and `examples/jmap-c-cli` (C) — Consumer benches, compiled against the public surface only
 - `docs/design/14-Nim-API-Principles.md`, `docs/design/17-L5-FFI-Principles.md` — Where the A/P/D ledger numbers cited in justfile and code comments are defined
@@ -258,5 +260,6 @@ snapshot — regenerate it, review the diff, and tag the PR.
 ## Workflow
 
 - Run `just ci` before committing — the full gate list above, including the C-header gates and the C compliance suite
+- Only `just ci`'s fast gates run on push and PR (`.github/workflows/ci.yml`). Slow tests, fuzzing and the live integration suite each run only through their own recipe and their own `workflow_dispatch` workflow; never add them to `just ci` or to a push, PR or merge trigger
 - The four compile-time defect audits are skip-listed from `just test` (each needs its own compile). They run only via `just lint-defect-audits`. An audit that never compiles is silent, not green.
 - Use nph for formatting

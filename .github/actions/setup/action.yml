@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+#
+# =============================================================================
+# The Nim toolchain every workflow builds with: mise, the cached Nim built
+# from source, the locked dependencies, and, on request, nph and nimalyzer.
+# Callers check the repository out first; a local action lives in it.
+# =============================================================================
+
+name: Set up the Nim toolchain
+description: mise, Nim from source (cached), project dependencies, and optionally nph and nimalyzer
+
+inputs:
+  nph:
+    description: Install nph (needed by fmt-check)
+    required: false
+    default: "false"
+  nimalyzer:
+    description: Install PCRE1 and nimalyzer (needed by analyse)
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Install mise
+      uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+
+    # Before the grep below trusts mise.toml, confirm the other three
+    # sites agree with it — otherwise CI silently builds and tests a
+    # compiler that neither the devcontainer nor consumers will use.
+    - name: Lint (Nim version drift)
+      shell: bash
+      run: just lint-nim-version
+
+    - name: Read NIM_VERSION from mise.toml
+      shell: bash
+      run: |
+        NIM_VERSION=$(grep 'NIM_VERSION' mise.toml | sed 's/.*= *"\(.*\)"/\1/')
+        echo "NIM_VERSION=$NIM_VERSION" >> $GITHUB_ENV
+        echo "Nim version: $NIM_VERSION"
+
+    # A caller with both tools keeps ci.yml's original key. One without
+    # them gets its own: caches are immutable, and a lean entry saved
+    # first under the shared key would make every later ci.yml run
+    # rebuild nph and nimalyzer from source.
+    - name: Cache Nim toolchain
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: nim-cache
+      with:
+        path: |
+          ~/nim-${{ env.NIM_VERSION }}
+          ~/nim
+          ~/.nimble/bin
+          ~/.nimble/pkgs2
+        key: nim-${{ runner.os }}-${{ env.NIM_VERSION }}-${{ hashFiles('*.nimble', 'nimble.lock') }}${{ (inputs.nph != 'true' || inputs.nimalyzer != 'true') && format('-nph-{0}-nimalyzer-{1}', inputs.nph, inputs.nimalyzer) || '' }}
+        restore-keys: |
+          nim-${{ runner.os }}-${{ env.NIM_VERSION }}-
+
+    - name: Install Nim from source
+      if: steps.nim-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cd ~
+        curl -LO "https://nim-lang.org/download/nim-${{ env.NIM_VERSION }}.tar.xz"
+        tar xf "nim-${{ env.NIM_VERSION }}.tar.xz"
+        cd "nim-${{ env.NIM_VERSION }}"
+        sh build.sh
+        ./bin/nim c -d:release koch
+        ./koch boot -d:release
+        ./koch nimble
+        ./bin/nim c -d:release -o:bin/testament testament/testament.nim
+        cd ..
+        ln -sf "nim-${{ env.NIM_VERSION }}" nim
+        rm -f "nim-${{ env.NIM_VERSION }}.tar.xz"
+
+    - name: Add tools to PATH
+      shell: bash
+      run: |
+        echo "$HOME/nim/bin" >> $GITHUB_PATH
+        echo "$HOME/.nimble/bin" >> $GITHUB_PATH
+        echo "$HOME/.local/share/mise/shims" >> $GITHUB_PATH
+
+    # nph is built from source via nimble: upstream's GitHub release for
+    # aarch64 contains the x86_64 binary, so mise cannot reliably provide
+    # it. The version is mise.toml's NPH_VERSION, which mise-action
+    # exports, as `just setup` reads it in the devcontainer.
+    - name: Install nph
+      if: inputs.nph == 'true'
+      shell: bash
+      run: nimble install "nph@${NPH_VERSION:?}" --accept
+
+    - name: Verify toolchain
+      shell: bash
+      env:
+        WITH_NPH: ${{ inputs.nph }}
+      run: |
+        nim --version
+        nimble --version
+        if [ "$WITH_NPH" = true ]; then nph --version; fi
+        just --version
+
+    # PCRE1 for nimalyzer. Ubuntu 26.04 and Debian Trixie both dropped
+    # pcre3, so this is Bookworm's final build, as in the Dockerfile.
+    - name: Install PCRE1
+      if: inputs.nimalyzer == 'true'
+      shell: bash
+      run: |
+        curl -sLO http://deb.debian.org/debian/pool/main/p/pcre3/libpcre3_8.39-15_amd64.deb
+        sudo dpkg -i libpcre3_8.39-15_amd64.deb
+        rm libpcre3_8.39-15_amd64.deb
+
+    - name: Install project dependencies
+      shell: bash
+      run: |
+        rm -rf ~/.nimble/pkgs2/nim-*
+        nimble install -d --accept
+        nimble setup
+        rm -rf ~/.nimble/pkgs2/nim-*
+
+    # Pinned (mise.toml's NIMALYZER_VERSION) because src/ carries
+    # {.ruleOff.} pragmas placed around specific 0.12.2 rule bugs, and
+    # CLAUDE.md forbids relaxing rules to suit the analyser.
+    - name: Install nimalyzer
+      if: inputs.nimalyzer == 'true'
+      shell: bash
+      run: nimble install "nimalyzer@${NIMALYZER_VERSION:?}" --accept

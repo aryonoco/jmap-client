@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+#
+# =============================================================================
+# jmap-client slow tests, on request only
+# The decode tests `just test` skip-lists as too slow for every push and PR:
+# the bulk email list under the default limits and the no-leak sweep.
+# =============================================================================
+
+name: Slow tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow-decode:
+    name: Slow decode tests
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the Nim toolchain
+        uses: ./.github/actions/setup
+
+      - name: Run slow decode tests
+        run: just test-slow-decode

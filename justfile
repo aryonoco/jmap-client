@@ -506,7 +506,9 @@ test-file file:
 
 # The decode tests too slow for `test`, which skip-lists them: the 45 MB
 # email list under the default limits, and the no-leak sweep of malformed
-# bodies. Each runs as `test-file` runs it.
+# bodies. Each runs as `test-file` runs it. Not part of `ci`: slow work
+# stays off the merge path, and runs here or through the on-request
+# .github/workflows/slow-tests.yml.
 test-slow-decode:
     testament pat tests/stress/tbulk_decode.nim
     testament pat tests/memory/tmem_no_leak.nim
@@ -520,20 +522,22 @@ test-slow-decode:
 fuzz-build:
     scripts/build_fuzz.sh
 
-# The short fuzz run of `ci`. The planted control runs first and must
-# crash, with libFuzzer's deadly-signal report and an abort frame: a build
-# that lost its coverage counters or its fatal hooks would otherwise pass
-# every target without finding anything. Then each decode target replays
-# the captured fixtures and fuzzes from a fixed seed for a fixed run
-# count, the whole process killed at 10 s. Each corpus is rebuilt from the
-# seeds every time, so two runs fuzz the same inputs. Leak detection is
-# on: every target ran clean with it on Nim 2.2.14, because the readers
-# return through var parameters and the doors bind before ok().
-# A target whose seeds and runs do not fit well inside 8 s on a CI runner
-# gets a lower count here; the 10 s cap is never raised. The counts below
-# 20,000 each finish in about 3 s on one devcontainer core. A target that
-# runs out of time stops at 8 s with exit 0 but fewer runs than its count,
-# and that fails the gate: the run count is part of what is fixed.
+# The short fixed fuzz run. Not part of `ci`: it runs here or through the
+# on-request .github/workflows/fuzz.yml. The planted control runs first
+# and must crash, with libFuzzer's deadly-signal report and an abort
+# frame: a build that lost its coverage counters or its fatal hooks would
+# otherwise pass every target without finding anything. Then each decode
+# target replays the captured fixtures and fuzzes from a fixed seed for a
+# fixed run count, the whole process killed at 10 s. Each corpus is
+# rebuilt from the seeds every time, so two runs fuzz the same inputs.
+# Leak detection is on: every target ran clean with it on Nim 2.2.14,
+# because the readers return through var parameters and the doors bind
+# before ok().
+# A target whose seeds and runs do not fit well inside 8 s on a hosted
+# runner gets a lower count here; the 10 s cap is never raised. The counts
+# below 20,000 each finish in about 3 s on one devcontainer core. A target
+# that runs out of time stops at 8 s with exit 0 but fewer runs than its
+# count, and that fails the gate: the run count is part of what is fixed.
 fuzz-ci: fuzz-build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -622,7 +626,8 @@ fuzz-ci: fuzz-build
 
 # Fuzz one target for as long as asked, from a corpus kept between runs in
 # tmp/fuzz/campaign/<name>/ (fuzz-ci rebuilds its own every time):
-# `just fuzz get_email 600`.
+# `just fuzz get_email 600`. The fuzz workflow runs it on request when
+# given a target and a duration.
 fuzz name seconds: fuzz-build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -691,7 +696,8 @@ test-report:
 # Requires at least one of Stalwart, James, or Cyrus to be up; every
 # configured target is probed before any shard spawns, so a stale
 # /tmp env file naming a stopped server aborts here rather than
-# failing every live test with a DNS error.
+# failing every live test with a DNS error. Not part of `ci`; the
+# on-request slow-tests and integration workflows cover its halves.
 test-full:
     #!/usr/bin/env bash
     set -m
@@ -1252,8 +1258,10 @@ reuse:
     reuse lint
     @echo "REUSE compliance check passed"
 
-# Run full CI pipeline locally (mirrors .github/workflows/ci.yml)
-ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test test-slow-decode fuzz-ci
+# Run full CI pipeline locally (mirrors .github/workflows/ci.yml). Fast
+# gates and tests only: test-slow-decode, fuzz-ci, test-full and
+# test-integration stay out, each with its own on-request workflow.
+ci: reuse lint-nim-version fmt-check lint lint-isolated lint-style lint-defect-audits lint-internal-boundary lint-typed-builder-jsonnode lint-sealed-distinct lint-fallible-ctor-public-arm lint-h12-no-test-backdoors lint-module-paths lint-error-messages lint-public-api lint-type-shapes analyse build build-release test-c-unit (lint-binary "debug") (lint-binary "release") lint-version lint-c-header lint-c-header-snapshot lint-c-header-types lint-runtime-define lint-banned-imports lint-reader-modules lint-one-results (test-c "debug") (test-c "release") (test-c-hygiene "debug") (test-c-hygiene "release") (test-c-hooks "debug") (test-c-hooks "release") (test-c-flavour "debug") (test-c-flavour "release") (test-c-links "debug") (test-c-links "release") build-c-bench test
     @echo ""
     @echo "============================================"
     @echo "All CI checks passed!"
@@ -1419,7 +1427,8 @@ jmap-logs:
 # --- Test recipes -------------------------------------------------------------
 # Run live integration tests against every configured JMAP target
 # (Stalwart, James, Cyrus). Requires 'just jmap-up' (or per-server
-# variants). Each test iterates ``forEachLiveTarget(target):`` so a
+# variants). Not part of `ci`: it runs here or through the on-request
+# .github/workflows/integration.yml. Each test iterates ``forEachLiveTarget(target):`` so a
 # single testament invocation exercises every configured target;
 # failures attribute to a specific server via the ``[stalwart]`` /
 # ``[james]`` / ``[cyrus]`` suffix that ``mlive.assertOn`` injects

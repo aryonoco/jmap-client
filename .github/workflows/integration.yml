@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+#
+# =============================================================================
+# jmap-client live integration tests, on request only
+# Starts Stalwart, James and Cyrus from .devcontainer/docker-compose.yml and
+# runs `just test-integration` against all three.
+# =============================================================================
+
+name: Integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Live integration tests
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Also exports NIM_VERSION, which the compose file requires.
+      - name: Set up the Nim toolchain
+        uses: ./.github/actions/setup
+
+      # The seed scripts, the env files they write and James's url.prefix
+      # all name the servers by their hostnames on jmap-net, as the
+      # devcontainer sees them, and the host ports differ from the
+      # in-network ones. On a Linux runner the host reaches the bridge
+      # network directly, so mapping each hostname to its container's
+      # address there makes every in-network URL work unchanged. The
+      # containers must exist before the seed scripts run, hence started
+      # here, ahead of `just jmap-up`.
+      - name: Start the JMAP servers
+        run: |
+          compose=(docker compose -f .devcontainer/docker-compose.yml
+            --profile stalwart --profile james --profile cyrus)
+          .devcontainer/scripts/ensure-james-keystore.sh
+          "${compose[@]}" build james
+          "${compose[@]}" up -d stalwart james cyrus
+
+      - name: Resolve the server hostnames
+        run: |
+          for svc in stalwart james cyrus; do
+            ip=$(docker inspect -f '{{ (index .NetworkSettings.Networks "jmap-net").IPAddress }}' "$svc")
+            [ -n "$ip" ] || { echo "$svc has no address on jmap-net" >&2; exit 1; }
+            echo "$ip $svc" | sudo tee -a /etc/hosts
+          done
+
+      # Compose finds the containers already up; what this adds is the
+      # seeding and the /tmp env files the tests read.
+      - name: Seed the JMAP servers
+        run: just jmap-up
+
+      - name: Run live integration tests
+        run: just test-integration
+
+      - name: Server logs
+        if: failure()
+        run: |
+          just jmap-status
+          docker compose -f .devcontainer/docker-compose.yml \
+            --profile stalwart --profile james --profile cyrus logs --no-color --tail=200

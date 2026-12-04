@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Aryan Ameri
+#
+# =============================================================================
+# jmap-client fuzzing, on request only
+# With no target, the fixed short run of every decode target (`just
+# fuzz-ci`). With a target, a campaign on that one for as long as asked
+# (`just fuzz <target> <seconds>`).
+# =============================================================================
+
+name: Fuzz
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: One target without its fuzz_ prefix (e.g. get_email); empty runs `just fuzz-ci`
+        required: false
+        default: ""
+        type: string
+      seconds:
+        description: How long to fuzz the target; ignored without one
+        required: false
+        default: 600
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the Nim toolchain
+        uses: ./.github/actions/setup
+
+      # clang-19 compiles the Nim objects with libFuzzer's coverage
+      # counters, libclang-rt-19-dev carries libFuzzer and the sanitiser
+      # runtimes, and llvm-19 provides llvm-ar (which Nim's clang profile
+      # calls by that bare name) and llvm-symbolizer. The devcontainer
+      # installs the same three packages.
+      - name: Install clang 19
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev llvm-19
+
+      - name: Run fuzz targets (fixed seed and run count, 10 s cap each)
+        if: inputs.target == ''
+        run: just fuzz-ci
+
+      # Through the environment and checked, because the recipe splices
+      # both values into its own script.
+      - name: Fuzz one target
+        if: inputs.target != ''
+        env:
+          TARGET: ${{ inputs.target }}
+          SECONDS_TO_RUN: ${{ inputs.seconds }}
+        run: |
+          [[ $TARGET =~ ^[a-z0-9_]+$ ]] || { echo "bad target name: $TARGET" >&2; exit 1; }
+          [[ $SECONDS_TO_RUN =~ ^[1-9][0-9]*$ ]] || { echo "bad seconds: $SECONDS_TO_RUN" >&2; exit 1; }
+          just fuzz "$TARGET" "$SECONDS_TO_RUN"
