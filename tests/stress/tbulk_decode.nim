@@ -3,11 +3,8 @@
 
 ## A realistic list of emails of about 45 MB, near the default response cap,
 ## decodes as ``seq[Email]`` under the default limits: no default refuses
-## what a large Email/get may carry. The time and the peak charge against
-## the budget are echoed for the record.
-
-import std/monotimes
-import std/times
+## what a large Email/get may carry. It prints nothing: under
+## ``test-full`` it joins testament's megatest, which fails on any output.
 
 import results
 
@@ -24,15 +21,9 @@ testCase realisticListUnderDefaultLimits:
   let text = realisticEmailsJson(emailCount)
   doAssert text.len >= 44_000_000 and text.len <= 46_000_000, $text.len
   let limits = defaultLimits()
-  let started = getMonoTime()
   let decoded = decodeBody[seq[Email]](text, limits)
-  let elapsed = getMonoTime() - started
   doAssert decoded.isOk,
     $decoded.error().violation.kind & " at offset " & $decoded.error().offset
   let d = decoded.get()
   doAssert d.value.len == emailCount
   doAssert d.peakCharged <= limits.maxMemoryBytes
-  echo "ROW bulk: octets=",
-    text.len, " emails=", emailCount, " ms=", elapsed.inMilliseconds, " charged=",
-    d.charged, " peakCharged=", d.peakCharged, " maxMemoryBytes=",
-    limits.maxMemoryBytes, " maxResponseBytes=", limits.maxResponseBytes
