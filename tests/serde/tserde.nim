@@ -10,7 +10,6 @@ import std/strutils
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
 import jmap_client/internal/types/session
@@ -22,6 +21,7 @@ import ../massertions
 import ../mfixtures
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 # =============================================================================
 # A. Shared helpers

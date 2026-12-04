@@ -2,9 +2,9 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## Test support: encoders of the types the library only ever receives. The
-## library never sends a ``Session``, an error, a ``/set`` response, a
-## ``Thread`` or a ``SearchSnippet``, so their encoders live here, where tests build wire text for them. Raw text a
-## value holds (``extras``, a raw capability arm) is embedded by parsing it;
+## library never sends a ``Session``, its capabilities, an error, a ``/set``
+## response, a ``Thread`` or a ``SearchSnippet``, so their encoders live here,
+## where tests build wire text for them. Raw text a value holds (``extras``, a raw capability arm) is embedded by parsing it;
 ## text that does not parse fails the test.
 
 {.push raises: [].}
@@ -19,7 +19,6 @@ import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/session
 import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/protocol/methods
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/serde_email
@@ -234,6 +233,57 @@ func toJson*(resp: EmailImportResponse): JsonNode =
 # =============================================================================
 # Session
 # =============================================================================
+
+func toJson*(caps: CoreCapabilities): JsonNode =
+  ## RFC 8620 §2.
+  var node = %*{
+    "maxSizeUpload": caps.maxSizeUpload.toInt64,
+    "maxConcurrentUpload": caps.maxConcurrentUpload.toInt64,
+    "maxSizeRequest": caps.maxSizeRequest.toInt64,
+    "maxConcurrentRequests": caps.maxConcurrentRequests.toInt64,
+    "maxCallsInRequest": caps.maxCallsInRequest.toInt64,
+    "maxObjectsInGet": caps.maxObjectsInGet.toInt64,
+    "maxObjectsInSet": caps.maxObjectsInSet.toInt64,
+  }
+  var algArr = newJArray()
+  for alg in caps.collationAlgorithms:
+    algArr.add(%($alg))
+  node["collationAlgorithms"] = algArr
+  node
+
+func toJson*(m: MailAccountCapabilities): JsonNode =
+  ## RFC 8621 §1.3.1; an ``Opt.none`` limit is omitted.
+  var node = newJObject()
+  for v in m.maxMailboxesPerEmail:
+    node["maxMailboxesPerEmail"] = %v.toInt64
+  for v in m.maxMailboxDepth:
+    node["maxMailboxDepth"] = %v.toInt64
+  for v in m.maxSizeMailboxName:
+    node["maxSizeMailboxName"] = %v.toInt64
+  node["maxSizeAttachmentsPerEmail"] = %m.maxSizeAttachmentsPerEmail.toInt64
+  var sortArr = newJArray()
+  for opt in m.emailQuerySortOptions:
+    sortArr.add(%opt)
+  node["emailQuerySortOptions"] = sortArr
+  node["mayCreateTopLevelMailbox"] = %m.mayCreateTopLevelMailbox
+  node
+
+func toJson*(s: SubmissionAccountCapabilities): JsonNode =
+  ## RFC 8621 §1.3.2.
+  var node = newJObject()
+  node["maxDelayedSend"] = %s.maxDelayedSend.toInt64
+  var ext = newJObject()
+  for k, v in s.submissionExtensions.toWireMap():
+    var arr = newJArray()
+    for item in v:
+      arr.add(%item)
+    ext[$k] = arr
+  node["submissionExtensions"] = ext
+  node
+
+func toJson*(x: UriTemplate): JsonNode =
+  ## The lossless source string of a parsed URI template.
+  %($x)
 
 func toJson*(cap: ServerCapability): JsonNode =
   ## The capability's data, not its URI key. The three presence-only arms

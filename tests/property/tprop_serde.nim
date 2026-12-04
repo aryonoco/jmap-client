@@ -12,7 +12,6 @@ import jmap_client/internal/serialisation/serde
 import jmap_client/internal/types/validation
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
@@ -28,6 +27,7 @@ import jmap_client/internal/types/session
 import jmap_client/internal/types/errors
 import ../mserde_fixtures
 import ../mwire_sent
+import ../mwire_encode
 
 # =============================================================================
 # A. Round-trip identity properties (Tier 1 -- Critical)

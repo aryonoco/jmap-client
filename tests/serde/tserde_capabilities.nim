@@ -8,7 +8,6 @@ import std/json
 import std/tables
 
 import jmap_client/internal/serialisation/serde
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/capabilities
@@ -19,6 +18,7 @@ import ../massertions
 import ../mfixtures
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 func validCoreCapsJson(): JsonNode =
   ## Reference valid CoreCapabilities JSON used by per-field tests.

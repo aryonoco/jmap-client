@@ -5,13 +5,13 @@
 
 import std/random
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/validation
 
 import ../mdecode
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 testCase propCoreCapabilitiesRoundTrip:
   checkProperty "CoreCapabilities round-trip preserves all fields":

@@ -39,7 +39,6 @@ import ../serialisation/serde_envelope
 import ../serialisation/serde_field_echo
 import ../serialisation/serde_framework
 import ../serialisation/serde_primitives
-import ../serialisation/serde_session
 import ./methods
 import ./decode_methods
 import ./dispatch

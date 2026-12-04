@@ -19,7 +19,6 @@ import jmap_client/internal/serialisation/serde_field_echo
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 
 # Mail-serde leaves are also pulled in so tests that construct typed
 # response handles (SetResponse[EmailSubmissionCreatedItem, ...] etc.)
@@ -58,7 +57,6 @@ export serde_field_echo
 export serde_framework
 export serde_helpers
 export serde_primitives
-export serde_session
 
 export serde_addresses
 export serde_body

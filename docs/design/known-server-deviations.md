@@ -55,7 +55,7 @@ here — only the kept divergences are.
 - **Code:** `maxSizeMailboxName` / `maxMailboxesPerEmail : Opt[UnsignedInt]`
   (default `none` when absent); `emailQuerySortOptions : HashSet[string]`
   (default empty when absent/null) — `types/account_capability_schemas.nim`,
-  `serialisation/serde_session.nim`.
+  `serialisation/read_session.nim`.
 - **Why kept:** absence degrades gracefully — the client simply does not know a
   limit or the supported sort set; no request is corrupted. `emailQuerySortOptions`
   is a *set* of supported sort-property names, where order and duplicates carry

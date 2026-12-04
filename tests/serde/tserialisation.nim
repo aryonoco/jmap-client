@@ -15,12 +15,12 @@ import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_diagnostics
 import jmap_client/internal/serialisation/serde_envelope
 import jmap_client/internal/serialisation/serde_primitives
-import jmap_client/internal/serialisation/serde_session
 
 import ../massertions
 import ../mfixtures
 import ../mtestblock
 import ../mwire_sent
+import ../mwire_encode
 
 # =============================================================================
 # A. Shared helpers (from serde)
@@ -75,7 +75,7 @@ testCase primitiveRoundTrips:
   assertOkEq JmapInt.fromWire(ji.toJson()), ji
 
 # =============================================================================
-# C. Session types (from serde_session)
+# C. Session types (from mwire_encode)
 # =============================================================================
 
 testCase sessionTypes:

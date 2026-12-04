@@ -6,13 +6,13 @@
 
 import std/random
 
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/validation
 
 import ../mdecode
 import ../mproperty
 import ../mtestblock
+import ../mwire_encode
 
 testCase propSubmissionAccountCapabilitiesRoundTrip:
   checkProperty "SubmissionAccountCapabilities round-trip preserves all fields":

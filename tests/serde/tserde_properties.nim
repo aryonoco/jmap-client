@@ -13,7 +13,6 @@ import std/tables
 import jmap_client/internal/types/methods_enum
 import jmap_client/internal/serialisation/serde
 import jmap_client/internal/serialisation/serde_envelope
-import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/serialisation/serde_framework
 import jmap_client/internal/types/primitives
 import jmap_client/internal/types/identifiers
@@ -30,6 +29,7 @@ import ../mproperty
 import ../mserde_fixtures
 import ../mtestblock
 import ../mwire_sent
+import ../mwire_encode
 
 # =============================================================================
 # A. Round-trip properties: fromJson(toJson(x)) == x
