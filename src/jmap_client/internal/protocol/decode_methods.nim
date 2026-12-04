@@ -66,10 +66,6 @@ func taken*[T](o: sink Opt[T]): T =
   of false:
     default(T)
 
-func keyPath(at: JsonPath, key: string): JsonPath =
-  ## ``at`` and one member name.
-  at / key
-
 func memoryError(limits: Limits, at: JsonPath, offset: int): DecodeError =
   ## The budget ran out while the result was being assembled.
   DecodeError(
@@ -123,14 +119,14 @@ func detailOctets(v: SerdeViolation): int =
     0
 
 func placedPath(
-    at: JsonPath, position: JsonPathElement, inner: sink JsonPath
+    at: JsonPath, position: sink JsonPathElement, inner: sink JsonPath
 ): JsonPath =
   ## ``at``, the record's position, then the path inside the record, whose
   ## segments are moved rather than copied.
   var placed = newSeqOfCap[JsonPathElement](at.rawValue.len + 1 + inner.rawValue.len)
   for e in at.rawValue:
     placed.add e
-  placed.add position
+  placed.add move(position)
   for e in inner.rawValue.mitems:
     placed.add move(e)
   JsonPath(rawValue: placed)
@@ -166,24 +162,6 @@ func roomForOne(failures: var seq[ItemFailure], budget: var int): bool =
 # One record
 # =============================================================================
 
-func recoverId(body: string, span: Span, limits: Limits, budget: var int): Opt[Id] =
-  ## The record's own ``id`` by a second, lenient read of its slice: none
-  ## when that read fails, the id itself being the fault or the record not
-  ## being an object.
-  var probe = decodeScannedWithin[IdProbe](body, span, limits, budget)
-  case probe.isOk
-  of true:
-    budget -= probe.unsafeValue.charged
-    move(probe.unsafeValue.value.id)
-  of false:
-    Opt.none(Id)
-
-func idOctets(id: Opt[Id]): int =
-  ## What a recovered id holds.
-  result = 0
-  for i in id:
-    result = stringOctets(i.len)
-
 func isMemoryLimit(v: SerdeViolation): bool =
   ## The budget ran out inside the record.
   case v.kind
@@ -193,6 +171,29 @@ func isMemoryLimit(v: SerdeViolation): bool =
       svkFieldParserFailed, svkConflictingFields, svkEnumNotRecognised, svkInvalidUtf8,
       svkSyntax, svkTrailingData:
     false
+
+func recoverId(
+    body: string, span: Span, at: JsonPath, limits: Limits, budget: var int
+): Result[Opt[Id], DecodeError] =
+  ## The record's own ``id`` by a second, lenient read of its slice: none
+  ## when that read fails, the id itself being the fault or the record not
+  ## being an object. A budget spent by that read is not "no id": it fails
+  ## the call, at ``at``.
+  var probe = decodeScannedWithin[IdProbe](body, span, limits, budget)
+  case probe.isOk
+  of true:
+    budget -= probe.unsafeValue.charged
+    ok(move(probe.unsafeValue.value.id))
+  of false:
+    if isMemoryLimit(probe.unsafeError.violation):
+      return err(memoryError(limits, at, span.a))
+    ok(Opt.none(Id))
+
+func idOctets(id: Opt[Id]): int =
+  ## What a recovered id holds.
+  result = 0
+  for i in id:
+    result = stringOctets(i.len)
 
 func failureAt(
     position: JsonPathElement, id: sink Opt[Id], violation: sink SerdeViolation
@@ -222,9 +223,15 @@ func recordFailure(
   ## records', and fail the call when they do not fit.
   var v = move(failed.violation)
   if isMemoryLimit(v):
-    v.path = placedPath(at, position, move(v.path))
+    # The budget is spent, so the placed path is built only when what is
+    # left still holds it; otherwise the fault is reported at ``at``.
+    v.path =
+      if budget.take(placedOctets(at, position, v.path)):
+        placedPath(at, position, move(v.path))
+      else:
+        at
     return err(DecodeError(violation: v, offset: failed.offset))
-  let id = recoverId(body, span, limits, budget)
+  let id = ?recoverId(body, span, at, limits, budget)
   # The violation's detail already exists; the placed path, the key the
   # failure keeps and the id are what it holds from here on.
   let held = plusSaturating(
@@ -233,7 +240,10 @@ func recordFailure(
   )
   if not failures.roomForOne(budget) or not budget.take(held):
     return err(memoryError(limits, at, span.a))
-  v.path = placedPath(at, position, move(v.path))
+  # One copy of the position goes into the path, the other into the
+  # failure; both were charged above.
+  var placed = position
+  v.path = placedPath(at, move(placed), move(v.path))
   failures.add failureAt(position, id, move(v))
   ok()
 
@@ -295,9 +305,14 @@ func decodeEntityMap*[T](
     of true:
       budget -= decoded.unsafeValue.charged
       if not budget.take(stringOctets(entry.key.len)):
-        return err(memoryError(limits, keyPath(at, entry.key), entry.span.a))
+        return err(memoryError(limits, at, entry.span.a))
       items.add (key: entry.key, value: move(decoded.unsafeValue.value))
     of false:
+      # The position copies the key, so it is charged before it is built
+      # and given back once the failure holds its own copies.
+      let positionOctets = stringOctets(entry.key.len)
+      if not budget.take(positionOctets):
+        return err(memoryError(limits, at, entry.span.a))
       ?recordFailure(
         body,
         entry.span,
@@ -308,6 +323,7 @@ func decodeEntityMap*[T](
         move(decoded.unsafeError),
         failures,
       )
+      budget.giveBack(positionOctets)
   ok(items)
 
 # =============================================================================
@@ -318,11 +334,27 @@ type KeyParser*[K] =
   proc(raw: string): Result[K, ValidationError] {.noSideEffect, raises: [].}
   ## The smart constructor of a map's key.
 
+func keyPathOctets(at: JsonPath, key: string): int =
+  ## What ``keyPath`` holds once built.
+  plusSaturating(
+    seqOctets(at.rawValue.len + 1, sizeof(JsonPathElement)),
+    plusSaturating(pathOctets(at.rawValue), stringOctets(key.len)),
+  )
+
+func keyPath(at: JsonPath, key: string): JsonPath =
+  ## ``at`` and one member name, allocated once, as ``keyPathOctets`` says.
+  var path = newSeqOfCap[JsonPathElement](at.rawValue.len + 1)
+  for e in at.rawValue:
+    path.add e
+  path.add JsonPathElement(kind: jpeKey, key: key)
+  JsonPath(rawValue: path)
+
 func keyOf[K](
     raw: string, parse: KeyParser[K], at: JsonPath, limits: Limits, budget: var int
 ): Result[K, DecodeError] =
   ## The key through its constructor, whose copy (or refusal) is charged
-  ## first. A key the constructor refuses fails the call, as a bare id does.
+  ## first. A key the constructor refuses fails the call, as a bare id does,
+  ## at the key's path when what is left of the budget holds it.
   if not budget.take(stringOctets(raw.len)):
     return err(memoryError(limits, at, -1))
   var parsed = parse(raw)
@@ -330,12 +362,15 @@ func keyOf[K](
   of true:
     ok(move(parsed.unsafeValue))
   of false:
+    let path =
+      if budget.take(keyPathOctets(at, raw)):
+        keyPath(at, raw)
+      else:
+        at
     err(
       DecodeError(
         violation: SerdeViolation(
-          kind: svkFieldParserFailed,
-          path: keyPath(at, raw),
-          inner: move(parsed.unsafeError),
+          kind: svkFieldParserFailed, path: path, inner: move(parsed.unsafeError)
         ),
         offset: -1,
       )
@@ -374,7 +409,7 @@ func keyedSpans*[K, V](
     for k, v in m.pairs:
       for place in placeOf(v):
         if not budget.take(stringOctets(k.len)):
-          return err(memoryError(limits, keyPath(at, k), place.a))
+          return err(memoryError(limits, at, place.a))
         spans.add KeyedSpan(key: k, span: place)
   ok(spans)
 
@@ -522,7 +557,7 @@ func unlisted(
     return err(memoryError(limits, at, -1))
   var listed = newSeqOfCap[Id](spans.len)
   for span in spans:
-    var id = recoverId(body, span, limits, budget)
+    var id = ?recoverId(body, span, at, limits, budget)
     case id.isOk
     of true:
       listed.add move(id.unsafeValue)

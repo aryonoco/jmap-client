@@ -256,6 +256,18 @@ proc recoveredId(second: string): Opt[Id] =
   doAssert g.failures.len == 1
   g.failures[0].id
 
+testCase budgetRunsOutRecoveringTheId:
+  # The record fails before its id is read; the id is then too long for what
+  # is left. A spent budget is not "no id": it fails the call.
+  let big = repeat('x', 100_000)
+  let limits = limitsWith(maxMemoryBytes = Opt.some(50_000))
+  let r = GetResponse[Mailbox].fromWireText(
+    getBody(mailboxWith("\"name\":5,\"id\":\"" & big & "\"")), limits
+  )
+  doAssert r.isErr, "failures " & $r.get().failures.len
+  doAssert r.error().violation.kind == svkLimit
+  doAssert r.error().violation.limit == lkMemoryBytes
+
 testCase idRecovered:
   doAssert $recoveredId(mailboxWith("\"name\":5,\"id\":\"mb2\"")).get() == "mb2"
   doAssert $recoveredId(mailboxWith("\"id\":\"mb2\",\"name\":5")).get() == "mb2"

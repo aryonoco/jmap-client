@@ -1754,14 +1754,14 @@ type WireSet [T]
 func contains [K; V](m: WireMap[K, V], key: K): bool
 func contains [T](s: WireSet[T], item: T): bool
 func get [K; V](m: WireMap[K, V], key: K): Opt[V]
-iterator items [T](s: WireSet[T]): T
-iterator keys [K; V](m: WireMap[K, V]): K
+iterator items [T](s: WireSet[T]): lent T
+iterator keys [K; V](m: WireMap[K, V]): lent K
 func len [K; V](m: WireMap[K, V]): int
 func len [T](s: WireSet[T]): int
-iterator pairs [K; V](m: WireMap[K, V]): (K, V)
+iterator pairs [K; V](m: WireMap[K, V]): lent (K, V)
 func toWireMap [K; V](pairs: openArray[(K, V)]): WireMap[K, V]
 func toWireSet [T](items: openArray[T]): WireSet[T]
-iterator values [K; V](m: WireMap[K, V]): V
+iterator values [K; V](m: WireMap[K, V]): lent V
 
 ## jmap_client/internal/websocket
 type WebSocketChannel

@@ -198,20 +198,21 @@ func get*[K, V](m: WireMap[K, V], key: K): Opt[V] =
   else:
     Opt.some(m.entries[at][valueAt])
 
-iterator pairs*[K, V](m: WireMap[K, V]): (K, V) =
-  ## Entries in wire order.
-  for e in m.entries:
-    yield e
+iterator pairs*[K, V](m: WireMap[K, V]): lent (K, V) =
+  ## Entries in wire order, lent: a wire key can be as long as a string may
+  ## be, and a copy made to iterate would be memory no decoder charged.
+  for i in 0 ..< m.entries.len:
+    yield m.entries[i]
 
-iterator keys*[K, V](m: WireMap[K, V]): K =
-  ## Keys in wire order.
-  for e in m.entries:
-    yield e[keyAt]
+iterator keys*[K, V](m: WireMap[K, V]): lent K =
+  ## Keys in wire order, lent, as ``pairs``.
+  for i in 0 ..< m.entries.len:
+    yield m.entries[i][keyAt]
 
-iterator values*[K, V](m: WireMap[K, V]): V =
-  ## Values in wire order.
-  for e in m.entries:
-    yield e[valueAt]
+iterator values*[K, V](m: WireMap[K, V]): lent V =
+  ## Values in wire order, lent, as ``pairs``.
+  for i in 0 ..< m.entries.len:
+    yield m.entries[i][valueAt]
 
 func `==`*[K, V](a, b: WireMap[K, V]): bool =
   ## Equality as maps: the order of the entries does not count.
@@ -289,10 +290,10 @@ func contains*[T](s: WireSet[T], item: T): bool =
   ## Whether ``item`` is present.
   s.find(item) >= 0
 
-iterator items*[T](s: WireSet[T]): T =
-  ## Items in wire order.
-  for item in s.items:
-    yield item
+iterator items*[T](s: WireSet[T]): lent T =
+  ## Items in wire order, lent, as ``WireMap.pairs``.
+  for i in 0 ..< s.items.len:
+    yield s.items[i]
 
 func `==`*[T](a, b: WireSet[T]): bool =
   ## Equality as sets: the order of the items does not count.
