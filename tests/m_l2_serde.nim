@@ -39,16 +39,17 @@ import jmap_client/internal/mail/serde_identity_update
 import jmap_client/internal/mail/serde_keyword
 import jmap_client/internal/mail/serde_mail_filters
 import jmap_client/internal/mail/serde_mailbox
-import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/mail/serde_submission_envelope
 import jmap_client/internal/mail/serde_submission_status
-import jmap_client/internal/mail/serde_thread
 import jmap_client/internal/mail/serde_vacation
 import jmap_client/internal/mail/mailbox_changes_response
 
 # The tree decoders of the two sent-only types, for the tests that take a
 # built request apart.
 import ./mwire_sent
+# The encoders of received-only types (``Thread``, ``SearchSnippet`` and
+# the rest), which live in test support since nothing under src/ sends them.
+import ./mwire_encode
 
 export serde
 export serde_diagnostics
@@ -71,11 +72,10 @@ export serde_identity_update
 export serde_keyword
 export serde_mail_filters
 export serde_mailbox
-export serde_snippet
 export serde_submission_envelope
 export serde_submission_status
-export serde_thread
 export serde_vacation
 
 export mailbox_changes_response
+export mwire_encode
 export mwire_sent

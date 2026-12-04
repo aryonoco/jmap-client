@@ -6,11 +6,11 @@
 import std/json
 
 import jmap_client/internal/mail/thread
-import jmap_client/internal/mail/serde_thread
 import jmap_client/internal/types/validation
 import jmap_client/internal/types/primitives
 
 import ../../massertions
+import ../../mwire_encode
 import ../../mtestblock
 
 let id = parseIdFromServer("t1").get()

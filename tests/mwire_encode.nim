@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Aryan Ameri
 
 ## Test support: encoders of the types the library only ever receives. The
-## library never sends a ``Session``, an error or a ``/set`` response, so
-## their encoders live here, where tests build wire text for them. Raw text a
+## library never sends a ``Session``, an error, a ``/set`` response, a
+## ``Thread`` or a ``SearchSnippet``, so their encoders live here, where tests build wire text for them. Raw text a
 ## value holds (``extras``, a raw capability arm) is embedded by parsing it;
 ## text that does not parse fails the test.
 
@@ -17,11 +17,14 @@ import jmap_client/internal/types/raw_json
 import jmap_client/internal/types/capabilities
 import jmap_client/internal/types/account_capability_schemas
 import jmap_client/internal/types/session
+import jmap_client/internal/serialisation/serde_helpers
 import jmap_client/internal/serialisation/serde_primitives
 import jmap_client/internal/serialisation/serde_session
 import jmap_client/internal/protocol/methods
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/serde_email
+import jmap_client/internal/mail/snippet
+import jmap_client/internal/mail/thread
 
 export raw_json
 
@@ -300,6 +303,37 @@ func toJson*(s: Session): JsonNode =
   for uri, id in s.primaryAccounts:
     primary[uri] = %($id)
   node["primaryAccounts"] = primary
+  node
+
+# =============================================================================
+# Mail entities that are never sent
+# =============================================================================
+
+func toJson*(t: thread.Thread): JsonNode =
+  ## RFC 8621 §3: ``id`` and the ``emailIds`` array.
+  var node = newJObject()
+  node["id"] = t.id.toJson()
+  var arr = newJArray()
+  for eid in t.emailIds:
+    arr.add(eid.toJson())
+  node["emailIds"] = arr
+  node
+
+func toJson*(p: PartialThread): JsonNode =
+  ## A sparse Thread echo; ``Opt.none`` omits the key entirely.
+  var node = newJObject()
+  for v in p.id:
+    node["id"] = v.toJson()
+  for v in p.emailIds:
+    node["emailIds"] = v.toJson()
+  node
+
+func toJson*(ss: SearchSnippet): JsonNode =
+  ## RFC 8621 §5.1: every field always, ``Opt.none`` as ``null``.
+  var node = newJObject()
+  node["emailId"] = ss.emailId.toJson()
+  node["subject"] = ss.subject.optStringToJsonOrNull()
+  node["preview"] = ss.preview.optStringToJsonOrNull()
   node
 
 {.pop.}

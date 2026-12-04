@@ -38,7 +38,6 @@ import jmap_client/internal/mail/types
 import jmap_client/internal/mail/email
 import jmap_client/internal/mail/snippet
 import jmap_client/internal/mail/serde_email
-import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/mail/email_blueprint
 import jmap_client/internal/mail/mail_builders
 import jmap_client/internal/types/submission_atoms

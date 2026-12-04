@@ -3,7 +3,6 @@
 
 ## SearchSnippet for RFC 8621 (JMAP Mail) §5; SearchSnippet/get is §5.1.
 ## Pure data carrier highlighting search matches in an Email.
-## Serde defined separately in ``serde_snippet.nim``.
 
 {.push raises: [], noSideEffect.}
 {.experimental: "strictCaseObjects".}

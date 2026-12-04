@@ -12,7 +12,6 @@
 import std/json
 
 import jmap_client/internal/mail/snippet
-import jmap_client/internal/mail/serde_snippet
 import jmap_client/internal/types/validation
 import jmap_client/internal/types/primitives
 
